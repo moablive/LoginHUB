@@ -92,7 +92,8 @@ export interface LoginInputDTO {
 /** Vaga do aparelho (05/11/2026): cada conta de CPF tem um celular e um computador. */
 // 24/11/2026: + 'telegram', a vaga do bot do Telegram — só com a chave do bot (db/018).
 // 24/11/2026: + 'cofre', a vaga da tela "Meu cofre" do hub — só com o Origin do próprio hub (db/019).
-export type TipoAparelho = 'celular' | 'computador' | 'telegram' | 'cofre';
+// 30/11/2026: + 'celular2', o segundo celular — só para o nível motorista (db/027).
+export type TipoAparelho = 'celular' | 'celular2' | 'computador' | 'telegram' | 'cofre';
 
 export interface AparelhoDoLogin {
     id: string | null;

@@ -392,7 +392,7 @@ const responderAparelho = (res: Response, erro: Error & { aparelhoNome?: string 
     }
     const onde = erro.aparelhoNome ? ` (${erro.aparelhoNome})` : '';
     // Duas vagas (05/11/2026): a mensagem diz qual está ocupada.
-    const vaga = erro.tipo === 'computador' ? 'computador' : erro.tipo === 'celular' ? 'celular' : erro.tipo === 'telegram' ? 'Telegram' : erro.tipo === 'cofre' ? 'navegador (cofre do LoginHUB)' : 'aparelho';
+    const vaga = erro.tipo === 'computador' ? 'computador' : erro.tipo === 'celular' ? 'celular' : erro.tipo === 'celular2' ? 'segundo celular' : erro.tipo === 'telegram' ? 'Telegram' : erro.tipo === 'cofre' ? 'navegador (cofre do LoginHUB)' : 'aparelho';
     return res.status(409).json({
         error: 'APARELHO_EM_USO',
         aparelhoNome: erro.aparelhoNome ?? null,
@@ -1076,8 +1076,8 @@ export class AparelhoController {
             const appId = Number(req.body?.app_id);
             if (!Number.isInteger(appId) || appId <= 0) return res.status(400).json({ error: 'app_id obrigatório.' });
             const tipoBruto = req.body?.tipo;
-            if (tipoBruto !== undefined && tipoBruto !== null && tipoBruto !== 'celular' && tipoBruto !== 'computador' && tipoBruto !== 'telegram' && tipoBruto !== 'cofre') {
-                return res.status(400).json({ error: 'tipo deve ser celular, computador, telegram ou cofre.' });
+            if (tipoBruto !== undefined && tipoBruto !== null && tipoBruto !== 'celular' && tipoBruto !== 'celular2' && tipoBruto !== 'computador' && tipoBruto !== 'telegram' && tipoBruto !== 'cofre') {
+                return res.status(400).json({ error: 'tipo deve ser celular, celular2, computador, telegram ou cofre.' });
             }
             await aparelhoService.liberar(usuarioId, appId, por, tipoBruto ?? undefined);
             return res.status(200).json({ ok: true });

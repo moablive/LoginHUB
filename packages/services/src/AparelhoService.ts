@@ -1,5 +1,5 @@
 import { db } from '@loginhub/database';
-import { usuarios, usuarios2fa, usuariosAparelho, loginAparelhos, AparelhoDoLogin, AparelhosDoApp, LoginAparelhoEvento, TipoAparelho } from '@loginhub/schema';
+import { usuarios, usuarios2fa, niveisAcesso, usuariosAparelho, loginAparelhos, AparelhoDoLogin, AparelhosDoApp, LoginAparelhoEvento, TipoAparelho } from '@loginhub/schema';
 import { and, eq, ne, desc, lt, or, sql } from 'drizzle-orm';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 
@@ -23,6 +23,9 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
  *   - Soltar uma vaga não derruba a outra: a revogação é por aparelho — o
  *     `/auth/session-floor` responde "revogado" para o token cujo aparelho não
  *     está mais preso (`vinculoExiste`).
+ *   - 30/11/2026: o nível `motorista` tem DOIS celulares (o dele e o da empresa):
+ *     com o 1º ocupado por outro aparelho, o celular novo cai na vaga `celular2`
+ *     (`escolherVagaDoCelular`). Os outros níveis seguem com um celular só.
  *   - Só conta de CPF (11 dígitos no lugar do e-mail). E-mail não é preso,
  *     mas o login entra no registro.
  *
@@ -50,7 +53,7 @@ let ultimoExpurgo = 0;
 
 export const ehContaDeCpf = (email: string | null | undefined): boolean => /^\d{11}$/.test(String(email ?? ''));
 
-const NOME_VAGA: Record<TipoAparelho, string> = { celular: 'celular', computador: 'computador', telegram: 'Telegram', cofre: 'cofre do LoginHUB' };
+const NOME_VAGA: Record<TipoAparelho, string> = { celular: 'celular', celular2: 'segundo celular', computador: 'computador', telegram: 'Telegram', cofre: 'cofre do LoginHUB' };
 
 /**
  * Vagas que passam para outro aparelho depois de 12 h sem uso: o computador e o
@@ -164,8 +167,35 @@ export class AparelhoService {
             await this.registrar({ appId, usuarioId: user.id, conta: user.email, evento: 'recusado', aparelho, detalhe: 'app sem id de aparelho' });
             throw new Error('APARELHO_DESCONHECIDO');
         }
+        await this.escolherVagaDoCelular(user, aparelho);
         const p = await this.preso(user.id, aparelho.tipo);
         if (p && p.aparelhoId !== aparelho.id && !this.expirado(p) && !vagaLivre(aparelho.tipo)) await this.recusar(user, aparelho, p);
+    }
+
+    /** Níveis com dois celulares (30/11/2026, pedido do dono da Sul: o motorista usa o celular dele e o da empresa). */
+    private static readonly NIVEIS_DOIS_CELULARES = ['motorista'];
+
+    private async temDoisCelulares(usuarioId: number): Promise<boolean> {
+        const [linha] = await db.select({ nivel: niveisAcesso.nome }).from(usuarios)
+            .innerJoin(niveisAcesso, eq(niveisAcesso.id, usuarios.nivelAcessoId))
+            .where(eq(usuarios.id, usuarioId)).limit(1);
+        return !!linha && AparelhoService.NIVEIS_DOIS_CELULARES.includes(String(linha.nivel).toLowerCase());
+    }
+
+    /**
+     * Segundo celular do motorista (30/11/2026, db/027). Chamado no `conferir`, antes
+     * do desafio: a vaga escolhida vai assinada no token (`apt`) e é a que o `prender`
+     * ocupa depois do 2FA. Muda `aparelho.tipo` de `celular` para `celular2` quando:
+     * o 1º celular está ocupado por OUTRO aparelho e o 2º está livre ou já é deste.
+     * Os dois ocupados por outros: fica `celular` e a recusa mostra quem ocupa o 1º.
+     */
+    private async escolherVagaDoCelular(user: Conta, aparelho: AparelhoDoLogin): Promise<void> {
+        if (aparelho.tipo !== 'celular' || !aparelho.id || !ehContaDeCpf(user.email)) return;
+        const primeiro = await this.preso(user.id, 'celular');
+        if (!primeiro || primeiro.aparelhoId === aparelho.id) return;
+        if (!(await this.temDoisCelulares(user.id))) return;
+        const segundo = await this.preso(user.id, 'celular2');
+        if (!segundo || segundo.aparelhoId === aparelho.id) aparelho.tipo = 'celular2';
     }
 
     /**

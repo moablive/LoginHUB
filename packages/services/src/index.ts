@@ -577,7 +577,8 @@ export class AuthService {
         // 05/11/2026, vive 5 min) conta como celular.
         // `telegram` (24/11/2026) só existe no desafio se o login conferiu a chave do bot.
         // `cofre` (24/11/2026) idem: só se o login veio da tela do próprio hub.
-        const tipo = decoded.apt === 'computador' || decoded.apt === 'telegram' || decoded.apt === 'cofre' ? decoded.apt : 'celular';
+        // `celular2` (30/11/2026): o `conferir` da senha já escolheu o segundo celular do motorista.
+        const tipo = decoded.apt === 'computador' || decoded.apt === 'telegram' || decoded.apt === 'cofre' || decoded.apt === 'celular2' ? decoded.apt : 'celular';
         const aparelho = aparelhoService.normalizar(decoded.apa, decoded.apn, ip, tipo);
         await aparelhoService.conferir(user, aparelho);
         const sessao = await this.emitirSessao(user, 86400, await aparelhoService.prender(user, aparelho));
