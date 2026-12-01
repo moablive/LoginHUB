@@ -139,8 +139,8 @@ function ondeEsta(u: User): { texto: string; ip: string | null; conectado: boole
 
 // Dispositivos na folha do usuário (25/11/2026, pedido do dono): ao tocar no
 // nome, a folha já lista os aparelhos; tocar num deles abre a ficha (Liberar e histórico).
-const ICONE_APARELHO = { celular: DevicePhoneMobileIcon, computador: ComputerDesktopIcon, telegram: ChatBubbleLeftRightIcon, cofre: LockClosedIcon };
-const ROTULO_APARELHO = { celular: 'Celular', computador: 'Computador', telegram: 'Telegram', cofre: 'Cofre do LoginHUB' };
+const ICONE_APARELHO = { celular: DevicePhoneMobileIcon, celular2: DevicePhoneMobileIcon, computador: ComputerDesktopIcon, telegram: ChatBubbleLeftRightIcon, cofre: LockClosedIcon };
+const ROTULO_APARELHO = { celular: 'Celular', celular2: 'Segundo celular', computador: 'Computador', telegram: 'Telegram', cofre: 'Cofre do LoginHUB' };
 const dispositivosDe = (u: User) => aparelhoDe.value.get(String(u.id)) ?? [];
 
 function quandoCurto(iso: string): string {

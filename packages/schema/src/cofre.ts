@@ -1,4 +1,4 @@
-import { pgTable, varchar, text, timestamp, uuid, jsonb, integer, primaryKey, customType } from 'drizzle-orm/pg-core';
+import { pgTable, varchar, text, timestamp, uuid, jsonb, integer, boolean, primaryKey, customType } from 'drizzle-orm/pg-core';
 
 
 // ==========================================
@@ -375,4 +375,22 @@ export const cofreAnexos = pgTable('cofre_anexos', {
     blob: bytea('blob').notNull(),
     criadoEm: timestamp('criado_em').notNull().defaultNow(),
     ligadoEm: timestamp('ligado_em'),
+});
+
+// ==========================================
+// ENVIO DE SENHA POR LINK (db/028_cofre_envios.sql, 01/12/2026)
+// ==========================================
+// `cifra` é "v1.<nonce>.<cifra>" cifrada NO NAVEGADOR com uma chave que só existe no fragmento do link: o servidor não lê.
+export const cofreEnvios = pgTable('cofre_envios', {
+    id: uuid('id').primaryKey(),
+    dono: varchar('dono', { length: 64 }).notNull().references(() => cofreContas.dono, { onDelete: 'cascade' }),
+    cofreId: uuid('cofre_id').notNull().references(() => cofreCofres.id, { onDelete: 'cascade' }),
+    itemId: uuid('item_id').notNull(),
+    cifra: text('cifra'),
+    usoUnico: boolean('uso_unico').notNull().default(false),
+    expiraEm: timestamp('expira_em').notNull(),
+    criadoEm: timestamp('criado_em').notNull().defaultNow(),
+    abertoEm: timestamp('aberto_em'),
+    aberturas: integer('aberturas').notNull().default(0),
+    revogadoEm: timestamp('revogado_em'),
 });

@@ -959,6 +959,16 @@ export interface ContaDoAppNoCofre {
   totp: string;
 }
 
+export type EnvioDuracao = '30m' | '24h' | '7d' | 'unico';
+export interface EnvioListado {
+  id: string;
+  criado_em: string;
+  expira_em: string;
+  uso_unico: boolean;
+  aberturas: number;
+  estado: 'ativo' | 'aberto' | 'expirado' | 'revogado';
+}
+
 export const cofreApi = {
   estado: async (): Promise<CofreEstado> => {
     const { data } = await api.get<CofreEstado>('/cofre');
@@ -1023,6 +1033,23 @@ export const cofreApi = {
   },
   apagarAnexo: async (id: string): Promise<void> => {
     await api.delete(`/cofre/anexos/${id}`);
+  },
+  // ---- envio de senha por link com validade (db/028)
+  criarEnvio: async (envio: { id: string; cofre_id: string; item_id: string; cifra: string; duracao: EnvioDuracao }): Promise<{ expira_em: string }> => {
+    const { data } = await api.post<{ expira_em: string }>('/cofre/envios', envio);
+    return data;
+  },
+  listarEnvios: async (itemId: string): Promise<EnvioListado[]> => {
+    const { data } = await api.get<{ envios: EnvioListado[] }>('/cofre/envios', { params: { item: itemId } });
+    return data.envios;
+  },
+  revogarEnvio: async (id: string): Promise<void> => {
+    await api.delete(`/cofre/envios/${id}`);
+  },
+  /** PÚBLICO (sem sessão): abre o link. Em uso único, esta chamada GASTA o link. */
+  abrirEnvio: async (id: string): Promise<{ cifra: string; expira_em: string; uso_unico: boolean }> => {
+    const { data } = await api.post<{ cifra: string; expira_em: string; uso_unico: boolean }>(`/cofre/envios/${id}/abrir`);
+    return data;
   },
   // ---- cofre compartilhado (db/022)
   /** Guarda o par X25519 da conta (a privada já cifrada com a chave da conta). */

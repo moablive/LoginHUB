@@ -18,6 +18,8 @@ export const router = createRouter({
     // passe de 10 min que o login deles devolveu em `require2FASetup`. Uma
     // tela de QR só, em vez de oito divergindo.
     // Cofre de senhas de usuário de app com o cofre liberado (db/014): login próprio na página.
+    // Link de senha compartilhada com validade (db/028): pública, a credencial é o link inteiro (id + chave no #).
+    { path: '/e/:id', name: 'envio', component: () => import('@/pages/EnvioPage.vue') },
     { path: '/meu-cofre', name: 'meu-cofre', component: () => import('@/pages/MeuCofrePage.vue') },
     // Entrada pelo cofre (db/016): o app manda para cá com o passe; a página cuida da sessão do hub e do cofre.
     { path: '/cofre/entrada', name: 'cofre-entrada', component: () => import('@/pages/CofreEntradaPage.vue') },

@@ -13,6 +13,7 @@ import { VendaPublicaController, VendaAdminController } from '../controllers/ass
 import { PasskeyController } from '../controllers/passkeys';
 import { MasterPasskeyController } from '../controllers/masterPasskeys';
 import { CofreController } from '../controllers/cofre';
+import { CofreEnvioController } from '../controllers/cofreEnvio';
 import { EntradaController } from '../controllers/entradas';
 import {
   adminMiddleware,
@@ -36,6 +37,8 @@ import {
   rateLimitCofreConviteIp,
   rateLimitCofreAnexoEnvio,
   rateLimitCofreAnexoBaixa,
+  rateLimitCofreEnvio,
+  rateLimitCofreEnvioAbrir,
   cofreAuth
 } from '@loginhub/middlewares';
 
@@ -251,6 +254,8 @@ mainRouter.use('/admin', adminRouter);
 const cofreRouter = Router();
 // db/017: o pedido de uma máquina nova é público (ela ainda não tem credencial) e não abre nada sozinho.
 cofreRouter.post('/aparelhos/pedidos', rateLimitPasskey as any, CofreController.pedirAparelho as any);
+// Abrir um link de envio (db/028) é PÚBLICO: a credencial é o link inteiro (id + chave no #). Só o id chega aqui.
+cofreRouter.post('/envios/:id/abrir', rateLimitCofreEnvioAbrir as any, CofreEnvioController.abrir as any);
 cofreRouter.use(cofreAuth as any);
 cofreRouter.get('/', CofreController.estado as any);
 cofreRouter.get('/conta-do-app', CofreController.contaDoApp as any);
@@ -272,6 +277,10 @@ cofreRouter.delete('/itens/:id', CofreController.apagarItem as any);
 cofreRouter.put('/anexos/:id', rateLimitCofreAnexoEnvio as any, CofreController.preEnviarAnexo as any, express.raw({ type: 'application/octet-stream', limit: 10 * 1024 * 1024 + 128 }) as any, CofreController.enviarAnexo as any);
 cofreRouter.get('/anexos/:id', rateLimitCofreAnexoBaixa as any, CofreController.baixarAnexo as any);
 cofreRouter.delete('/anexos/:id', rateLimitCofreAnexoEnvio as any, CofreController.apagarAnexo as any);
+// Envio de senha por link com validade (db/028): criar, listar os de um item e revogar.
+cofreRouter.post('/envios', rateLimitCofreEnvio as any, CofreEnvioController.criar as any);
+cofreRouter.get('/envios', rateLimitCofreEnvio as any, CofreEnvioController.listar as any);
+cofreRouter.delete('/envios/:id', rateLimitCofreEnvio as any, CofreEnvioController.revogar as any);
 cofreRouter.get('/aparelhos', CofreController.listarAparelhos as any);
 cofreRouter.post('/aparelhos', CofreController.registrarAparelho as any);
 cofreRouter.delete('/aparelhos/:id', CofreController.revogarAparelho as any);

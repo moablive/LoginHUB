@@ -25,6 +25,7 @@ import {
   GlobeAltIcon,
   TagIcon,
   FolderArrowDownIcon,
+  LinkIcon,
   PhotoIcon,
   XMarkIcon,
   PlusIcon,
@@ -48,6 +49,7 @@ import CofreItemIcone, { type LogoDeApp } from '@/components/CofreItemIcone.vue'
 import CofreAparelhos from '@/components/cofre/CofreAparelhos.vue';
 import CofreCompartilhar from '@/components/cofre/CofreCompartilhar.vue';
 import CofreFolha from '@/components/cofre/CofreFolha.vue';
+import CofreEnviar from '@/components/cofre/CofreEnviar.vue';
 import CofreLista from '@/components/cofre/CofreLista.vue';
 import CofreIcone from '@/components/cofre/CofreIcone.vue';
 import type { AparenciaCofre } from '@/features/cofre/aparencia';
@@ -653,6 +655,8 @@ async function salvarItem() {
 // Mover item entre cofres (27/11/2026): pelo botão do cartão ou arrastando para o cofre na lista. O item é recifrado
 // com a chave do cofre de destino (o mesmo caminho do seletor "Cofre" da edição).
 const itemParaMover = ref<ItemAberto | null>(null);
+// Compartilhar a senha por link com validade (01/12/2026, db/028): vale para login (usuário, senha e site).
+const itemParaEnviar = ref<ItemAberto | null>(null);
 const destinosDoItem = computed(() => cofresComEscrita.value.filter((c) => c.id !== itemParaMover.value?.cofre_id));
 async function moverItem(itemId: string, destinoId: string) {
   const item = itens.value.find((i) => i.id === itemId);
@@ -1071,6 +1075,7 @@ async function confirmarTrocaSenha() {
             </div>
             <div class="ml-auto flex shrink-0 items-center gap-1">
               <UiButton v-if="podeLogarNoAppDoItem(item)" tamanho="small" :disabled="offline" :carregando="logandoApp" title="Entrar no aplicativo com este login" :aria-label="`Logar no app ${item.titulo}`" @click="logarNoAppDoItem(item)"><ArrowRightOnRectangleIcon class="h-4 w-4" />Logar no app</UiButton>
+              <UiButton v-if="!ehSensivel(item.tipo) && item.senha" variante="plain" tamanho="small" :disabled="offline" title="Compartilhar a senha por link com validade (30 min, 24 h, 7 dias ou uma vez)" :aria-label="`Compartilhar ${item.titulo}`" @click="itemParaEnviar = item"><LinkIcon class="h-4 w-4" />Compartilhar</UiButton>
               <UiButton variante="tinted" tamanho="small" :disabled="offline || !podeEscrever(item.cofre_id)" :title="podeEscrever(item.cofre_id) ? undefined : 'Somente leitura'" :aria-label="`Editar ${item.titulo}`" @click="editarItem(item)"><PencilSquareIcon class="h-4 w-4" />Editar</UiButton>
               <UiButton variante="plain" icone :disabled="offline || !podeEscrever(item.cofre_id) || cofresComEscrita.length < 2" :title="cofresComEscrita.length < 2 ? 'Precisa de outro cofre' : 'Mover para outro cofre (ou arraste o item até o cofre)'" :aria-label="`Mover ${item.titulo} para outro cofre`" @click="itemParaMover = item"><FolderArrowDownIcon class="h-5 w-5" /></UiButton>
               <UiButton variante="plain" icone :disabled="offline || !podeEscrever(item.cofre_id)" :title="podeEscrever(item.cofre_id) ? undefined : 'Somente leitura'" class="!text-danger hover:!bg-danger/10" :aria-label="`Apagar ${item.titulo}`" @click="pedirApagar(item)"><TrashIcon class="h-5 w-5" /></UiButton>
@@ -1271,6 +1276,7 @@ async function confirmarTrocaSenha() {
     </UiAlert>
 
     <!-- FOLHA: cofre (nome, cor e ícone) -->
+    <CofreEnviar :item="itemParaEnviar" @fechar="itemParaEnviar = null" />
     <CofreFolha :cofre="editandoCofre" :ocupado="ocupado" @fechar="editandoCofre = null" @salvar="salvarCofre" />
 
     <!-- FOLHA: trocar palavra-passe -->

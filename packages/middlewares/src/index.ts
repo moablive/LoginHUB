@@ -767,6 +767,21 @@ export const rateLimitCofreAnexoBaixa = criarRateLimit({
     chave: (req) => donoDoCofre(req)?.dono ?? 'sem-dono',
 });
 
+/** Envio de senha por link (db/028): criar e revogar são por dono; ABRIR é público, então o limite é por IP real e apertado. */
+export const rateLimitCofreEnvio = criarRateLimit({
+    nome: 'cofre-envio',
+    janelaMs: 60 * 1000,
+    max: 30,
+    chave: (req) => donoDoCofre(req)?.dono ?? 'sem-dono',
+});
+
+export const rateLimitCofreEnvioAbrir = criarRateLimit({
+    nome: 'cofre-envio-abrir',
+    janelaMs: 10 * 60 * 1000,
+    max: 40,
+    chave: (req) => ipDoCliente(req as any),
+});
+
 // ==========================================
 // 4. CORS MIDDLEWARE
 // ==========================================

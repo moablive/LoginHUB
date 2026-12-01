@@ -1748,6 +1748,27 @@ outros documentos. Plano e prévia: `docs/plano-cartoes-documentos-cofre.md`.
 - **O que não protege**: dispositivo comprometido, extensão maliciosa e phishing veem o dado depois de aberto; o navegador não
   deixa bloquear captura de tela. Cofre compartilhado mostra o item a todos os membros (a tela avisa).
 
+#### Envio de senha por link com validade (01/12/2026, `db/028`)
+
+Botão **Compartilhar** no item de login do cofre (o de cada cliente em `/meu-cofre` e o do dono em `/cofre`, que usam a mesma `CofrePage`):
+gera um link com **usuário, senha e site** que vale **30 minutos, 24 horas, 7 dias ou uma única visualização** (se ninguém abrir, o de
+uso único vence em 7 dias). Quem recebe abre `https://loginhub.astralwavelabel.com/e/<id>#<chave>` sem conta e sem instalar nada.
+
+- **Cifra no navegador** (`features/cofre/envio.ts`, mesma XChaCha20-Poly1305 do cofre): chave aleatória de 256 bits que vive **só no
+  fragmento `#` do link** (o navegador nunca o envia ao servidor). O servidor guarda `cofre_envios.cifra` (`v1.<nonce>.<cifra>`, dado
+  associado `cofre-envio:<id>`), a validade e o contador: não lê o conteúdo, nem com o banco na mão. Nada de 2FA, notas ou anexos no link.
+- **Abrir é um clique (POST `/api/cofre/envios/:id/abrir`, público)**, não o carregamento da página: pré-visualização de WhatsApp/Telegram
+  e antivírus não gastam o link de uso único. O UPDATE é atômico (`FOR UPDATE` + condição `aberturas = 0`): com 4 aberturas simultâneas só 1
+  leva a cifra, e a cifra é **apagada** do banco no uso, na revogação e quando vence (a linha fica 7 dias como histórico).
+- **Tudo que nega responde o mesmo 404** (vencido, revogado, já usado, inexistente): não dá para saber se o link existiu. Limite por IP
+  (40 aberturas / 10 min) e por dono (30 / min para criar, listar e revogar). Máximo de 200 links ativos por dono.
+- **Quem cria**: qualquer um que leia o item (dono, membro do cofre, também só leitura; máquina do CLI só nos cofres dela). Quem criou e o
+  dono do cofre listam e revogam; o link completo **não é guardado** (a chave só existe nele): depois de gerado só dá para ver o estado e
+  revogar, por isso a tela manda copiar na hora.
+- **Rotas** (`/api/cofre/…`): `POST /envios`, `GET /envios?item=`, `DELETE /envios/:id` (atrás do `cofreAuth`) e `POST /envios/:id/abrir` (público).
+  Código: `CofreEnvioService`, `controllers/cofreEnvio.ts`, `CofreEnviar.vue` (folha) e `pages/EnvioPage.vue` (`/e/:id`).
+- Mexeu no `envio.ts` → `npx tsx scripts/teste-cofre-envio.ts`.
+
 ## 🔑 Sessão master e a master key
 
 O painel do hub tem uma credencial só: a `MASTER_API_KEY`. Ela **não** muda de
