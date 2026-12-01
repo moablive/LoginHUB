@@ -6,10 +6,10 @@
  *
  * A chave mora SÓ no fragmento (#) do link: o navegador nunca o envia ao servidor, que guarda apenas o texto cifrado, a
  * validade e o contador (não consegue ler o que foi enviado, nem com o banco na mão). O dado associado amarra a cifra ao id do
- * envio, então o servidor não troca o conteúdo de um link pelo de outro. Só entram usuário, senha e site: nada de 2FA, notas
- * nem anexos. Mesma biblioteca do resto do cofre (cripto.ts, @noble).
+ * envio, então o servidor não troca o conteúdo de um link pelo de outro. Entram usuário, senha, site e, quando o item tem, a chave
+ * do 2FA (01/12/2026: quem recebe vê o código ao vivo, que muda a cada 30 s); notas e anexos não entram. Mesma biblioteca do resto do cofre (cripto.ts, @noble).
  */
-import { b64, cifrarJson, decifrarJson, deB64, novaChave, novoId } from './cripto';
+import { b64, cifrarJson, decifrarJson, deB64, lerTotp, novaChave, novoId } from './cripto';
 
 export interface ConteudoEnvio {
   v: 1;
@@ -17,6 +17,8 @@ export interface ConteudoEnvio {
   usuario: string;
   senha: string;
   url: string;
+  /** Chave do 2FA (base32 ou otpauth://), só se o item tem e ela é válida. A página do link calcula o código ao vivo. */
+  totp?: string;
 }
 
 export type DuracaoEnvio = '30m' | '24h' | '7d' | 'unico';
@@ -34,10 +36,11 @@ const paraB64Url = (bytes: Uint8Array): string => b64(bytes).replace(/\+/g, '-')
 const deB64Url = (s: string): Uint8Array => deB64(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (s.length % 4)) % 4));
 
 /** Cifra o conteúdo com uma chave nova e devolve o id, o texto cifrado e o link completo (a chave só existe nele). */
-export function montarEnvio(item: { titulo: string; usuario: string; senha: string; url: string }, origem = window.location.origin) {
+export function montarEnvio(item: { titulo: string; usuario: string; senha: string; url: string; totp?: string }, origem = window.location.origin) {
   const id = novoId();
   const chave = novaChave();
   const conteudo: ConteudoEnvio = { v: 1, titulo: item.titulo, usuario: item.usuario, senha: item.senha, url: item.url };
+  if (item.totp && lerTotp(item.totp)) conteudo.totp = item.totp.trim();
   return { id, cifra: cifrarJson(chave, conteudo, adEnvio(id)), link: `${origem}/e/${id}#${paraB64Url(chave)}` };
 }
 

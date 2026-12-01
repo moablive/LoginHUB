@@ -16,7 +16,7 @@ import { DURACOES_ENVIO, montarEnvio, type DuracaoEnvio } from '@/features/cofre
  * visualização única. O navegador cifra usuário, senha e site com uma chave que fica só no link (depois do #); o servidor guarda o
  * texto cifrado e o prazo. Por isso o link só aparece AGORA, uma vez: depois só dá para ver o estado e revogar.
  */
-const props = defineProps<{ item: { id: string; cofre_id: string; titulo: string; usuario: string; senha: string; url: string } | null }>();
+const props = defineProps<{ item: { id: string; cofre_id: string; titulo: string; usuario: string; senha: string; url: string; totp?: string } | null }>();
 const emit = defineEmits<{ fechar: [] }>();
 
 const duracao = ref<DuracaoEnvio>('24h');
@@ -117,7 +117,7 @@ async function confirmarRevogar() {
   <UiSheet :aberto="!!item" titulo="Compartilhar senha" :subtitulo="item?.titulo" largura="md" @fechar="emit('fechar')">
     <div v-if="item" class="space-y-4">
       <p class="text-subhead text-label-2">
-        Gera um link com <strong>usuário, senha e site</strong> deste item. Quem tiver o link vê esses dados, sem conta e sem instalar nada, até
+        Gera um link com <strong>usuário, senha, site</strong>{{ item.totp ? ' e o código 2FA (ao vivo)' : '' }} deste item. Quem tiver o link vê esses dados, sem conta e sem instalar nada, até
         o prazo acabar. O conteúdo é cifrado aqui no seu navegador: o servidor não consegue ler.
       </p>
 

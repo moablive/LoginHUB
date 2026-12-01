@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import UiIconeCopiar from '@/components/ui/UiIconeCopiar.vue';
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { ExclamationTriangleIcon, EyeIcon, EyeSlashIcon, KeyIcon, LockClosedIcon } from '@heroicons/vue/24/outline';
 import { cofreApi } from '@loginhub/api-client';
 import AuthShell from '@/components/AuthShell.vue';
 import UiButton from '@/components/ui/UiButton.vue';
 import { abrirEnvio, chaveDoFragmento, type ConteudoEnvio } from '@/features/cofre/envio';
+import { codigoTotp, lerTotp, segundosRestantes } from '@/features/cofre/cripto';
 
 /**
  * /e/:id#<chave> (01/12/2026, db/028): quem recebe o link de uma senha compartilhada. Pública: a credencial é o link inteiro.
@@ -24,8 +25,18 @@ const expira = ref<string | null>(null);
 const usoUnico = ref(false);
 const mostrar = ref(false);
 const copiado = ref<string | null>(null);
+// Relógio do código 2FA: o código muda a cada período e é calculado aqui, no navegador, com a chave que veio no link.
+const agora = ref(Date.now());
+let relogio: ReturnType<typeof setInterval> | undefined;
+const codigo2fa = computed(() => {
+  const t = conteudo.value?.totp ? lerTotp(conteudo.value.totp) : null;
+  return t ? { codigo: codigoTotp(t, agora.value), resta: segundosRestantes(t, agora.value) } : null;
+});
+
+onUnmounted(() => clearInterval(relogio));
 
 onMounted(() => {
+  relogio = setInterval(() => (agora.value = Date.now()), 1000);
   document.title = 'Senha compartilhada';
   const meta = document.createElement('meta');
   meta.name = 'robots';
@@ -108,6 +119,17 @@ const siteSeguro = computed(() => (conteudo.value?.url && /^https?:\/\//i.test(c
             <EyeSlashIcon v-if="mostrar" class="h-5 w-5" /><EyeIcon v-else class="h-5 w-5" />
           </button>
           <button type="button" class="text-accent transition-transform active:scale-90" aria-label="Copiar senha" @click="copiar(conteudo.senha, 's')"><UiIconeCopiar class="h-5 w-5" :feito="copiado === 's'" /></button>
+        </div>
+        <div v-if="codigo2fa" class="flex items-center gap-3 px-4 py-3">
+          <div class="min-w-0 flex-1">
+            <p class="text-footnote text-label-2">Código 2FA</p>
+            <p class="flex items-baseline gap-2">
+              <span class="font-mono text-title-3 tracking-widest text-accent">{{ codigo2fa.codigo }}</span>
+              <span class="text-caption-1 text-label-2">{{ codigo2fa.resta }}s</span>
+            </p>
+          </div>
+          <span v-if="copiado === 't'" class="text-caption-1 text-success">copiado</span>
+          <button type="button" class="text-accent transition-transform active:scale-90" aria-label="Copiar código 2FA" @click="copiar(codigo2fa.codigo, 't')"><UiIconeCopiar class="h-5 w-5" :feito="copiado === 't'" /></button>
         </div>
         <div v-if="conteudo.url" class="flex items-center gap-3 px-4 py-3">
           <div class="min-w-0 flex-1">
