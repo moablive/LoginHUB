@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UiIconeCopiar from '@/components/ui/UiIconeCopiar.vue';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import axios from 'axios';
 import { useRoute } from 'vue-router';
@@ -8,7 +9,6 @@ import {
   ArrowPathIcon,
   ArrowRightOnRectangleIcon,
   ChevronDownIcon,
-  ClipboardDocumentIcon,
   CommandLineIcon,
   EllipsisHorizontalCircleIcon,
   EyeIcon,
@@ -900,7 +900,7 @@ async function confirmarTrocaSenha() {
       </p>
       <p class="select-all break-all rounded-lg bg-fill-2 p-4 text-center font-mono text-headline tracking-wider">{{ kitMostrado }}</p>
       <UiButton variante="tinted" bloco @click="copiar(kitMostrado, 'kit')">
-        <ClipboardDocumentIcon class="h-5 w-5" />{{ copiado === 'kit' ? 'Copiado' : 'Copiar o kit' }}
+        <UiIconeCopiar class="h-5 w-5" :feito="copiado === 'kit'" />{{ copiado === 'kit' ? 'Copiado' : 'Copiar o kit' }}
       </UiButton>
       <label class="flex items-center gap-2 text-subhead">
         <input v-model="kitGuardado" type="checkbox" class="h-5 w-5" />
@@ -1093,7 +1093,7 @@ async function confirmarTrocaSenha() {
                   <p class="truncate font-mono text-body" :title="item.usuario">{{ item.usuario }}</p>
                 </div>
                 <span v-if="copiado === item.id + ':u'" class="text-caption-1 text-success">copiado</span>
-                <button type="button" class="text-accent" title="Copiar usuário" aria-label="Copiar usuário" @click="copiar(item.usuario, item.id + ':u')"><ClipboardDocumentIcon class="h-5 w-5" /></button>
+                <button type="button" class="text-accent transition-transform active:scale-90" title="Copiar usuário" aria-label="Copiar usuário" @click="copiar(item.usuario, item.id + ':u')"><UiIconeCopiar class="h-5 w-5" :feito="copiado === item.id + ':u'" /></button>
               </div>
 
               <div v-if="item.senha" class="flex items-center gap-3 px-4 py-3">
@@ -1109,7 +1109,7 @@ async function confirmarTrocaSenha() {
                 <button type="button" class="text-label-2" :title="revelados.has(item.id) ? 'Esconder' : 'Mostrar'" :aria-label="revelados.has(item.id) ? 'Esconder a senha' : 'Mostrar a senha'" @click="alternarRevelar(item.id)">
                   <EyeSlashIcon v-if="revelados.has(item.id)" class="h-5 w-5" /><EyeIcon v-else class="h-5 w-5" />
                 </button>
-                <button type="button" class="text-accent" title="Copiar senha" aria-label="Copiar senha" @click="copiar(item.senha, item.id + ':s')"><ClipboardDocumentIcon class="h-5 w-5" /></button>
+                <button type="button" class="text-accent transition-transform active:scale-90" title="Copiar senha" aria-label="Copiar senha" @click="copiar(item.senha, item.id + ':s')"><UiIconeCopiar class="h-5 w-5" :feito="copiado === item.id + ':s'" /></button>
               </div>
 
               <div v-if="codigoDe(item)" class="flex items-center gap-3 px-4 py-3">
@@ -1122,7 +1122,7 @@ async function confirmarTrocaSenha() {
                   </p>
                 </div>
                 <span v-if="copiado === item.id + ':t'" class="text-caption-1 text-success">copiado</span>
-                <button type="button" class="text-accent" title="Copiar código" aria-label="Copiar código 2FA" @click="copiar(codigoDe(item)!.codigo, item.id + ':t')"><ClipboardDocumentIcon class="h-5 w-5" /></button>
+                <button type="button" class="text-accent transition-transform active:scale-90" title="Copiar código" aria-label="Copiar código 2FA" @click="copiar(codigoDe(item)!.codigo, item.id + ':t')"><UiIconeCopiar class="h-5 w-5" :feito="copiado === item.id + ':t'" /></button>
               </div>
             </div>
 
@@ -1132,7 +1132,7 @@ async function confirmarTrocaSenha() {
                 <p class="text-footnote text-label-2">Site</p>
                 <a :href="/^https?:\/\//i.test(item.url) ? item.url : undefined" target="_blank" rel="noopener noreferrer" class="block truncate text-body text-accent">{{ item.url }}</a>
               </div>
-              <button type="button" class="text-accent" title="Copiar endereço" aria-label="Copiar endereço" @click="copiar(item.url, item.id + ':l')"><ClipboardDocumentIcon class="h-5 w-5" /></button>
+              <button type="button" class="text-accent transition-transform active:scale-90" title="Copiar endereço" aria-label="Copiar endereço" @click="copiar(item.url, item.id + ':l')"><UiIconeCopiar class="h-5 w-5" :feito="copiado === item.id + ':l'" /></button>
             </div>
 
             <div v-if="(item.campos ?? []).length" class="divide-y divide-separator overflow-hidden rounded-celula bg-surface">
@@ -1146,7 +1146,7 @@ async function confirmarTrocaSenha() {
                 <button v-if="c.secreto" type="button" class="text-label-2" :title="revelados.has(item.id + ':c' + i) ? 'Esconder' : 'Mostrar'" :aria-label="revelados.has(item.id + ':c' + i) ? 'Esconder o valor' : 'Mostrar o valor'" @click="alternarRevelar(item.id + ':c' + i)">
                   <EyeSlashIcon v-if="revelados.has(item.id + ':c' + i)" class="h-5 w-5" /><EyeIcon v-else class="h-5 w-5" />
                 </button>
-                <button type="button" class="text-accent" title="Copiar" aria-label="Copiar o valor" @click="copiar(c.valor, item.id + ':c' + i)"><ClipboardDocumentIcon class="h-5 w-5" /></button>
+                <button type="button" class="text-accent transition-transform active:scale-90" title="Copiar" aria-label="Copiar o valor" @click="copiar(c.valor, item.id + ':c' + i)"><UiIconeCopiar class="h-5 w-5" :feito="copiado === item.id + ':c' + i" /></button>
               </div>
             </div>
 
@@ -1156,7 +1156,7 @@ async function confirmarTrocaSenha() {
                 <p class="text-footnote text-label-2">Notas</p>
                 <p class="whitespace-pre-wrap break-words text-body">{{ item.notas }}</p>
               </div>
-              <button type="button" class="text-accent" title="Copiar notas" aria-label="Copiar notas" @click="copiar(item.notas, item.id + ':n')"><ClipboardDocumentIcon class="h-5 w-5" /></button>
+              <button type="button" class="text-accent transition-transform active:scale-90" title="Copiar notas" aria-label="Copiar notas" @click="copiar(item.notas, item.id + ':n')"><UiIconeCopiar class="h-5 w-5" :feito="copiado === item.id + ':n'" /></button>
             </div>
 
             <p v-if="item.atualizado_em" class="flex items-center gap-2 px-1 text-footnote text-label-2">

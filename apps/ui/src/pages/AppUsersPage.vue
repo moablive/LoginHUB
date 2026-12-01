@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UiIconeCopiar from '@/components/ui/UiIconeCopiar.vue';
 import { computed, ref, watch } from 'vue';
 import axios from 'axios';
 import {
@@ -6,7 +7,6 @@ import {
   ChevronUpDownIcon,
   ChevronUpIcon,
   ChatBubbleLeftRightIcon,
-  ClipboardDocumentIcon,
   ComputerDesktopIcon,
   DevicePhoneMobileIcon,
   EllipsisHorizontalIcon,
@@ -927,7 +927,7 @@ const iniciais = (nome: string) => nome.charAt(0).toUpperCase();
       </div>
       <template #acoes>
         <UiButton variante="gray" @click="copiarLink">
-          <ClipboardDocumentIcon class="h-5 w-5" />
+          <UiIconeCopiar class="h-5 w-5" :feito="copiado" />
           {{ copiado ? 'Copiado' : 'Copiar' }}
         </UiButton>
         <UiButton @click="credentialsAlert.isOpen = false">Entendi</UiButton>

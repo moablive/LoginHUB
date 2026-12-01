@@ -1,11 +1,10 @@
 <script setup lang="ts">
+import UiIconeCopiar from '@/components/ui/UiIconeCopiar.vue';
 import { computed, onMounted, ref } from 'vue';
 import axios from 'axios';
 import {
   ArrowPathIcon,
   BanknotesIcon,
-  CheckIcon,
-  ClipboardDocumentIcon,
   EnvelopeIcon,
   LinkIcon,
   PencilSquareIcon,
@@ -258,7 +257,7 @@ const acaoIcone = 'flex h-toque w-toque items-center justify-center rounded-full
           <LinkIcon class="h-5 w-5 shrink-0 text-label-2" />
           <a :href="linkDaPagina" target="_blank" rel="noopener" class="min-w-0 flex-1 truncate text-subhead text-accent">{{ linkDaPagina }}</a>
           <button type="button" :class="[acaoIcone, 'hover:bg-accent/10 hover:text-accent']" aria-label="Copiar link da página de venda" title="Copiar" @click="copiar(linkDaPagina)">
-            <component :is="copiado === linkDaPagina ? CheckIcon : ClipboardDocumentIcon" class="h-5 w-5" />
+            <UiIconeCopiar class="h-5 w-5" :feito="copiado === linkDaPagina" />
           </button>
         </div>
       </UiSection>
@@ -314,7 +313,7 @@ const acaoIcone = 'flex h-toque w-toque items-center justify-center rounded-full
             <LinkIcon class="h-4 w-4 shrink-0 text-label-2" />
             <span class="min-w-0 flex-1 truncate font-mono text-footnote">{{ a.link }}</span>
             <button type="button" class="flex h-8 w-8 items-center justify-center rounded-full text-label-2 hover:bg-accent/10 hover:text-accent" :aria-label="`Copiar link de ${a.nome}`" title="Copiar link" @click="copiar(a.link)">
-              <component :is="copiado === a.link ? CheckIcon : ClipboardDocumentIcon" class="h-4 w-4" />
+              <UiIconeCopiar class="h-4 w-4" :feito="copiado === a.link" />
             </button>
           </div>
           <dl class="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-footnote sm:grid-cols-4">

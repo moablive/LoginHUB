@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import UiIconeCopiar from '@/components/ui/UiIconeCopiar.vue';
 import { computed, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
-import { ClipboardDocumentIcon, ExclamationTriangleIcon, EyeIcon, EyeSlashIcon, KeyIcon, LockClosedIcon } from '@heroicons/vue/24/outline';
+import { ExclamationTriangleIcon, EyeIcon, EyeSlashIcon, KeyIcon, LockClosedIcon } from '@heroicons/vue/24/outline';
 import { cofreApi } from '@loginhub/api-client';
 import AuthShell from '@/components/AuthShell.vue';
 import UiButton from '@/components/ui/UiButton.vue';
@@ -95,7 +96,7 @@ const siteSeguro = computed(() => (conteudo.value?.url && /^https?:\/\//i.test(c
             <p class="break-all font-mono text-body">{{ conteudo.usuario }}</p>
           </div>
           <span v-if="copiado === 'u'" class="text-caption-1 text-success">copiado</span>
-          <button type="button" class="text-accent" aria-label="Copiar usuário" @click="copiar(conteudo.usuario, 'u')"><ClipboardDocumentIcon class="h-5 w-5" /></button>
+          <button type="button" class="text-accent transition-transform active:scale-90" aria-label="Copiar usuário" @click="copiar(conteudo.usuario, 'u')"><UiIconeCopiar class="h-5 w-5" :feito="copiado === 'u'" /></button>
         </div>
         <div v-if="conteudo.senha" class="flex items-center gap-3 px-4 py-3">
           <div class="min-w-0 flex-1">
@@ -106,7 +107,7 @@ const siteSeguro = computed(() => (conteudo.value?.url && /^https?:\/\//i.test(c
           <button type="button" class="text-label-2" :aria-label="mostrar ? 'Esconder a senha' : 'Mostrar a senha'" @click="mostrar = !mostrar">
             <EyeSlashIcon v-if="mostrar" class="h-5 w-5" /><EyeIcon v-else class="h-5 w-5" />
           </button>
-          <button type="button" class="text-accent" aria-label="Copiar senha" @click="copiar(conteudo.senha, 's')"><ClipboardDocumentIcon class="h-5 w-5" /></button>
+          <button type="button" class="text-accent transition-transform active:scale-90" aria-label="Copiar senha" @click="copiar(conteudo.senha, 's')"><UiIconeCopiar class="h-5 w-5" :feito="copiado === 's'" /></button>
         </div>
         <div v-if="conteudo.url" class="flex items-center gap-3 px-4 py-3">
           <div class="min-w-0 flex-1">
@@ -114,7 +115,7 @@ const siteSeguro = computed(() => (conteudo.value?.url && /^https?:\/\//i.test(c
             <a v-if="siteSeguro" :href="siteSeguro" target="_blank" rel="noopener noreferrer" class="break-all text-body text-accent">{{ conteudo.url }}</a>
             <p v-else class="break-all text-body">{{ conteudo.url }}</p>
           </div>
-          <button type="button" class="text-accent" aria-label="Copiar endereço" @click="copiar(conteudo.url, 'l')"><ClipboardDocumentIcon class="h-5 w-5" /></button>
+          <button type="button" class="text-accent transition-transform active:scale-90" aria-label="Copiar endereço" @click="copiar(conteudo.url, 'l')"><UiIconeCopiar class="h-5 w-5" :feito="copiado === 'l'" /></button>
         </div>
       </div>
       <p v-if="expira && !usoUnico" class="text-center text-footnote text-label-2">Este link vale até {{ quando(expira) }}.</p>

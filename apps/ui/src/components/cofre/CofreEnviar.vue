@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import UiIconeCopiar from '@/components/ui/UiIconeCopiar.vue';
 import { computed, ref, watch } from 'vue';
 import axios from 'axios';
-import { ClipboardDocumentIcon, LinkIcon, TrashIcon } from '@heroicons/vue/24/outline';
+import { LinkIcon, TrashIcon } from '@heroicons/vue/24/outline';
 import { cofreApi, type EnvioListado } from '@loginhub/api-client';
 import UiAlert from '@/components/ui/UiAlert.vue';
 import UiBadge from '@/components/ui/UiBadge.vue';
@@ -125,7 +126,7 @@ async function confirmarRevogar() {
         <p class="flex items-center gap-2 text-footnote font-semibold text-success"><LinkIcon class="h-4 w-4" aria-hidden="true" />Link pronto</p>
         <input :value="link" readonly class="w-full rounded-[10px] bg-fill-2 px-3 py-2 font-mono text-footnote" aria-label="Link de compartilhamento" @focus="($event.target as HTMLInputElement).select()" />
         <div class="flex flex-wrap items-center gap-2">
-          <UiButton tamanho="small" @click="copiar"><ClipboardDocumentIcon class="h-4 w-4" />{{ copiado ? 'Copiado' : 'Copiar link' }}</UiButton>
+          <UiButton tamanho="small" @click="copiar"><UiIconeCopiar class="h-4 w-4" :feito="copiado" />{{ copiado ? 'Copiado' : 'Copiar link' }}</UiButton>
           <span v-if="expira" class="text-footnote text-label-2">vence em {{ quando(expira) }}</span>
         </div>
         <p class="text-caption-1 text-label-2">Copie agora: por segurança o link completo não fica guardado em lugar nenhum e não dá para vê-lo de novo.</p>

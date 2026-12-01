@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import UiIconeCopiar from '@/components/ui/UiIconeCopiar.vue';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { ClipboardDocumentIcon } from '@heroicons/vue/24/outline';
 import { cofreApi, type ContaDoAppNoCofre } from '@loginhub/api-client';
 import { codigoTotp, lerTotp, segundosRestantes } from '@/features/cofre/cripto';
 
@@ -67,8 +67,8 @@ async function copiar(valor: string, chave: string) {
         <div class="flex items-center gap-2 text-subhead">
           <span class="w-16 shrink-0 text-label-2">Usuário</span>
           <span class="truncate font-mono">{{ conta.usuario }}</span>
-          <button type="button" class="text-accent" title="Copiar usuário" @click="copiar(conta.usuario, 'u')">
-            <ClipboardDocumentIcon class="h-4 w-4" />
+          <button type="button" class="text-accent transition-transform active:scale-90" title="Copiar usuário" @click="copiar(conta.usuario, 'u')">
+            <UiIconeCopiar class="h-4 w-4" :feito="copiado === 'u'" />
           </button>
           <span v-if="copiado === 'u'" class="text-caption-1 text-success">copiado</span>
         </div>
@@ -77,8 +77,8 @@ async function copiar(valor: string, chave: string) {
           <span class="w-16 shrink-0 text-label-2">2FA</span>
           <span class="font-mono text-title-3 tracking-widest text-accent">{{ codigo }}</span>
           <span class="text-caption-1 text-label-2">{{ resta }}s</span>
-          <button type="button" class="text-accent" title="Copiar código" @click="copiar(codigo, 't')">
-            <ClipboardDocumentIcon class="h-4 w-4" />
+          <button type="button" class="text-accent transition-transform active:scale-90" title="Copiar código" @click="copiar(codigo, 't')">
+            <UiIconeCopiar class="h-4 w-4" :feito="copiado === 't'" />
           </button>
           <span v-if="copiado === 't'" class="text-caption-1 text-success">copiado</span>
         </div>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import UiIconeCopiar from '@/components/ui/UiIconeCopiar.vue';
 import { onMounted, ref, watch } from 'vue';
-import { CheckCircleIcon, ClipboardDocumentIcon } from '@heroicons/vue/24/outline';
+import { CheckCircleIcon } from '@heroicons/vue/24/outline';
 import UiButton from '@/components/ui/UiButton.vue';
 import { useTwoFactor } from './useTwoFactor';
 import EscaneieComGoogleAuth from './EscaneieComGoogleAuth.vue';
@@ -88,7 +89,7 @@ async function copiar() {
       <li v-for="c in backupCodes" :key="c" class="rounded-lg bg-fill-2 px-3 py-2 text-center">{{ c }}</li>
     </ul>
     <UiButton variante="tinted" bloco @click="copiar">
-      <ClipboardDocumentIcon class="h-5 w-5" />
+      <UiIconeCopiar class="h-5 w-5" :feito="copiado" />
       {{ copiado ? 'Copiado' : 'Copiar todos' }}
     </UiButton>
     <p class="text-footnote text-label-2">
