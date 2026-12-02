@@ -264,20 +264,17 @@ const seta =
             <FingerPrintIcon class="h-4 w-4" />
             Segurança
           </UiButton>
-          <UiButton v-if="master" variante="gray" tamanho="small" to="/cofre" title="Cofre de senhas e códigos 2FA, cifrado no navegador">
-            <LockClosedIcon class="h-4 w-4" />
-            Cofre
+          <UiButton v-if="master" variante="plain" icone aria-label="Cofre" to="/cofre" title="Cofre de senhas e códigos 2FA, cifrado no navegador">
+            <LockClosedIcon class="h-6 w-6" />
           </UiButton>
           <!-- O "Convidar admin" do topo saiu (19/11/2026, pedido do dono): cada app e cada
                organização tem o próprio botão Admins, já presos à organização certa. -->
         </div>
-        <UiButton v-if="master" class="sm:hidden" variante="gray" tamanho="small" to="/cofre" title="Cofre de senhas e códigos 2FA">
-          <LockClosedIcon class="h-4 w-4" />
-          Cofre
+        <UiButton v-if="master" class="sm:hidden" variante="plain" icone aria-label="Cofre" to="/cofre" title="Cofre de senhas e códigos 2FA">
+          <LockClosedIcon class="h-6 w-6" />
         </UiButton>
-        <UiButton v-if="master" tamanho="small" to="/apps/new" title="Novo aplicativo">
-          <PlusIcon class="h-4 w-4" stroke-width="2.5" />
-          App
+        <UiButton v-if="master" variante="plain" icone aria-label="Novo aplicativo" to="/apps/new" title="Novo aplicativo">
+          <PlusIcon class="h-6 w-6" stroke-width="2.5" />
         </UiButton>
         <!-- Sair é sempre o último controle da barra (26/11/2026, pedido do dono). -->
         <UiButton variante="plain" icone aria-label="Sair" title="Sair" class="!text-danger hover:!bg-danger/10" @click="mostrarSair = true">
