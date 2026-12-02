@@ -387,7 +387,7 @@ const responderAparelho = (res: Response, erro: Error & { aparelhoNome?: string 
     if (erro.message === 'APARELHO_DESCONHECIDO') {
         return res.status(409).json({
             error: 'APARELHO_DESCONHECIDO',
-            message: 'Atualize o aplicativo para entrar (toque em "Reload forçado" ou feche e abra de novo).',
+            message: 'Atualize o aplicativo para entrar (toque em "Reload" ou feche e abra de novo).',
         });
     }
     const onde = erro.aparelhoNome ? ` (${erro.aparelhoNome})` : '';

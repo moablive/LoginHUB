@@ -51,7 +51,7 @@ async function recarregar() {
       @click="recarregar"
     >
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" class="h-3 w-3 shrink-0" :class="{ 'animate-spin': recarregando }" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3.5-7.1" /><polyline points="21 3 21 9 15 9" /></svg>
-      {{ recarregando ? 'Recarregando…' : 'Reload forçado' }}
+      {{ recarregando ? 'Recarregando…' : 'Reload' }}
     </button>
     <span class="pointer-events-auto rounded-md bg-fill-2 px-2 py-1 font-mono text-caption-2 text-label-2" :title="titulo">v{{ versao }}</span>
   </div>
