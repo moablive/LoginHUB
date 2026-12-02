@@ -17,6 +17,7 @@ import {
   PuzzlePieceIcon,
   ShieldCheckIcon,
   Squares2X2Icon,
+  SquaresPlusIcon,
   TagIcon,
   TrashIcon,
   UserPlusIcon,
@@ -274,7 +275,7 @@ const seta =
           <LockClosedIcon class="h-6 w-6" />
         </UiButton>
         <UiButton v-if="master" variante="plain" icone aria-label="Novo aplicativo" to="/apps/new" title="Novo aplicativo">
-          <PlusIcon class="h-6 w-6" stroke-width="2.5" />
+          <SquaresPlusIcon class="h-6 w-6" />
         </UiButton>
         <!-- Sair é sempre o último controle da barra (26/11/2026, pedido do dono). -->
         <UiButton variante="plain" icone aria-label="Sair" title="Sair" class="!text-danger hover:!bg-danger/10" @click="mostrarSair = true">
