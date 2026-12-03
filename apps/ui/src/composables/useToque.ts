@@ -53,15 +53,16 @@ const ALVO_CLIQUE = 'button, [role="button"], input[type="submit"], input[type="
 
 /**
  * Som de clique em qualquer botão do app (03/12/2026, pedido do dono: "ao clicar em qualquer botão deve fazer o som
- * de clique igual dos botões que já temos"): o mesmo tic do copiar. Um ouvinte só no documento, na fase de borbulha
- * (depois do handler do botão); botão desabilitado fica mudo.
+ * de clique igual dos botões que já temos"): o mesmo tic do copiar. Um ouvinte só no documento, na fase de CAPTURA
+ * (antes do handler do botão): botões como "Abrir com a digital" viram `disabled` (carregando) assim que o handler
+ * roda, e na borbulha o botão já estaria desabilitado e mudo. Botão desabilitado de verdade fica mudo.
  */
 export function ligarSomDeClique(): void {
   document.addEventListener('click', (e) => {
     const el = (e.target as Element | null)?.closest?.(ALVO_CLIQUE);
     if (!el || el.matches(':disabled, [aria-disabled="true"]')) return;
     tic();
-  });
+  }, true);
 }
 
 const ehIPhone = typeof navigator !== 'undefined' && /iPhone|iPod/.test(navigator.userAgent);

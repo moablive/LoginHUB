@@ -47,7 +47,7 @@ const TAMANHOS = {
 };
 
 const classes = computed(() => [
-  'relative inline-flex select-none items-center justify-center gap-2 font-semibold transition-colors duration-150',
+  'relative inline-flex select-none items-center justify-center gap-2 font-semibold transition duration-150 ease-out active:scale-[0.97] disabled:active:scale-100',
   'disabled:cursor-not-allowed disabled:opacity-40 aria-disabled:pointer-events-none aria-disabled:opacity-40',
   VARIANTES[props.variante],
   props.icone ? 'h-toque w-toque min-w-toque rounded-full p-0' : TAMANHOS[props.tamanho],
