@@ -5,7 +5,9 @@ import './index.css';
 
 import App from './App.vue';
 import { router } from './router';
-import { vTique } from './composables/useToque';
+import { ligarSomDeClique, vTique } from './composables/useToque';
+
+ligarSomDeClique();
 
 createApp(App).use(router).directive('tique', vTique).mount('#app');
 

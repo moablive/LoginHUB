@@ -1,5 +1,5 @@
 /**
- * Retorno de toque ao copiar (01/12/2026, pedido do dono): som curto + vibração.
+ * Retorno de toque (01/12/2026, pedido do dono): som curto ao copiar e, desde 03/12/2026, em todo clique de botão.
  *
  * SOM — Web Audio API, sintetizado (sem arquivo para baixar). No iPhone o contexto só toca depois de um toque do
  * usuário; o clique de copiar já é esse toque. Respeita a chave de silencioso do iPhone, como um app nativo.
@@ -14,8 +14,11 @@ import type { Directive } from 'vue';
 
 let ctx: AudioContext | null = null;
 
-/** "Tic" de confirmação: dois senos curtos subindo (~90 ms), volume baixo. */
-export function somCopiado(): void {
+let ultimoTic = 0;
+
+/** "Tic": dois senos curtos subindo (~90 ms), volume baixo. */
+function tic(): void {
+  ultimoTic = Date.now();
   try {
     const AC = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AC) return;
@@ -35,10 +38,30 @@ export function somCopiado(): void {
       osc.stop(t0 + ini + 0.08);
     }
   } catch {
-    /* sem áudio: o ícone de "copiado" continua sendo o retorno */
+    /* sem áudio: o visual do botão continua sendo o retorno */
   }
+}
+
+/** Confirmação de copiado: o tic (já tocado pelo clique no botão, não repete) e, no Android, vibração curta. */
+export function somCopiado(): void {
+  if (Date.now() - ultimoTic > 600) tic();
   // Android: vibração curta. (No iPhone não existe; lá quem vibra é a diretiva v-tique.)
   try { navigator.vibrate?.(12); } catch { /* ignora */ }
+}
+
+const ALVO_CLIQUE = 'button, [role="button"], input[type="submit"], input[type="button"], summary, .btn';
+
+/**
+ * Som de clique em qualquer botão do app (03/12/2026, pedido do dono: "ao clicar em qualquer botão deve fazer o som
+ * de clique igual dos botões que já temos"): o mesmo tic do copiar. Um ouvinte só no documento, na fase de borbulha
+ * (depois do handler do botão); botão desabilitado fica mudo.
+ */
+export function ligarSomDeClique(): void {
+  document.addEventListener('click', (e) => {
+    const el = (e.target as Element | null)?.closest?.(ALVO_CLIQUE);
+    if (!el || el.matches(':disabled, [aria-disabled="true"]')) return;
+    tic();
+  });
 }
 
 const ehIPhone = typeof navigator !== 'undefined' && /iPhone|iPod/.test(navigator.userAgent);
