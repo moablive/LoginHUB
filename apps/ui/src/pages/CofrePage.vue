@@ -64,7 +64,7 @@ import NovoItemMenu from '@/components/cofre/NovoItemMenu.vue';
 import PresencaSheet from '@/components/cofre/PresencaSheet.vue';
 import { descartarAnexos, enviarAnexos, type AnexoPendente } from '@/features/cofre/anexos';
 import { cartaoValido, cartaoVazio, documentoValido, documentoVazio, finalDe, mascaraDocumento, nomeDoTipoDocumento, type TipoItem } from '@/features/cofre/tipos';
-import { digitalSuportada, ErroDigital } from '@/features/cofre/digital';
+import { digitalLocal, digitalSuportada, ErroDigital } from '@/features/cofre/digital';
 import { logarNoApp, podeLogarNoApp } from '@/features/cofre/logarNoApp';
 
 /**
@@ -696,14 +696,42 @@ function forcaDaSenha(senha: string): { rotulo: string; cor: string } {
   return { rotulo: 'Fraca', cor: 'text-danger' };
 }
 const itemParaApagar = ref<ItemAberto | null>(null);
-// Apagar item pede a palavra-passe do cofre (27/11/2026). Mesma regra do login: 3 erradas e o cofre tranca.
+// Apagar item (03/12/2026): com a digital habilitada neste aparelho pede a digital (a palavra-passe é a alternativa); sem
+// ela pede a palavra-passe e, depois de apagar, oferece habilitar a digital uma vez. Palavra-passe: 3 erradas e o cofre tranca.
 const MAX_ERROS_APAGAR = 3;
+const OFERTA_DIGITAL_RECUSADA = 'cofre:oferta-digital-apagar-recusada';
 const senhaDoApagar = ref('');
 const erroDoApagar = ref<string | null>(null);
+const apagarPorSenha = ref(true);
+const ofertaDigital = ref(false);
 let errosAoApagar = 0;
+const digitalNesteAparelho = () => temDigital.value && digitalSuportada() && !!digitalLocal();
+function ofertaRecusada(): boolean {
+  try {
+    return localStorage.getItem(OFERTA_DIGITAL_RECUSADA) === '1';
+  } catch {
+    return false;
+  }
+}
+function recusarOfertaDigital() {
+  ofertaDigital.value = false;
+  try {
+    localStorage.setItem(OFERTA_DIGITAL_RECUSADA, '1');
+  } catch {
+    // Sem armazenamento: a pergunta volta na próxima vez, sem prejuízo.
+  }
+}
+async function habilitarDigitalDaOferta() {
+  ofertaDigital.value = false;
+  nomeDigital.value = nomeDoAparelho();
+  await ativarDigital();
+  // A folha das digitais mostra o aviso de pronto ou o botão "Confirmar a digital" (Safari do iPhone).
+  mostrarDigitais.value = true;
+}
 function pedirApagar(item: ItemAberto) {
   senhaDoApagar.value = '';
   erroDoApagar.value = null;
+  apagarPorSenha.value = !digitalNesteAparelho();
   itemParaApagar.value = item;
 }
 function fecharApagar() {
@@ -711,30 +739,54 @@ function fecharApagar() {
   senhaDoApagar.value = '';
   erroDoApagar.value = null;
 }
+function trocarFormaDeApagar() {
+  apagarPorSenha.value = !apagarPorSenha.value;
+  senhaDoApagar.value = '';
+  erroDoApagar.value = null;
+}
+/** Confirma por digital ou palavra-passe. `false` = não confirmou (a mensagem já está na tela ou o cofre trancou). */
+async function confirmarParaApagar(): Promise<boolean> {
+  if (!apagarPorSenha.value) {
+    try {
+      await cofre.provarPresencaComDigital();
+      return true;
+    } catch (err) {
+      if (!(err instanceof ErroDigital && err.codigo === 'CANCELADO')) erroDoApagar.value = 'Não deu para confirmar pela digital. Tente de novo ou use a palavra-passe.';
+      return false;
+    }
+  }
+  if (!senhaDoApagar.value) return false;
+  try {
+    await cofre.conferirSenha(senhaDoApagar.value);
+    return true;
+  } catch (err) {
+    if (!(err instanceof Error) || err.message !== 'CHAVE_ERRADA') throw err;
+    errosAoApagar += 1;
+    if (errosAoApagar >= MAX_ERROS_APAGAR) {
+      errosAoApagar = 0;
+      fecharApagar();
+      trancar();
+      erro.value = 'Palavra-passe errada 3 vezes: o cofre foi trancado.';
+      return false;
+    }
+    senhaDoApagar.value = '';
+    erroDoApagar.value = `Palavra-passe errada. Resta${MAX_ERROS_APAGAR - errosAoApagar === 1 ? '' : 'm'} ${MAX_ERROS_APAGAR - errosAoApagar} tentativa${MAX_ERROS_APAGAR - errosAoApagar === 1 ? '' : 's'}.`;
+    return false;
+  }
+}
 async function apagarItem() {
   const alvo = itemParaApagar.value;
-  if (!alvo || !senhaDoApagar.value) return;
+  if (!alvo) return;
   ocupado.value = true;
   try {
-    try {
-      await cofre.conferirSenha(senhaDoApagar.value);
-    } catch (err) {
-      if (!(err instanceof Error) || err.message !== 'CHAVE_ERRADA') throw err;
-      errosAoApagar += 1;
-      if (errosAoApagar >= MAX_ERROS_APAGAR) {
-        errosAoApagar = 0;
-        fecharApagar();
-        trancar();
-        erro.value = 'Palavra-passe errada 3 vezes: o cofre foi trancado.';
-        return;
-      }
-      senhaDoApagar.value = '';
-      erroDoApagar.value = `Palavra-passe errada. Resta${MAX_ERROS_APAGAR - errosAoApagar === 1 ? '' : 'm'} ${MAX_ERROS_APAGAR - errosAoApagar} tentativa${MAX_ERROS_APAGAR - errosAoApagar === 1 ? '' : 's'}.`;
-      return;
-    }
+    erroDoApagar.value = null;
+    const foiPorSenha = apagarPorSenha.value;
+    if (!(await confirmarParaApagar())) return;
     errosAoApagar = 0;
     await cofre.apagarItem(alvo.id);
     fecharApagar();
+    // Primeira vez pela palavra-passe, neste aparelho e sem digital: oferece habilitar (uma vez).
+    if (foiPorSenha && digitalSuportada() && !digitalLocal() && !ofertaRecusada()) ofertaDigital.value = true;
   } catch (err) {
     erro.value = mensagemDe(err, 'Não foi possível apagar.');
     fecharApagar();
@@ -1383,14 +1435,35 @@ async function confirmarTrocaSenha() {
       :icone="TrashIcon"
       titulo="Apagar este item?"
       :destaque="itemParaApagar?.titulo"
-      confirmar="Apagar"
+      :confirmar="apagarPorSenha ? 'Apagar' : 'Apagar com a digital'"
       :carregando="ocupado"
       @fechar="fecharApagar"
       @confirmar="apagarItem"
     >
-      Some do cofre para sempre. Digite a palavra-passe do cofre para confirmar.
-      <UiTextField v-model="senhaDoApagar" class="mt-3" rotulo="Palavra-passe do cofre" type="password" autocomplete="current-password" :erro="erroDoApagar" @keyup.enter="apagarItem" />
+      <template v-if="apagarPorSenha">
+        Some do cofre para sempre. Digite a palavra-passe do cofre para confirmar.
+        <UiTextField v-model="senhaDoApagar" class="mt-3" rotulo="Palavra-passe do cofre" type="password" autocomplete="current-password" :erro="erroDoApagar" @keyup.enter="apagarItem" />
+      </template>
+      <template v-else>
+        Some do cofre para sempre. Confirme com a digital.
+        <span v-if="erroDoApagar" class="mt-2 block text-footnote text-danger" role="alert">{{ erroDoApagar }}</span>
+      </template>
+      <button v-if="digitalNesteAparelho()" type="button" class="mt-3 block w-full text-center text-footnote font-medium text-accent" @click="trocarFormaDeApagar">
+        {{ apagarPorSenha ? 'Usar a digital' : 'Usar a palavra-passe' }}
+      </button>
     </UiAlert>
+
+    <UiAlert
+      :aberto="ofertaDigital"
+      tom="info"
+      :icone="FingerPrintIcon"
+      titulo="Habilitar a digital?"
+      mensagem="Da próxima vez, apagar um item e abrir o cofre neste aparelho pedem só a digital, sem digitar a palavra-passe."
+      confirmar="Habilitar"
+      cancelar="Agora não"
+      @fechar="recusarOfertaDigital"
+      @confirmar="habilitarDigitalDaOferta"
+    />
 
     <UiAlert
       :aberto="!!cofreParaApagar"
