@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { somCopiado } from '@/composables/useToque';
 import UiIconeCopiar from '@/components/ui/UiIconeCopiar.vue';
 import { computed, ref, watch } from 'vue';
 import axios from 'axios';
@@ -431,6 +432,7 @@ function aoEditar() {
 async function copiarLink() {
   try {
     await navigator.clipboard.writeText(credentialsAlert.value.message);
+    somCopiado();
     copiado.value = true;
   } catch {
     /* sem permissão: o texto continua selecionável na caixa */
@@ -926,7 +928,7 @@ const iniciais = (nome: string) => nome.charAt(0).toUpperCase();
         </p>
       </div>
       <template #acoes>
-        <UiButton variante="gray" @click="copiarLink">
+        <UiButton v-tique variante="gray" @click="copiarLink">
           <UiIconeCopiar class="h-5 w-5" :feito="copiado" />
           {{ copiado ? 'Copiado' : 'Copiar' }}
         </UiButton>

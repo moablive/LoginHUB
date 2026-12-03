@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { somCopiado } from '@/composables/useToque';
 import UiIconeCopiar from '@/components/ui/UiIconeCopiar.vue';
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
@@ -64,6 +65,7 @@ async function revelar() {
 async function copiar(texto: string, qual: string) {
   try {
     await navigator.clipboard.writeText(texto);
+    somCopiado();
     copiado.value = qual;
     window.setTimeout(() => {
       if (copiado.value === qual) copiado.value = null;
@@ -107,7 +109,7 @@ const siteSeguro = computed(() => (conteudo.value?.url && /^https?:\/\//i.test(c
             <p class="break-all font-mono text-body">{{ conteudo.usuario }}</p>
           </div>
           <span v-if="copiado === 'u'" class="text-caption-1 text-success">copiado</span>
-          <button type="button" class="text-accent transition-transform active:scale-90" aria-label="Copiar usuário" @click="copiar(conteudo.usuario, 'u')"><UiIconeCopiar class="h-5 w-5" :feito="copiado === 'u'" /></button>
+          <button v-tique type="button" class="text-accent transition-transform active:scale-90" aria-label="Copiar usuário" @click="copiar(conteudo.usuario, 'u')"><UiIconeCopiar class="h-5 w-5" :feito="copiado === 'u'" /></button>
         </div>
         <div v-if="conteudo.senha" class="flex items-center gap-3 px-4 py-3">
           <div class="min-w-0 flex-1">
@@ -118,7 +120,7 @@ const siteSeguro = computed(() => (conteudo.value?.url && /^https?:\/\//i.test(c
           <button type="button" class="text-label-2" :aria-label="mostrar ? 'Esconder a senha' : 'Mostrar a senha'" @click="mostrar = !mostrar">
             <EyeSlashIcon v-if="mostrar" class="h-5 w-5" /><EyeIcon v-else class="h-5 w-5" />
           </button>
-          <button type="button" class="text-accent transition-transform active:scale-90" aria-label="Copiar senha" @click="copiar(conteudo.senha, 's')"><UiIconeCopiar class="h-5 w-5" :feito="copiado === 's'" /></button>
+          <button v-tique type="button" class="text-accent transition-transform active:scale-90" aria-label="Copiar senha" @click="copiar(conteudo.senha, 's')"><UiIconeCopiar class="h-5 w-5" :feito="copiado === 's'" /></button>
         </div>
         <div v-if="codigo2fa" class="flex items-center gap-3 px-4 py-3">
           <div class="min-w-0 flex-1">
@@ -129,7 +131,7 @@ const siteSeguro = computed(() => (conteudo.value?.url && /^https?:\/\//i.test(c
             </p>
           </div>
           <span v-if="copiado === 't'" class="text-caption-1 text-success">copiado</span>
-          <button type="button" class="text-accent transition-transform active:scale-90" aria-label="Copiar código 2FA" @click="copiar(codigo2fa.codigo, 't')"><UiIconeCopiar class="h-5 w-5" :feito="copiado === 't'" /></button>
+          <button v-tique type="button" class="text-accent transition-transform active:scale-90" aria-label="Copiar código 2FA" @click="copiar(codigo2fa.codigo, 't')"><UiIconeCopiar class="h-5 w-5" :feito="copiado === 't'" /></button>
         </div>
         <div v-if="conteudo.url" class="flex items-center gap-3 px-4 py-3">
           <div class="min-w-0 flex-1">
@@ -137,7 +139,7 @@ const siteSeguro = computed(() => (conteudo.value?.url && /^https?:\/\//i.test(c
             <a v-if="siteSeguro" :href="siteSeguro" target="_blank" rel="noopener noreferrer" class="break-all text-body text-accent">{{ conteudo.url }}</a>
             <p v-else class="break-all text-body">{{ conteudo.url }}</p>
           </div>
-          <button type="button" class="text-accent transition-transform active:scale-90" aria-label="Copiar endereço" @click="copiar(conteudo.url, 'l')"><UiIconeCopiar class="h-5 w-5" :feito="copiado === 'l'" /></button>
+          <button v-tique type="button" class="text-accent transition-transform active:scale-90" aria-label="Copiar endereço" @click="copiar(conteudo.url, 'l')"><UiIconeCopiar class="h-5 w-5" :feito="copiado === 'l'" /></button>
         </div>
       </div>
       <p v-if="expira && !usoUnico" class="text-center text-footnote text-label-2">Este link vale até {{ quando(expira) }}.</p>

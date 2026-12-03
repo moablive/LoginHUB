@@ -1,3 +1,4 @@
+import { somCopiado } from '@/composables/useToque';
 /**
  * Revelar e copiar dado sensível do cofre (28/11/2026): número de cartão, CVV, PIN, número de documento e os arquivos.
  *
@@ -107,6 +108,7 @@ export async function alternarRevelado(chave: string): Promise<boolean> {
 export async function copiarSensivel(valor: string): Promise<boolean> {
   if (!(await exigirPresenca())) return false;
   await navigator.clipboard.writeText(valor);
+  somCopiado();
   clearTimeout(limpeza);
   limpezaPendente.value = true;
   limpeza = setTimeout(() => void limparAreaDeTransferencia(), AREA_DE_TRANSFERENCIA_MS);

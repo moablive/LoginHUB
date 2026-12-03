@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { somCopiado } from '@/composables/useToque';
 import UiIconeCopiar from '@/components/ui/UiIconeCopiar.vue';
 import { onMounted, ref, watch } from 'vue';
 import { CheckCircleIcon } from '@heroicons/vue/24/outline';
@@ -65,6 +66,7 @@ async function copiar() {
   if (!backupCodes.value) return;
   try {
     await navigator.clipboard.writeText(backupCodes.value.join('\n'));
+    somCopiado();
     copiado.value = true;
   } catch {
     /* sem permissão de área de transferência: os códigos seguem na tela */
@@ -88,7 +90,7 @@ async function copiar() {
     <ul class="grid grid-cols-2 gap-2 font-mono text-subhead">
       <li v-for="c in backupCodes" :key="c" class="rounded-lg bg-fill-2 px-3 py-2 text-center">{{ c }}</li>
     </ul>
-    <UiButton variante="tinted" bloco @click="copiar">
+    <UiButton v-tique variante="tinted" bloco @click="copiar">
       <UiIconeCopiar class="h-5 w-5" :feito="copiado" />
       {{ copiado ? 'Copiado' : 'Copiar todos' }}
     </UiButton>

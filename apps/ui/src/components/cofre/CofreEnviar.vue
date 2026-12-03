@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { somCopiado } from '@/composables/useToque';
 import UiIconeCopiar from '@/components/ui/UiIconeCopiar.vue';
 import { computed, ref, watch } from 'vue';
 import axios from 'axios';
@@ -94,6 +95,7 @@ async function copiar() {
   if (!link.value) return;
   try {
     await navigator.clipboard.writeText(link.value);
+    somCopiado();
     copiado.value = true;
   } catch {
     erro.value = 'O navegador não deixou copiar. Selecione o link e copie à mão.';
@@ -133,7 +135,7 @@ async function confirmarRevogar() {
         <p class="flex items-center gap-2 text-footnote font-semibold text-success"><LinkIcon class="h-4 w-4" aria-hidden="true" />Link pronto</p>
         <input :value="link" readonly class="w-full rounded-[10px] bg-fill-2 px-3 py-2 font-mono text-footnote" aria-label="Link de compartilhamento" @focus="($event.target as HTMLInputElement).select()" />
         <div class="flex flex-wrap items-center gap-2">
-          <UiButton tamanho="small" @click="copiar"><UiIconeCopiar class="h-4 w-4" :feito="copiado" />{{ copiado ? 'Copiado' : 'Copiar link' }}</UiButton>
+          <UiButton v-tique tamanho="small" @click="copiar"><UiIconeCopiar class="h-4 w-4" :feito="copiado" />{{ copiado ? 'Copiado' : 'Copiar link' }}</UiButton>
           <a
             v-if="urlWhatsapp"
             :href="urlWhatsapp"

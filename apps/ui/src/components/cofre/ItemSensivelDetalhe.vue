@@ -116,7 +116,7 @@ const tamanho = (b: number) => (b >= 1048576 ? `${(b / 1048576).toFixed(1).repla
           </div>
           <span v-if="copiado === 'numero'" class="text-caption-1 text-success">copiado · limpa em 30 s</span>
           <button type="button" class="text-label-2" :aria-label="numeroAberto ? 'Esconder o número' : 'Mostrar o número'" @click="revelar('numero')"><EyeSlashIcon v-if="numeroAberto" class="h-5 w-5" /><EyeIcon v-else class="h-5 w-5" /></button>
-          <button type="button" class="text-accent transition-transform active:scale-90" aria-label="Copiar o número do cartão" @click="copiar('numero', cartao.numero)"><UiIconeCopiar class="h-5 w-5" :feito="copiado === 'numero'" /></button>
+          <button v-tique type="button" class="text-accent transition-transform active:scale-90" aria-label="Copiar o número do cartão" @click="copiar('numero', cartao.numero)"><UiIconeCopiar class="h-5 w-5" :feito="copiado === 'numero'" /></button>
         </div>
         <div class="px-4 py-3"><p class="text-footnote text-label-2">Titular</p><p class="text-body">{{ cartao.titular || '—' }}</p></div>
         <div class="flex items-center justify-between gap-2 px-4 py-3">
@@ -150,7 +150,7 @@ const tamanho = (b: number) => (b >= 1048576 ? `${(b / 1048576).toFixed(1).repla
           <template v-if="doc.numero">
             <span v-if="copiado === 'numero'" class="text-caption-1 text-success">copiado · limpa em 30 s</span>
             <button type="button" class="text-label-2" :aria-label="numeroAberto ? 'Esconder o número' : 'Mostrar o número'" @click="revelar('numero')"><EyeSlashIcon v-if="numeroAberto" class="h-5 w-5" /><EyeIcon v-else class="h-5 w-5" /></button>
-            <button type="button" class="text-accent transition-transform active:scale-90" aria-label="Copiar o número do documento" @click="copiar('numero', numeroDocumentoFormatado(doc.tipo, doc.numero))"><UiIconeCopiar class="h-5 w-5" :feito="copiado === 'numero'" /></button>
+            <button v-tique type="button" class="text-accent transition-transform active:scale-90" aria-label="Copiar o número do documento" @click="copiar('numero', numeroDocumentoFormatado(doc.tipo, doc.numero))"><UiIconeCopiar class="h-5 w-5" :feito="copiado === 'numero'" /></button>
           </template>
         </div>
         <div v-if="doc.nome" class="px-4 py-3"><p class="text-footnote text-label-2">Nome</p><p class="text-body">{{ doc.nome }}</p></div>

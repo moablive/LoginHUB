@@ -1,0 +1,65 @@
+/**
+ * Retorno de toque ao copiar (01/12/2026, pedido do dono): som curto + vibração.
+ *
+ * SOM — Web Audio API, sintetizado (sem arquivo para baixar). No iPhone o contexto só toca depois de um toque do
+ * usuário; o clique de copiar já é esse toque. Respeita a chave de silencioso do iPhone, como um app nativo.
+ *
+ * VIBRAÇÃO — o Safari do iOS NUNCA implementou `navigator.vibrate` (nem no PWA instalado). O único tique que uma página
+ * consegue no iPhone é o do `<input type="checkbox" switch>` nativo (iOS 18+). Desde o iOS 26.5 o tique só sai com o
+ * dedo de verdade no switch (clique por script é ignorado), então a diretiva `v-tique` deita um switch invisível por
+ * cima do botão: o dedo acerta o switch, o iOS vibra, e o clique é repassado ao botão uma vez só.
+ * No Android usa `navigator.vibrate`. iPad e computador: nada (não há motor), sem erro.
+ */
+import type { Directive } from 'vue';
+
+let ctx: AudioContext | null = null;
+
+/** "Tic" de confirmação: dois senos curtos subindo (~90 ms), volume baixo. */
+export function somCopiado(): void {
+  try {
+    const AC = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AC) return;
+    ctx ??= new AC();
+    if (ctx.state === 'suspended') void ctx.resume();
+    const t0 = ctx.currentTime;
+    for (const [freq, ini] of [[880, 0], [1320, 0.045]] as const) {
+      const osc = ctx.createOscillator();
+      const ganho = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      ganho.gain.setValueAtTime(0.0001, t0 + ini);
+      ganho.gain.exponentialRampToValueAtTime(0.12, t0 + ini + 0.008);
+      ganho.gain.exponentialRampToValueAtTime(0.0001, t0 + ini + 0.07);
+      osc.connect(ganho).connect(ctx.destination);
+      osc.start(t0 + ini);
+      osc.stop(t0 + ini + 0.08);
+    }
+  } catch {
+    /* sem áudio: o ícone de "copiado" continua sendo o retorno */
+  }
+  // Android: vibração curta. (No iPhone não existe; lá quem vibra é a diretiva v-tique.)
+  try { navigator.vibrate?.(12); } catch { /* ignora */ }
+}
+
+const ehIPhone = typeof navigator !== 'undefined' && /iPhone|iPod/.test(navigator.userAgent);
+
+/** `v-tique` no botão: tique háptico nativo no iPhone. Em outros aparelhos não faz nada. */
+export const vTique: Directive<HTMLElement> = {
+  mounted(el) {
+    if (!ehIPhone) return;
+    if (getComputedStyle(el).position === 'static') el.style.position = 'relative';
+    const sw = document.createElement('input');
+    sw.type = 'checkbox';
+    sw.setAttribute('switch', '');
+    sw.tabIndex = -1;
+    sw.setAttribute('aria-hidden', 'true');
+    // Cobre o botão inteiro; opacidade 0 (sem apagar a aparência nativa, que desligaria o tique).
+    sw.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;z-index:1;cursor:pointer;';
+    // O clique do dedo bate no switch (que vibra) e é repassado ao botão uma vez: sem isso o @click rodaria duas vezes ou nenhuma.
+    sw.addEventListener('click', (e) => {
+      e.stopPropagation();
+      el.click();
+    });
+    el.appendChild(sw);
+  },
+};

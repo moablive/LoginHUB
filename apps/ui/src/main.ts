@@ -5,8 +5,9 @@ import './index.css';
 
 import App from './App.vue';
 import { router } from './router';
+import { vTique } from './composables/useToque';
 
-createApp(App).use(router).mount('#app');
+createApp(App).use(router).directive('tique', vTique).mount('#app');
 
 // Sessão perto de vencer é renovada ao abrir e ao voltar do segundo plano, antes do primeiro toque (celular).
 void renovarSessaoSeVelha();

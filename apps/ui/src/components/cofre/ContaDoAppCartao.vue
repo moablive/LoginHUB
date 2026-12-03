@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { somCopiado } from '@/composables/useToque';
 import UiIconeCopiar from '@/components/ui/UiIconeCopiar.vue';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { cofreApi, type ContaDoAppNoCofre } from '@loginhub/api-client';
@@ -41,6 +42,7 @@ onBeforeUnmount(() => {
 async function copiar(valor: string, chave: string) {
   try {
     await navigator.clipboard.writeText(valor);
+    somCopiado();
     copiado.value = chave;
     clearTimeout(limparCopia);
     limparCopia = setTimeout(() => {
@@ -67,7 +69,7 @@ async function copiar(valor: string, chave: string) {
         <div class="flex items-center gap-2 text-subhead">
           <span class="w-16 shrink-0 text-label-2">Usuário</span>
           <span class="truncate font-mono">{{ conta.usuario }}</span>
-          <button type="button" class="text-accent transition-transform active:scale-90" title="Copiar usuário" @click="copiar(conta.usuario, 'u')">
+          <button v-tique type="button" class="text-accent transition-transform active:scale-90" title="Copiar usuário" @click="copiar(conta.usuario, 'u')">
             <UiIconeCopiar class="h-4 w-4" :feito="copiado === 'u'" />
           </button>
           <span v-if="copiado === 'u'" class="text-caption-1 text-success">copiado</span>
@@ -77,7 +79,7 @@ async function copiar(valor: string, chave: string) {
           <span class="w-16 shrink-0 text-label-2">2FA</span>
           <span class="font-mono text-title-3 tracking-widest text-accent">{{ codigo }}</span>
           <span class="text-caption-1 text-label-2">{{ resta }}s</span>
-          <button type="button" class="text-accent transition-transform active:scale-90" title="Copiar código" @click="copiar(codigo, 't')">
+          <button v-tique type="button" class="text-accent transition-transform active:scale-90" title="Copiar código" @click="copiar(codigo, 't')">
             <UiIconeCopiar class="h-4 w-4" :feito="copiado === 't'" />
           </button>
           <span v-if="copiado === 't'" class="text-caption-1 text-success">copiado</span>

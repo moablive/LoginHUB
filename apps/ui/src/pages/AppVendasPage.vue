@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { somCopiado } from '@/composables/useToque';
 import UiIconeCopiar from '@/components/ui/UiIconeCopiar.vue';
 import { computed, onMounted, ref } from 'vue';
 import axios from 'axios';
@@ -129,6 +130,7 @@ const STATUS: Record<StatusAssinatura, { rotulo: string; tom: 'success' | 'warni
 async function copiar(texto: string) {
   try {
     await navigator.clipboard.writeText(texto);
+    somCopiado();
     copiado.value = texto;
     setTimeout(() => copiado.value === texto && (copiado.value = null), 2000);
   } catch {
@@ -256,7 +258,7 @@ const acaoIcone = 'flex h-toque w-toque items-center justify-center rounded-full
         <div v-if="linkDaPagina" class="mt-4 flex items-center gap-2 rounded-lg bg-fill-2 px-3 py-2">
           <LinkIcon class="h-5 w-5 shrink-0 text-label-2" />
           <a :href="linkDaPagina" target="_blank" rel="noopener" class="min-w-0 flex-1 truncate text-subhead text-accent">{{ linkDaPagina }}</a>
-          <button type="button" :class="[acaoIcone, 'hover:bg-accent/10 hover:text-accent']" aria-label="Copiar link da página de venda" title="Copiar" @click="copiar(linkDaPagina)">
+          <button v-tique type="button" :class="[acaoIcone, 'hover:bg-accent/10 hover:text-accent']" aria-label="Copiar link da página de venda" title="Copiar" @click="copiar(linkDaPagina)">
             <UiIconeCopiar class="h-5 w-5" :feito="copiado === linkDaPagina" />
           </button>
         </div>
@@ -312,7 +314,7 @@ const acaoIcone = 'flex h-toque w-toque items-center justify-center rounded-full
           <div class="mt-2 flex items-center gap-2 rounded-lg bg-fill-2 px-3 py-1.5">
             <LinkIcon class="h-4 w-4 shrink-0 text-label-2" />
             <span class="min-w-0 flex-1 truncate font-mono text-footnote">{{ a.link }}</span>
-            <button type="button" class="flex h-8 w-8 items-center justify-center rounded-full text-label-2 hover:bg-accent/10 hover:text-accent" :aria-label="`Copiar link de ${a.nome}`" title="Copiar link" @click="copiar(a.link)">
+            <button v-tique type="button" class="flex h-8 w-8 items-center justify-center rounded-full text-label-2 hover:bg-accent/10 hover:text-accent" :aria-label="`Copiar link de ${a.nome}`" title="Copiar link" @click="copiar(a.link)">
               <UiIconeCopiar class="h-4 w-4" :feito="copiado === a.link" />
             </button>
           </div>
