@@ -52,8 +52,6 @@ projects/LifeBusinessSuit/LBS_MoneyAPP/apps/frontend/src/lib/hubAuthClient.ts|cl
 projects/LifeBusinessSuit/LBS_MoneyAPP/apps/frontend/src/lib/hubPasskeyClient.ts|passkey
 projects/LifeBusinessSuit/LBS_TodoAPP/apps/backend/src/lib/hubAuthServer.ts|server
 projects/LifeBusinessSuit/LBS_TodoAPP/apps/frontend/src/lib/hubAuthClient.ts|client
-projects/LifeBusinessSuit/LBS_NaoTeEsquece/apps/backend/src/lib/hubAuthServer.ts|server
-projects/LifeBusinessSuit/LBS_NaoTeEsquece/apps/frontend/src/lib/hubAuthClient.ts|client
 projects/LifeBusinessSuit/LBS_NotesAPP/apps/backend/src/lib/hubAuthServer.ts|server
 projects/LifeBusinessSuit/LBS_NotesAPP/apps/frontend/src/lib/hubAuthClient.ts|client
 projects/Astral_Wave/astralwavelabel/api/src/shared/lib/hubAuthServer.ts|server
@@ -74,7 +72,6 @@ projects/LifeBusinessSuit/LBS_NotesAPP/apps/bot/src/lib/hubAuthClient.ts|client
 projects/LifeBusinessSuit/LBS_NotesAPP/apps/bot/src/lib/hubAuthBot.ts|bot
 projects/LifeBusinessSuit/LBS_MoneyAPP/apps/frontend/src/components/SegurancaConta.vue|seguranca
 projects/LifeBusinessSuit/LBS_TodoAPP/apps/frontend/src/components/SegurancaConta.vue|seguranca
-projects/LifeBusinessSuit/LBS_NaoTeEsquece/apps/frontend/src/components/SegurancaConta.vue|seguranca
 projects/LifeBusinessSuit/LBS_NotesAPP/apps/frontend/src/components/SegurancaConta.vue|seguranca
 projects/Astral_Wave/astralwavelabel/apps/artist/src/components/SegurancaConta.vue|seguranca
 projects/Astral_Wave/astralwavelabel/apps/cloudshell/web/src/components/SegurancaConta.vue|seguranca

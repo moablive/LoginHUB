@@ -1294,7 +1294,6 @@ usam o prefixo `LBS_` no diretório, mesmo quando o produto não usa no nome:**
 | MoneyAPP | `LifeBusinessSuit/LBS_MoneyAPP` |
 | TodoAPP | `LifeBusinessSuit/LBS_TodoAPP` |
 | NotesAPP | `LifeBusinessSuit/LBS_NotesAPP` |
-| NaoTeEsquece | `LifeBusinessSuit/LBS_NaoTeEsquece` |
 
 Em 29/08/2026 a lista foi corrigida: catorze destinos ainda apontavam para os
 nomes sem prefixo, de antes da padronização. As cópias nos apps estavam certas —
