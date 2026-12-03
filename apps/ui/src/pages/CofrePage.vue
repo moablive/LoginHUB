@@ -419,15 +419,17 @@ function alternarRevelar(id: string) {
 
 const copiado = ref<string | null>(null);
 let limparCopia: ReturnType<typeof setTimeout> | undefined;
+let apagarAviso: ReturnType<typeof setTimeout> | undefined;
 async function copiar(valor: string, chave: string) {
   try {
     await navigator.clipboard.writeText(valor);
     somCopiado();
     copiado.value = chave;
+    // O "copiado" (ícone ✓ e texto) some em 2,5 s; a área de transferência é apagada em 30 s (quando o navegador deixa).
+    clearTimeout(apagarAviso);
+    apagarAviso = setTimeout(() => { copiado.value = null; }, 2500);
     clearTimeout(limparCopia);
-    // Some da área de transferência em 30 s (quando o navegador deixa).
     limparCopia = setTimeout(() => {
-      copiado.value = null;
       void navigator.clipboard.writeText('').catch(() => undefined);
     }, 30000);
   } catch {

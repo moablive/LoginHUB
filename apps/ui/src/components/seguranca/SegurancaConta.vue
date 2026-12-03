@@ -146,6 +146,7 @@ async function confirmarApp() {
 function copiar() {
   void navigator.clipboard.writeText(codigos.value.join('\n'));
   copiado.value = true;
+  window.setTimeout(() => { copiado.value = false; }, 2500);
 }
 function baixar() {
   const blob = new Blob([`Códigos de recuperação (uso único)\n\n${codigos.value.join('\n')}\n`], { type: 'text/plain' });

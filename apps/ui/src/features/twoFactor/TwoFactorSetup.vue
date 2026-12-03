@@ -68,6 +68,7 @@ async function copiar() {
     await navigator.clipboard.writeText(backupCodes.value.join('\n'));
     somCopiado();
     copiado.value = true;
+    window.setTimeout(() => { copiado.value = false; }, 2500);
   } catch {
     /* sem permissão de área de transferência: os códigos seguem na tela */
   }

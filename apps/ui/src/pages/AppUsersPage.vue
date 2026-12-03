@@ -434,6 +434,7 @@ async function copiarLink() {
     await navigator.clipboard.writeText(credentialsAlert.value.message);
     somCopiado();
     copiado.value = true;
+    window.setTimeout(() => { copiado.value = false; }, 2500);
   } catch {
     /* sem permissão: o texto continua selecionável na caixa */
   }

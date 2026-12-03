@@ -97,6 +97,7 @@ async function copiar() {
     await navigator.clipboard.writeText(link.value);
     somCopiado();
     copiado.value = true;
+    window.setTimeout(() => { copiado.value = false; }, 2500);
   } catch {
     erro.value = 'O navegador não deixou copiar. Selecione o link e copie à mão.';
   }
