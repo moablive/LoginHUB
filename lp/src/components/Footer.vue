@@ -7,7 +7,6 @@ import {
   LABEL_URL,
   LOGINHUB_URL,
   PRIVACY_URL,
-  STORE_URL,
   TERMS_URL,
 } from '@/links'
 
@@ -43,7 +42,6 @@ const year = new Date().getFullYear()
         <h2 class="text-xs font-semibold uppercase tracking-[0.18em] text-muted">{{ t.footer.company }}</h2>
         <ul class="mt-4 space-y-2.5 text-sm">
           <li><a :href="LABEL_URL" class="text-muted transition-colors hover:text-fg">{{ t.footer.links.label }}</a></li>
-          <li><a :href="STORE_URL" class="text-muted transition-colors hover:text-fg">{{ t.footer.links.store }}</a></li>
           <li><a :href="ARTIST_URL" class="text-muted transition-colors hover:text-fg">{{ t.footer.links.artist }}</a></li>
           <li><a :href="CONTACT_URL" class="text-muted transition-colors hover:text-fg">{{ t.footer.links.contact }}</a></li>
         </ul>

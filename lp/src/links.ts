@@ -7,9 +7,6 @@ export const LOGINHUB_URL = 'https://loginhub.astralwavelabel.com/'
 // O app completo (painel e cofre): o botão Entrar da LP abre a tela de login do hub, no mesmo host.
 export const LOGIN_URL = '/login'
 export const LABEL_URL = 'https://astralwavelabel.com/'
-// A loja mora no site da label (/loja) desde 04/12/2026; o subdomínio track.
-// foi deletado. O id e o nome "Track" do produto continuam só como marca.
-export const STORE_URL = 'https://astralwavelabel.com/loja'
 export const ARTIST_URL = 'https://artist.astralwavelabel.com/'
 // A label ganhou página de contato própria (formulário + WhatsApp); um mailto
 // abria o cliente de e-mail do sistema, que em celular quase nunca está

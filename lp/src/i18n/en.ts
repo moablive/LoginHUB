@@ -376,7 +376,6 @@ const en = {
       pricing: 'Subscription',
       app: 'Sign in to LoginHUB',
       label: 'Astrał wave Label',
-      store: 'Store',
       artist: 'Artist panel',
       contact: 'Contact',
       privacy: 'Privacy policy',

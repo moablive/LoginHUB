@@ -29,7 +29,7 @@ const ptBR = {
   },
 
   // Seletor de produtos do cabeçalho: o visitante da LP não tem como saber que
-  // a Astrał wave também é gravadora e loja. Mesmo conteúdo do site e do Track.
+  // a Astrał wave também é gravadora e loja. Mesmo conteúdo do site.
   products: {
     title: 'Tudo que a Astrał wave faz',
     here: 'você está aqui',
@@ -383,7 +383,6 @@ const ptBR = {
       pricing: 'Assinatura',
       app: 'Entrar no LoginHUB',
       label: 'Astrał wave Label',
-      store: 'Loja',
       artist: 'Painel do artista',
       contact: 'Contato',
       privacy: 'Política de privacidade',
