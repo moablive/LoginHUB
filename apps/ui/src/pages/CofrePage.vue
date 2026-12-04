@@ -1434,7 +1434,7 @@ async function confirmarTrocaSenha() {
     <UiAlert
       :aberto="!!itemParaApagar"
       tom="danger"
-      :icone="TrashIcon"
+      :icone="apagarPorSenha ? TrashIcon : FingerPrintIcon"
       titulo="Apagar este item?"
       :destaque="itemParaApagar?.titulo"
       :confirmar="apagarPorSenha ? 'Apagar' : 'Apagar com a digital'"
