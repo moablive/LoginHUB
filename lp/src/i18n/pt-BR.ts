@@ -33,8 +33,7 @@ const ptBR = {
   products: {
     title: 'Tudo que a Astrał wave faz',
     here: 'você está aqui',
-    label: { name: 'Astrał wave Label', desc: 'A gravadora: artistas, lançamentos e demos.' },
-    track: { name: 'Astrał wave Track', desc: 'Loja de faixas em WAV, pagas no Pix, direto de quem faz.' },
+    label: { name: 'Astrał wave Label', desc: 'A gravadora: artistas, lançamentos, demos e a loja de faixas em WAV.' },
     security: { name: 'LoginHUB', desc: 'Cofre de senhas e login seguro, com código de acesso enviado ao seu e-mail.' },
     artist: { name: 'Painel do artista', desc: 'Onde o DJ acompanha lançamentos, contratos e vendas.' },
   },
@@ -384,7 +383,7 @@ const ptBR = {
       pricing: 'Assinatura',
       app: 'Entrar no LoginHUB',
       label: 'Astrał wave Label',
-      store: 'Loja Track',
+      store: 'Loja',
       artist: 'Painel do artista',
       contact: 'Contato',
       privacy: 'Política de privacidade',

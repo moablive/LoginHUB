@@ -21,10 +21,9 @@ export const TERMS_URL = '/termos'
 // Os produtos da Astrał wave, na ordem em que o seletor do cabeçalho mostra.
 // Nomes e descrições ficam no i18n (products.*); aqui só id e destino. O mesmo
 // conteúdo existe no site (apps/site/src/lib/links.ts) — mudou lá, mude aqui.
-export type ProdutoId = 'label' | 'track' | 'security' | 'artist'
+export type ProdutoId = 'label' | 'security' | 'artist'
 export const PRODUCTS: ReadonlyArray<{ id: ProdutoId; url: string }> = [
   { id: 'label', url: LABEL_URL },
-  { id: 'track', url: STORE_URL },
   { id: 'security', url: '#topo' },
   { id: 'artist', url: ARTIST_URL },
 ]

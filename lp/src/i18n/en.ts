@@ -28,8 +28,7 @@ const en = {
   products: {
     title: 'Everything Astrał wave does',
     here: 'you are here',
-    label: { name: 'Astrał wave Label', desc: 'The label: artists, releases and demos.' },
-    track: { name: 'Astrał wave Track', desc: 'WAV track store, paid by Pix, straight from the makers.' },
+    label: { name: 'Astrał wave Label', desc: 'The label: artists, releases, demos and the WAV track store.' },
     security: { name: 'LoginHUB', desc: 'Password vault and secure login, with an access code sent to your e-mail.' },
     artist: { name: 'Artist panel', desc: 'Where the DJ follows releases, contracts and sales.' },
   },
@@ -377,7 +376,7 @@ const en = {
       pricing: 'Subscription',
       app: 'Sign in to LoginHUB',
       label: 'Astrał wave Label',
-      store: 'Track store',
+      store: 'Store',
       artist: 'Artist panel',
       contact: 'Contact',
       privacy: 'Privacy policy',
