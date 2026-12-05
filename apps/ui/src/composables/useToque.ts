@@ -65,6 +65,48 @@ export function ligarSomDeClique(): void {
   }, true);
 }
 
+const ALVO_HOVER = '.item-cofre, .campo-cofre';
+let ultimoHover = 0;
+
+/** "Tick" de hover: um seno curto (~35 ms) bem mais baixo e agudo-suave que o tic do clique. */
+function tickHover(): void {
+  // Só toca com o áudio já liberado por um clique/toque (autoplay do navegador); sem isso, fica mudo.
+  if (!ctx || ctx.state !== 'running') return;
+  const agora = Date.now();
+  if (agora - ultimoHover < 60) return;
+  ultimoHover = agora;
+  try {
+    const t0 = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const ganho = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = 1040;
+    ganho.gain.setValueAtTime(0.0001, t0);
+    ganho.gain.exponentialRampToValueAtTime(0.025, t0 + 0.006);
+    ganho.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.04);
+    osc.connect(ganho).connect(ctx.destination);
+    osc.start(t0);
+    osc.stop(t0 + 0.05);
+  } catch {
+    /* sem áudio: o efeito visual do hover continua */
+  }
+}
+
+/**
+ * Som de hover (05/12/2026, pedido do dono): leve e baixo ao passar o mouse nos itens da lista e nos campos do detalhe.
+ * Só com mouse (toque não tem hover) e uma vez por entrada no elemento (não repete ao passar sobre os filhos).
+ */
+export function ligarSomDeHover(): void {
+  document.addEventListener('pointerover', (e) => {
+    if (e.pointerType !== 'mouse') return;
+    const alvo = (e.target as Element | null)?.closest?.(ALVO_HOVER);
+    if (!alvo) return;
+    const veioDe = e.relatedTarget as Node | null;
+    if (veioDe && alvo.contains(veioDe)) return;
+    tickHover();
+  });
+}
+
 const ehIPhone = typeof navigator !== 'undefined' && /iPhone|iPod/.test(navigator.userAgent);
 
 /** `v-tique` no botão: tique háptico nativo no iPhone. Em outros aparelhos não faz nada. */

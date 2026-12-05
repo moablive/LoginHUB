@@ -5,9 +5,10 @@ import './index.css';
 
 import App from './App.vue';
 import { router } from './router';
-import { ligarSomDeClique, vTique } from './composables/useToque';
+import { ligarSomDeClique, ligarSomDeHover, vTique } from './composables/useToque';
 
 ligarSomDeClique();
+ligarSomDeHover();
 
 createApp(App).use(router).directive('tique', vTique).mount('#app');
 
