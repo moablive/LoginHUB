@@ -76,6 +76,8 @@ interface ItemCofre {
   url: string;
   totp: string;
   notas: string;
+  /** Ícone escolhido pelo usuário (data:image/png|jpeg|webp em base64); vence o favicon do site (CofreItemIcone da tela). */
+  icone?: string;
   /** Cartão e documento (28/11/2026, db/026): ausente = login. Guardados cifrados dentro do item, como o resto. */
   tipo?: 'login' | 'cartao' | 'documento';
   cartao?: DadosCartao;
@@ -332,6 +334,19 @@ async function salvarItem(s: Sessao, cofre: CofreAberto, id: string, dados: Item
   });
 }
 
+const ICONE_MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp' };
+const ICONE_MAX_BYTES = 64 * 1024;
+
+/** `--icone arquivo.png`: vira data URI (a tela só aceita png/jpeg/webp embutido e mostra a 40 px). */
+function iconeDoArquivo(caminho: string): string {
+  const mime = ICONE_MIME[caminho.split('.').pop()?.toLowerCase() ?? ''];
+  if (!mime) throw new ErroCli('Ícone: use um arquivo PNG, JPG ou WebP.');
+  if (!existsSync(caminho)) throw new ErroCli(`Ícone: arquivo "${caminho}" não existe.`);
+  const bytes = readFileSync(caminho);
+  if (bytes.length > ICONE_MAX_BYTES) throw new ErroCli('Ícone: reduza a imagem (até 64 KB; a tela mostra 64 px).');
+  return `data:${mime};base64,${bytes.toString('base64')}`;
+}
+
 function dadosDasOpcoes(op: Record<string, string | true>, base: ItemCofre): ItemCofre {
   const d = { ...base };
   const t = opcao(op, 'title', 'titulo', 'item-title');
@@ -350,6 +365,11 @@ function dadosDasOpcoes(op: Record<string, string | true>, base: ItemCofre): Ite
   }
   const n = opcao(op, 'note', 'notes', 'notas');
   if (n !== undefined) d.notas = n;
+  const ic = opcao(op, 'icon', 'icone');
+  if (ic !== undefined) {
+    if (ic === '' || ic === 'none') delete d.icone;
+    else d.icone = iconeDoArquivo(ic);
+  }
   return d;
 }
 
@@ -665,7 +685,7 @@ const AJUDA = `hub-pass ${VERSAO} — cofre de senhas do LoginHUB (cifrado de po
   hub-pass item view   --vault V --item T [--field password|username|url|notes|totp|title] [--json]
   hub-pass item totp   --vault V --item T
   hub-pass item anexo  --vault V --item T [--n 1] --out ARQUIVO [--force]   (arquivo de um documento, gravado com 600)
-  hub-pass item create --vault V --title T [--username U] [--password P | --generate[=24]] [--url U] [--totp CHAVE] [--note N]
+  hub-pass item create --vault V --title T [--username U] [--password P | --generate[=24]] [--url U] [--totp CHAVE] [--note N] [--icone arquivo.png|none]
   hub-pass item update --vault V --item T [os mesmos campos]
   hub-pass item delete --vault V --item T
   hub-pass password generate [--length 24]
