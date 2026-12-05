@@ -162,11 +162,12 @@
     transform: scaleY(0);
     transition: transform 0.25s ease;
   }
-  .item-cofre:hover,
-  .item-cofre:focus-visible {
+  /* `ul >` dá especificidade para o fundo do hover vencer o bg-surface / bg-accent/15 do utilitário. */
+  ul > .item-cofre:hover,
+  ul > .item-cofre:focus-visible {
     transform: translateY(-2px);
-    background-color: rgb(var(--acento) / 0.08);
-    box-shadow: 0 0 0 1px rgb(var(--acento) / 0.45), 0 8px 20px -8px rgb(var(--acento) / 0.45);
+    background-color: rgb(var(--acento) / 0.2);
+    box-shadow: 0 0 0 1px rgb(var(--acento) / 0.7), 0 10px 24px -8px rgb(var(--acento) / 0.6);
   }
   .item-cofre:hover::before,
   .item-cofre:focus-visible::before {
