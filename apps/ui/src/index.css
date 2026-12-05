@@ -176,6 +176,14 @@
   .item-cofre:active {
     transform: translateY(0) scale(0.995);
   }
+  /* Campos do painel de detalhe (usuário, senha, 2FA, site, notas): fundo e barra lateral ao passar o mouse. */
+  .campo-cofre {
+    transition: background-color 0.2s ease, box-shadow 0.2s ease;
+  }
+  .campo-cofre.campo-cofre:hover {
+    background-color: rgb(var(--acento) / 0.14);
+    box-shadow: inset 3px 0 0 rgb(var(--acento));
+  }
   @media (prefers-reduced-motion: reduce) {
     .item-cofre,
     .item-cofre::before {

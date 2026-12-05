@@ -1142,7 +1142,7 @@ async function confirmarTrocaSenha() {
             <ItemSensivelDetalhe v-if="ehSensivel(item.tipo)" :item="item" />
             <!-- Cada campo: ícone que indica o tipo, o nome pequeno em cima e o valor embaixo. -->
             <div v-if="item.usuario || item.senha || codigoDe(item)" class="divide-y divide-separator overflow-hidden rounded-celula bg-surface">
-              <div v-if="item.usuario" class="flex items-center gap-3 px-4 py-3">
+              <div v-if="item.usuario" class="campo-cofre flex items-center gap-3 px-4 py-3">
                 <EnvelopeIcon class="h-5 w-5 shrink-0 text-label-2" aria-hidden="true" />
                 <div class="min-w-0 flex-1">
                   <p class="text-footnote text-label-2">Usuário / e-mail</p>
@@ -1152,7 +1152,7 @@ async function confirmarTrocaSenha() {
                 <button v-tique type="button" class="text-accent transition-transform active:scale-90" title="Copiar usuário" aria-label="Copiar usuário" @click="copiar(item.usuario, item.id + ':u')"><UiIconeCopiar class="h-5 w-5" :feito="copiado === item.id + ':u'" /></button>
               </div>
 
-              <div v-if="item.senha" class="flex items-center gap-3 px-4 py-3">
+              <div v-if="item.senha" class="campo-cofre flex items-center gap-3 px-4 py-3">
                 <KeyIcon class="h-5 w-5 shrink-0 text-label-2" aria-hidden="true" />
                 <div class="min-w-0 flex-1">
                   <p class="text-footnote text-label-2">Senha</p>
@@ -1168,7 +1168,7 @@ async function confirmarTrocaSenha() {
                 <button v-tique type="button" class="text-accent transition-transform active:scale-90" title="Copiar senha" aria-label="Copiar senha" @click="copiar(item.senha, item.id + ':s')"><UiIconeCopiar class="h-5 w-5" :feito="copiado === item.id + ':s'" /></button>
               </div>
 
-              <div v-if="codigoDe(item)" class="flex items-center gap-3 px-4 py-3">
+              <div v-if="codigoDe(item)" class="campo-cofre flex items-center gap-3 px-4 py-3">
                 <ClockIcon class="h-5 w-5 shrink-0 text-label-2" aria-hidden="true" />
                 <div class="min-w-0 flex-1">
                   <p class="text-footnote text-label-2">Código 2FA</p>
@@ -1182,7 +1182,7 @@ async function confirmarTrocaSenha() {
               </div>
             </div>
 
-            <div v-if="item.url" class="flex items-center gap-3 rounded-celula bg-surface px-4 py-3">
+            <div v-if="item.url" class="campo-cofre flex items-center gap-3 rounded-celula bg-surface px-4 py-3">
               <GlobeAltIcon class="h-5 w-5 shrink-0 text-label-2" aria-hidden="true" />
               <div class="min-w-0 flex-1">
                 <p class="text-footnote text-label-2">Site</p>
@@ -1192,7 +1192,7 @@ async function confirmarTrocaSenha() {
             </div>
 
             <div v-if="(item.campos ?? []).length" class="divide-y divide-separator overflow-hidden rounded-celula bg-surface">
-              <div v-for="(c, i) in item.campos ?? []" :key="i" class="flex items-center gap-3 px-4 py-3">
+              <div v-for="(c, i) in item.campos ?? []" :key="i" class="campo-cofre flex items-center gap-3 px-4 py-3">
                 <TagIcon class="h-5 w-5 shrink-0 text-label-2" aria-hidden="true" />
                 <div class="min-w-0 flex-1">
                   <p class="truncate text-footnote text-label-2">{{ c.rotulo || 'Campo' }}</p>
@@ -1206,7 +1206,7 @@ async function confirmarTrocaSenha() {
               </div>
             </div>
 
-            <div v-if="item.notas" class="flex items-start gap-3 rounded-celula bg-surface px-4 py-3">
+            <div v-if="item.notas" class="campo-cofre flex items-start gap-3 rounded-celula bg-surface px-4 py-3">
               <DocumentTextIcon class="mt-0.5 h-5 w-5 shrink-0 text-label-2" aria-hidden="true" />
               <div class="min-w-0 flex-1">
                 <p class="text-footnote text-label-2">Notas</p>
