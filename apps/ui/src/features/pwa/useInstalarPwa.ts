@@ -122,6 +122,20 @@ export function useInstalarPwa() {
     }
   }
 
+  /**
+   * Botão fixo "Instalar": quem dispensou o banner (carência de 30 dias) ou o perdeu de vista pode pedir de novo.
+   * Android/desktop abre o diálogo nativo; no iPhone o banner com o passo a passo volta.
+   */
+  function pedirInstalacao() {
+    if (evento.value) return void instalar();
+    dispensado.value = false;
+    try {
+      localStorage.removeItem(CHAVE);
+    } catch {
+      /* sem storage, o banner volta só nesta aba */
+    }
+  }
+
   async function instalar() {
     const e = evento.value;
     if (!e) return;
@@ -142,5 +156,5 @@ export function useInstalarPwa() {
     }
   }
 
-  return { podeInstalar, modo, passos, rotulo, instalando, instalado, instalar, dispensar };
+  return { podeInstalar, modo, passos, rotulo, instalando, instalado, instalar, dispensar, pedirInstalacao };
 }

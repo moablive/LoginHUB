@@ -7,6 +7,7 @@ import { useRoute } from 'vue-router';
 import { appApi } from '@loginhub/api-client';
 import type { CofreDigital } from '@loginhub/schema';
 import {
+  ArrowDownTrayIcon,
   ArrowPathIcon,
   ArrowRightOnRectangleIcon,
   ChevronDownIcon,
@@ -55,6 +56,7 @@ import CofreLista from '@/components/cofre/CofreLista.vue';
 import CofreIcone from '@/components/cofre/CofreIcone.vue';
 import type { AparenciaCofre } from '@/features/cofre/aparencia';
 import { TEMPOS_TRANCA_MIN, useCofre, type ItemAberto, type ItemCofre } from '@/features/cofre/useCofre';
+import { useInstalarPwa } from '@/features/pwa/useInstalarPwa';
 import { codigoTotp, gerarSenha, lerTotp, novoId, segundosRestantes } from '@/features/cofre/cripto';
 import CartaoForm from '@/components/cofre/CartaoForm.vue';
 import DocumentoForm from '@/components/cofre/DocumentoForm.vue';
@@ -323,6 +325,7 @@ const codigoParaAprovar = typeof route.query.aprovar === 'string' ? route.query.
 const mostrarAparelhos = ref(false);
 /** Folha "Mais" do celular: as ações que não cabem na barra em telas estreitas. */
 const mostrarMais = ref(false);
+const { modo: modoInstalar, pedirInstalacao } = useInstalarPwa();
 const doMais = (acao: () => void) => {
   mostrarMais.value = false;
   acao();
@@ -911,6 +914,9 @@ async function confirmarTrocaSenha() {
             <EllipsisHorizontalCircleIcon class="h-6 w-6" />
           </UiButton>
           <div class="hidden items-center gap-1 sm:flex">
+            <UiButton v-if="modoInstalar !== 'nenhum'" variante="plain" icone aria-label="Instalar o aplicativo" title="Instalar o LoginHub (no iPhone: Adicionar à Tela de Início)" @click="pedirInstalacao">
+              <ArrowDownTrayIcon class="h-6 w-6" />
+            </UiButton>
             <UiButton variante="plain" icone aria-label="Digitais" title="Abrir o cofre com a digital (Touch ID, Face ID)" @click="abrirDigitais">
               <FingerPrintIcon class="h-6 w-6" />
             </UiButton>
@@ -1404,6 +1410,9 @@ async function confirmarTrocaSenha() {
       <div class="divide-y overflow-hidden rounded-celula bg-surface [&>*]:border-separator">
         <UiRow clicavel :titulo="sincronizando ? 'Sincronizando…' : 'Sincronizar'" subtitulo="Baixar do servidor os itens mais novos" :class="offline ? 'pointer-events-none opacity-40' : ''" @click="doMais(sincronizar)">
           <template #icone><ArrowPathIcon class="text-accent" /></template>
+        </UiRow>
+        <UiRow v-if="modoInstalar !== 'nenhum'" clicavel :titulo="modoInstalar === 'ios' ? 'Instalar no iPhone' : 'Instalar o aplicativo'" :subtitulo="modoInstalar === 'ios' ? 'Adicionar à Tela de Início: abre sem o navegador e guarda o cofre offline' : 'Janela própria, ícone na tela de início e cofre offline'" @click="doMais(pedirInstalacao)">
+          <template #icone><ArrowDownTrayIcon class="text-accent" /></template>
         </UiRow>
         <UiRow clicavel chevron titulo="Digital" subtitulo="Abrir com Touch ID ou Face ID" @click="doMais(abrirDigitais)">
           <template #icone><FingerPrintIcon class="text-accent" /></template>
