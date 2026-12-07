@@ -76,6 +76,7 @@ async function copiar(texto: string, qual: string) {
 }
 
 const quando = (iso: string) => new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+const urlCurta = computed(() => (conteudo.value?.url ?? '').replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, ''));
 const siteSeguro = computed(() => (conteudo.value?.url && /^https?:\/\//i.test(conteudo.value.url) ? conteudo.value.url : undefined));
 </script>
 
@@ -136,8 +137,8 @@ const siteSeguro = computed(() => (conteudo.value?.url && /^https?:\/\//i.test(c
         <div v-if="conteudo.url" class="flex items-center gap-3 px-4 py-3">
           <div class="min-w-0 flex-1">
             <p class="text-footnote text-label-2">Site</p>
-            <a v-if="siteSeguro" :href="siteSeguro" target="_blank" rel="noopener noreferrer" class="break-all text-body text-accent">{{ conteudo.url }}</a>
-            <p v-else class="break-all text-body">{{ conteudo.url }}</p>
+            <a v-if="siteSeguro" :href="siteSeguro" :title="conteudo.url" target="_blank" rel="noopener noreferrer" class="block truncate text-body text-accent">{{ urlCurta }}</a>
+            <p v-else :title="conteudo.url" class="truncate text-body">{{ urlCurta }}</p>
           </div>
           <button v-tique type="button" class="text-accent transition-transform active:scale-90" aria-label="Copiar endereço" @click="copiar(conteudo.url, 'l')"><UiIconeCopiar class="h-5 w-5" :feito="copiado === 'l'" /></button>
         </div>
