@@ -1408,7 +1408,7 @@ async function confirmarTrocaSenha() {
     <!-- FOLHA: aparelhos do CLI (lista, revoga e aprova máquina nova pelo código do hub-pass login) -->
     <UiSheet :aberto="mostrarMais" titulo="Cofre" largura="sm" @fechar="mostrarMais = false">
       <div class="divide-y overflow-hidden rounded-celula bg-surface [&>*]:border-separator">
-        <UiRow clicavel :titulo="sincronizando ? 'Sincronizando…' : 'Sincronizar'" subtitulo="Baixar do servidor os itens mais novos" :class="offline ? 'pointer-events-none opacity-40' : ''" @click="doMais(sincronizar)">
+        <UiRow clicavel :titulo="sincronizando ? 'Baixando…' : 'Baixar dados (offline)'" subtitulo="Atualiza a cópia cifrada guardada neste aparelho" :class="offline ? 'pointer-events-none opacity-40' : ''" @click="doMais(sincronizar)">
           <template #icone><ArrowPathIcon class="text-accent" /></template>
         </UiRow>
         <UiRow v-if="modoInstalar !== 'nenhum'" clicavel :titulo="modoInstalar === 'ios' ? 'Instalar no iPhone' : 'Instalar o aplicativo'" :subtitulo="modoInstalar === 'ios' ? 'Adicionar à Tela de Início: abre sem o navegador e guarda o cofre offline' : 'Janela própria, ícone na tela de início e cofre offline'" @click="doMais(pedirInstalacao)">

@@ -19,6 +19,8 @@ export interface ConteudoEnvio {
   url: string;
   /** Chave do 2FA (base32 ou otpauth://), só se o item tem e ela é válida. A página do link calcula o código ao vivo. */
   totp?: string;
+  /** Ícone que o dono escolheu para o item (data:image reduzido); a página do link o mostra no topo. */
+  icone?: string;
 }
 
 export type DuracaoEnvio = '30m' | '24h' | '7d' | 'unico';
@@ -30,17 +32,21 @@ export const DURACOES_ENVIO: { valor: DuracaoEnvio; rotulo: string; texto: strin
   { valor: 'unico', rotulo: 'Uma vez', texto: 'abre uma única vez (se ninguém abrir, vence em 7 dias)' },
 ];
 
+/** Só imagem embutida (png, jpeg, webp): nunca vira outro esquema de URL. */
+export const ICONE_VALIDO = /^data:image\/(png|jpeg|webp);base64,[a-z0-9+/=]+$/i;
+
 const adEnvio = (id: string) => `cofre-envio:${id}`;
 
 const paraB64Url = (bytes: Uint8Array): string => b64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const deB64Url = (s: string): Uint8Array => deB64(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (s.length % 4)) % 4));
 
 /** Cifra o conteúdo com uma chave nova e devolve o id, o texto cifrado e o link completo (a chave só existe nele). */
-export function montarEnvio(item: { titulo: string; usuario: string; senha: string; url: string; totp?: string }, origem = window.location.origin) {
+export function montarEnvio(item: { titulo: string; usuario: string; senha: string; url: string; totp?: string; icone?: string }, origem = window.location.origin) {
   const id = novoId();
   const chave = novaChave();
   const conteudo: ConteudoEnvio = { v: 1, titulo: item.titulo, usuario: item.usuario, senha: item.senha, url: item.url };
   if (item.totp && lerTotp(item.totp)) conteudo.totp = item.totp.trim();
+  if (item.icone && ICONE_VALIDO.test(item.icone)) conteudo.icone = item.icone;
   return { id, cifra: cifrarJson(chave, conteudo, adEnvio(id)), link: `${origem}/e/${id}#${paraB64Url(chave)}` };
 }
 

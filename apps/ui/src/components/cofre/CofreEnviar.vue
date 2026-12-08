@@ -17,7 +17,7 @@ import { DURACOES_ENVIO, montarEnvio, type DuracaoEnvio } from '@/features/cofre
  * visualização única. O navegador cifra usuário, senha e site com uma chave que fica só no link (depois do #); o servidor guarda o
  * texto cifrado e o prazo. Por isso o link só aparece AGORA, uma vez: depois só dá para ver o estado e revogar.
  */
-const props = defineProps<{ item: { id: string; cofre_id: string; titulo: string; usuario: string; senha: string; url: string; totp?: string } | null }>();
+const props = defineProps<{ item: { id: string; cofre_id: string; titulo: string; usuario: string; senha: string; url: string; totp?: string; icone?: string } | null }>();
 const emit = defineEmits<{ fechar: [] }>();
 
 const duracao = ref<DuracaoEnvio>('24h');

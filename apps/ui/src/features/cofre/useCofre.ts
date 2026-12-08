@@ -894,6 +894,8 @@ async function guardarEntrada(passe: string, pedido: CofreEntradaPedido, nome: s
   if (!chaveConta.value) throw new Error('TRANCADO');
   const conta = pedido.conta;
   if (pedido.acao !== 'cadastro' || !conta) throw new Error('PASSE_INVALIDO');
+  // Uma chave só por app e conta: sem isto cada "Entrar" por um item comum gravava outra chave igual (itens em dobro).
+  if (entradasDoApp(pedido.app.id).some((i) => i.entrada?.usuario_id === conta.id)) return;
   if (!cofres.value.length) await salvarCofre('Geral');
   const alvo = cofres.value[0]; // sempre um cofre PRÓPRIO: `cofres` não inclui os compartilhados
   if (!alvo) throw new Error('COFRE_NAO_ENCONTRADO');

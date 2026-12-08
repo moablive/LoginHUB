@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { somCopiado } from '@/composables/useToque';
 import UiIconeCopiar from '@/components/ui/UiIconeCopiar.vue';
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, h, onMounted, onUnmounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { ExclamationTriangleIcon, EyeIcon, EyeSlashIcon, KeyIcon, LockClosedIcon } from '@heroicons/vue/24/outline';
 import { cofreApi } from '@loginhub/api-client';
 import AuthShell from '@/components/AuthShell.vue';
 import UiButton from '@/components/ui/UiButton.vue';
-import { abrirEnvio, chaveDoFragmento, type ConteudoEnvio } from '@/features/cofre/envio';
+import { abrirEnvio, chaveDoFragmento, ICONE_VALIDO, type ConteudoEnvio } from '@/features/cofre/envio';
 import { codigoTotp, lerTotp, segundosRestantes } from '@/features/cofre/cripto';
 
 /**
@@ -77,6 +77,10 @@ async function copiar(texto: string, qual: string) {
 
 const quando = (iso: string) => new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
 const urlCurta = computed(() => (conteudo.value?.url ?? '').replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, ''));
+const iconeDoItem = computed(() => {
+  const i = conteudo.value?.icone;
+  return i && ICONE_VALIDO.test(i) ? () => h('img', { src: i, alt: '', class: 'h-9 w-9 rounded-lg object-contain' }) : undefined;
+});
 const siteSeguro = computed(() => (conteudo.value?.url && /^https?:\/\//i.test(conteudo.value.url) ? conteudo.value.url : undefined));
 </script>
 
@@ -84,7 +88,7 @@ const siteSeguro = computed(() => (conteudo.value?.url && /^https?:\/\//i.test(c
   <AuthShell
     :titulo="etapa === 'aberto' ? conteudo?.titulo || 'Senha compartilhada' : etapa === 'invalido' || etapa === 'incompleto' ? 'Link indisponível' : 'Senha compartilhada'"
     :texto="etapa === 'pronto' || etapa === 'abrindo' ? 'Alguém compartilhou um acesso com você por um link seguro.' : undefined"
-    :icone="etapa === 'invalido' || etapa === 'incompleto' ? ExclamationTriangleIcon : etapa === 'aberto' ? KeyIcon : LockClosedIcon"
+    :icone="etapa === 'invalido' || etapa === 'incompleto' ? ExclamationTriangleIcon : etapa === 'aberto' ? (iconeDoItem ?? KeyIcon) : LockClosedIcon"
     :tom="etapa === 'invalido' || etapa === 'incompleto' ? 'danger' : 'accent'"
   >
     <div v-if="etapa === 'pronto' || etapa === 'abrindo'" class="space-y-3">
