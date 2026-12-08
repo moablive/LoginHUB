@@ -9,7 +9,7 @@ import {
   AparelhoController,
   OrganizacaoController
 } from '../controllers';
-import { VendaPublicaController, VendaAdminController } from '../controllers/assinaturas';
+import { VendaPublicaController, VendaAdminController, VendaServicoController } from '../controllers/assinaturas';
 import { PasskeyController } from '../controllers/passkeys';
 import { MasterPasskeyController } from '../controllers/masterPasskeys';
 import { CofreController } from '../controllers/cofre';
@@ -313,5 +313,9 @@ vendaRouter.post('/apps/:appId/assinar', rateLimitCheckout as any, VendaPublicaC
 vendaRouter.post('/apps/:appId/afiliados', rateLimitCheckout as any, VendaPublicaController.cadastrarAfiliado as any);
 vendaRouter.get('/assinaturas/:ref', rateLimitVendaLeitura as any, VendaPublicaController.confirmar as any);
 vendaRouter.all('/webhook-mp', VendaPublicaController.webhookMp as any);
+// Chamadas do backend do app vendido (chave de serviço): plano da conta e cancelamento pelo cliente.
+vendaRouter.get('/servico/apps/:appId/usuarios/:usuarioId/plano', rateLimitVendaLeitura as any, VendaServicoController.plano as any);
+vendaRouter.post('/servico/apps/:appId/usuarios/:usuarioId/trocar', rateLimitCheckout as any, VendaServicoController.trocar as any);
+vendaRouter.post('/servico/apps/:appId/usuarios/:usuarioId/cancelar', rateLimitCheckout as any, VendaServicoController.cancelar as any);
 
 mainRouter.use('/venda', vendaRouter);

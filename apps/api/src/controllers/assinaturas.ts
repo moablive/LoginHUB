@@ -71,6 +71,56 @@ export class VendaPublicaController {
     }
 }
 
+/**
+ * Chamadas de serviço do app vendido (ex.: Não Te Esquece → "Meu plano" e cancelamento). A credencial é a chave de
+ * serviço do app (ENTITLEMENT_KEY_<id>), não a sessão: quem vem aqui é o backend do app, que já autenticou o cliente.
+ */
+export class VendaServicoController {
+    private static contexto(req: Request, res: Response): { appId: number; usuarioId: number } | null {
+        const appId = Number(req.params.appId);
+        const usuarioId = Number(req.params.usuarioId);
+        const chave = String(req.header('x-api-key') ?? '');
+        if (!Number.isInteger(appId) || !Number.isInteger(usuarioId) || !assinaturaService.chaveDeServicoValida(appId, chave)) {
+            res.status(401).json({ message: 'Não autorizado.' });
+            return null;
+        }
+        return { appId, usuarioId };
+    }
+
+    static async plano(req: Request<{ appId: string; usuarioId: string }>, res: Response) {
+        const c = VendaServicoController.contexto(req, res);
+        if (!c) return;
+        try {
+            return res.status(200).json(await assinaturaService.planoDoUsuario(c.appId, c.usuarioId));
+        } catch (err) {
+            return responder(res, err, 'planoDoUsuario');
+        }
+    }
+
+    /** Troca de plano pela conta logada: abre um checkout novo; a assinatura antiga é cancelada quando a nova ativar. */
+    static async trocar(req: Request<{ appId: string; usuarioId: string }, {}, IniciarAssinaturaDTO>, res: Response) {
+        const c = VendaServicoController.contexto(req, res);
+        if (!c) return;
+        try {
+            const corpo = req.body ?? ({} as IniciarAssinaturaDTO);
+            return res.status(201).json(await assinaturaService.iniciar(String(c.appId), { nome: '', email: '', modulos: corpo.modulos ?? [], ciclo: corpo.ciclo === 'anual' ? 'anual' : 'mensal' }, c.usuarioId));
+        } catch (err) {
+            return responder(res, err, 'trocarPlano');
+        }
+    }
+
+    static async cancelar(req: Request<{ appId: string; usuarioId: string }>, res: Response) {
+        const c = VendaServicoController.contexto(req, res);
+        if (!c) return;
+        try {
+            await assinaturaService.cancelarDoUsuario(c.appId, c.usuarioId);
+            return res.status(200).json({ ok: true });
+        } catch (err) {
+            return responder(res, err, 'cancelarDoUsuario');
+        }
+    }
+}
+
 /** Rotas do painel (master): preço, afiliados, assinantes e comissões. */
 export class VendaAdminController {
     static async painel(req: Request<{ id: string }>, res: Response) {

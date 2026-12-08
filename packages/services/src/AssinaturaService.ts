@@ -5,6 +5,7 @@ import {
     usuarios,
     niveisAcesso,
     planosApp,
+    planosModulos,
     afiliados,
     assinaturas,
     assinaturaPagamentos,
@@ -22,6 +23,7 @@ import type {
     CadastroAfiliadoDTO,
     CadastroAfiliadoResposta,
     ConfirmarAssinaturaResposta,
+    ModuloVenda,
     StatusAssinatura,
 } from '@loginhub/schema';
 import { and, eq, ne, sql, inArray, isNull, isNotNull } from 'drizzle-orm';
@@ -48,6 +50,9 @@ const PREFIXO_REF = 'LH';
 /** Checkout aberto e nunca pago deixa de ser conferido depois disto. */
 const DIAS_CHECKOUT_ABERTO = 3;
 const INTERVALO_CONFERENCIA_MS = 30 * 60 * 1000;
+/** Dias que o acesso segue valendo depois do vencimento, enquanto o Mercado Pago tenta cobrar de novo. */
+const CARENCIA_DIAS = 3;
+const DIA_MS = 24 * 60 * 60 * 1000;
 
 const erro = (message: string, code: string) => Object.assign(new Error(message), { code });
 
@@ -165,7 +170,18 @@ export class AssinaturaService {
             descricao: p.descricao,
             ativo: p.ativo,
             atualizado_em: p.atualizadoEm,
+            meses_ano: p.mesesAno,
         };
+    }
+
+    /** Módulos à venda do app (db/029). Vazio = app de plano único (MoneyAPP). */
+    private async modulosDoApp(appId: number): Promise<ModuloVenda[]> {
+        const rows = await db
+            .select()
+            .from(planosModulos)
+            .where(and(eq(planosModulos.appId, appId), eq(planosModulos.ativo, true)))
+            .orderBy(planosModulos.ordem);
+        return rows.map((m: typeof rows[0]) => ({ id: m.modulo, nome: m.nome, mensal: num(m.mensal) }));
     }
 
     public async salvarPlano(appId: string, data: SalvarPlanoDTO): Promise<PlanoApp> {
@@ -190,7 +206,16 @@ export class AssinaturaService {
         if (!plano || !plano.ativo) throw erro('Este aplicativo não está à venda.', 'NOT_FOUND');
         const app = await this.app(Number(appId));
         const afiliado = ref ? await this.afiliadoPorCodigo(Number(appId), ref) : null;
-        return { app_id: app.id, app_nome: app.nome, valor: plano.valor, descricao: plano.descricao, afiliado: afiliado?.nome ?? null, comissao_afiliado_pct: plano.comissao_padrao_pct };
+        const modulos = await this.modulosDoApp(app.id);
+        return {
+            app_id: app.id,
+            app_nome: app.nome,
+            valor: plano.valor,
+            descricao: plano.descricao,
+            afiliado: afiliado?.nome ?? null,
+            comissao_afiliado_pct: plano.comissao_padrao_pct,
+            ...(modulos.length > 0 ? { modulos, meses_ano: plano.meses_ano ?? 12 } : {}),
+        };
     }
 
     // ------------------------------------------------------------ afiliados
@@ -451,19 +476,25 @@ export class AssinaturaService {
      * Pago (o aviso de lá precisa achar a quem pertence) e devolve a página
      * onde a pessoa cadastra o cartão.
      */
-    public async iniciar(appId: string, data: IniciarAssinaturaDTO): Promise<IniciarAssinaturaResposta> {
+    public async iniciar(appId: string, data: IniciarAssinaturaDTO, trocaDoUsuario?: number): Promise<IniciarAssinaturaResposta> {
         const plano = await this.plano(appId);
         if (!plano || !plano.ativo) throw erro('Este aplicativo não está à venda.', 'NOT_FOUND');
         const app = await this.app(Number(appId));
         if (!app.platformUrl) throw erro('Aplicativo sem endereço cadastrado.', 'VALIDATION');
 
+        // Troca de plano: quem pede já é cliente (o app autenticou a conta), então os dados saem do cadastro dele.
+        if (trocaDoUsuario) {
+            const u = (await db.select({ nome: usuarios.nome, email: usuarios.email, telefone: usuarios.telefone }).from(usuarios).where(and(eq(usuarios.id, trocaDoUsuario), eq(usuarios.appId, app.id))).limit(1))[0];
+            if (!u) throw erro('Conta não encontrada.', 'NOT_FOUND');
+            data = { ...data, nome: u.nome, email: u.email, telefone: u.telefone };
+        }
         const nome = String(data.nome ?? '').trim().slice(0, 255);
         const email = String(data.email ?? '').trim().toLowerCase();
         const telefone = String(data.telefone ?? '').replace(/\D/g, '').slice(0, 20) || null;
         if (nome.length < 2) throw erro('Informe o seu nome.', 'VALIDATION');
         if (!EMAIL_RE.test(email) || email.length > 255) throw erro('Informe um e-mail válido.', 'VALIDATION');
 
-        const jaAtiva = await db
+        const jaAtiva = trocaDoUsuario ? [] : await db
             .select({ id: assinaturas.id })
             .from(assinaturas)
             .where(and(eq(assinaturas.appId, app.id), sql`lower(${assinaturas.email}) = ${email}`, inArray(assinaturas.status, ['ativa', 'pausada'])))
@@ -473,25 +504,42 @@ export class AssinaturaService {
         // Conta que existe sem nunca ter assinado foi criada à mão pelo admin:
         // não é o checkout que mexe nela.
         const conta = await db.select({ id: usuarios.id }).from(usuarios).where(and(eq(usuarios.appId, app.id), sql`lower(${usuarios.email}) = ${email}`)).limit(1);
-        if (conta.length > 0) {
+        if (conta.length > 0 && !trocaDoUsuario) {
             const jaAssinou = await db.select({ id: assinaturas.id }).from(assinaturas).where(and(eq(assinaturas.appId, app.id), eq(assinaturas.usuarioId, conta[0].id))).limit(1);
             if (jaAssinou.length === 0) throw erro('Este e-mail já tem conta no aplicativo. Entre com ele.', 'DUPLICATE_ENTRY');
         }
 
+        // App vendido por módulo: o preço sai do banco (a soma dos módulos, limitada ao Completo), nunca do que o visitante manda.
+        const catalogo = await this.modulosDoApp(app.id);
+        const ciclo: 'mensal' | 'anual' = data.ciclo === 'anual' ? 'anual' : 'mensal';
+        let valor = plano.valor;
+        let modulos: string[] | null = null;
+        let descricao = plano.descricao;
+        if (catalogo.length > 0) {
+            const pedidos = Array.from(new Set((data.modulos ?? []).map(String)));
+            const escolhidos = catalogo.filter((m) => pedidos.includes(m.id));
+            if (escolhidos.length === 0 || escolhidos.length !== pedidos.length) throw erro('Escolha pelo menos um módulo válido.', 'VALIDATION');
+            const soma = centavos(escolhidos.reduce((t, m) => t + m.mensal, 0));
+            const completo = escolhidos.length === catalogo.length || soma >= plano.valor;
+            const mensal = completo ? plano.valor : soma;
+            modulos = (completo ? catalogo : escolhidos).map((m) => m.id);
+            valor = ciclo === 'anual' ? centavos(mensal * (plano.meses_ano ?? 12)) : mensal;
+            descricao = completo ? 'Plano Completo' : escolhidos.map((m) => m.nome).join(', ');
+        }
         const afiliado = data.ref ? await this.afiliadoPorCodigo(app.id, data.ref) : null;
         const ref = `${PREFIXO_REF}-${app.id}-${crypto.randomBytes(12).toString('hex')}`;
         const base = app.platformUrl.replace(/\/+$/, '');
 
         const criada = await db
             .insert(assinaturas)
-            .values({ appId: app.id, afiliadoId: afiliado?.id ?? null, nome, email, telefone, valor: plano.valor.toFixed(2), ref })
+            .values({ appId: app.id, afiliadoId: afiliado?.id ?? null, nome, email, telefone, valor: valor.toFixed(2), ref, modulos, ciclo })
             .returning({ id: assinaturas.id });
 
         const pre = await mp<MpPreapproval>('POST', '/preapproval', {
-            reason: `${app.nome} — ${plano.descricao}`,
+            reason: `${app.nome} — ${descricao}${ciclo === 'anual' ? ' (anual)' : ''}`,
             external_reference: ref,
             payer_email: email,
-            auto_recurring: { frequency: 1, frequency_type: 'months', transaction_amount: plano.valor, currency_id: 'BRL' },
+            auto_recurring: { frequency: ciclo === 'anual' ? 12 : 1, frequency_type: 'months', transaction_amount: valor, currency_id: 'BRL' },
             back_url: `${base}/assine/obrigado?pedido=${ref}`,
             status: 'pending',
         });
@@ -559,6 +607,120 @@ export class AssinaturaService {
         else if (pre.status === 'cancelled') await this.suspender(linha.id, 'cancelada');
 
         if (pre.status !== 'pending') await this.registrarPagamentos(linha.id, String(pre.id), linha.ref);
+
+        // Conta e módulos do app seguem o estado novo (idempotente; a conferência de 30 min corrige avisos perdidos).
+        const atual = (await db.select({ usuarioId: assinaturas.usuarioId }).from(assinaturas).where(eq(assinaturas.id, linha.id)).limit(1))[0];
+        await this.liberarModulos(linha.appId, atual?.usuarioId ?? null);
+    }
+
+    // ------------------------------------------------- módulos no app cliente
+
+    /** Endereço e chave de serviço do app que recebe os módulos (env ENTITLEMENT_URL_<id> / ENTITLEMENT_KEY_<id>). */
+    private entitlement(appId: number): { url: string; chave: string } | null {
+        const url = process.env[`ENTITLEMENT_URL_${appId}`];
+        const chave = process.env[`ENTITLEMENT_KEY_${appId}`];
+        return url && chave ? { url: url.replace(/\/+$/, ''), chave } : null;
+    }
+
+    /**
+     * Diz ao app quais módulos a conta tem agora. Vale a assinatura ativa mais recente; sem ela, a cancelada que
+     * ainda está dentro do período já pago; sem nenhuma, a conta fica sem plano. O `ate` leva a carência, então
+     * se o hub parar de avisar o acesso ainda se encerra sozinho.
+     */
+    private async liberarModulos(appId: number, usuarioId: number | null): Promise<void> {
+        const cfg = this.entitlement(appId);
+        if (!cfg || !usuarioId) return;
+        const todas = await db.select().from(assinaturas).where(and(eq(assinaturas.appId, appId), eq(assinaturas.usuarioId, usuarioId)));
+        const agora = Date.now();
+        const porData = (campo: 'ativadaEm' | 'proximaCobranca') => (x: typeof todas[0], y: typeof todas[0]) =>
+            (y[campo]?.getTime() ?? 0) - (x[campo]?.getTime() ?? 0);
+        const ativa = todas.filter((a: typeof todas[0]) => a.status === 'ativa').sort(porData('ativadaEm'))[0];
+        const encerrando = todas
+            .filter((a: typeof todas[0]) => a.status === 'cancelada' && (a.proximaCobranca?.getTime() ?? 0) > agora)
+            .sort(porData('proximaCobranca'))[0];
+        const escolhida = ativa ?? encerrando;
+
+        let corpo: { modulos: string[]; ativo: boolean; ate?: string; origem: string };
+        if (!escolhida) {
+            corpo = { modulos: [], ativo: false, origem: 'hub' };
+        } else {
+            const ids = escolhida.modulos ?? (await this.modulosDoApp(appId)).map((m) => m.id);
+            const proxima = escolhida.proximaCobranca?.getTime();
+            const fim = ativa
+                ? (proxima ?? agora + 35 * DIA_MS) + CARENCIA_DIAS * DIA_MS
+                : proxima!;
+            corpo = { modulos: ids, ativo: true, ate: new Date(fim).toISOString(), origem: 'hub' };
+        }
+        try {
+            const r = await fetch(`${cfg.url}/api/bot/modulos/${usuarioId}`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json', 'x-api-key': cfg.chave },
+                body: JSON.stringify(corpo),
+                signal: AbortSignal.timeout(10_000),
+            });
+            if (!r.ok) console.error(`[AssinaturaService] app ${appId} recusou os módulos do usuário ${usuarioId}: ${r.status}`);
+        } catch (e) {
+            console.error(`[AssinaturaService] não consegui avisar o app ${appId} (usuário ${usuarioId}):`, (e as Error).message);
+        }
+    }
+
+    /** Troca de plano: ao ativar a nova assinatura, as outras ativas da mesma conta deixam de cobrar. */
+    private async substituirAntigas(nova: { id: number; appId: number }, usuarioId: number): Promise<void> {
+        if (!this.entitlement(nova.appId)) return;
+        const antigas = await db
+            .select({ id: assinaturas.id, pre: assinaturas.mpPreapprovalId })
+            .from(assinaturas)
+            .where(and(eq(assinaturas.appId, nova.appId), eq(assinaturas.usuarioId, usuarioId), eq(assinaturas.status, 'ativa'), ne(assinaturas.id, nova.id)));
+        for (const a of antigas) {
+            if (!a.pre) continue;
+            try {
+                await mp('PUT', `/preapproval/${encodeURIComponent(a.pre)}`, { status: 'cancelled' });
+                await db.update(assinaturas).set({ status: 'cancelada', canceladaEm: new Date() }).where(eq(assinaturas.id, a.id));
+            } catch (e) {
+                console.error(`[AssinaturaService] não consegui cancelar a assinatura antiga ${a.id}:`, (e as Error).message);
+            }
+        }
+    }
+
+    /** Resumo do plano de uma conta, para a tela "Meu plano" do app (chamada de serviço). */
+    public async planoDoUsuario(appId: number, usuarioId: number) {
+        const todas = await db.select().from(assinaturas).where(and(eq(assinaturas.appId, appId), eq(assinaturas.usuarioId, usuarioId)));
+        const a = todas
+            .filter((x: typeof todas[0]) => ['ativa', 'pausada', 'cancelada'].includes(x.status))
+            .sort((x: typeof todas[0], y: typeof todas[0]) => (y.ativadaEm?.getTime() ?? 0) - (x.ativadaEm?.getTime() ?? 0))[0];
+        if (!a) return { assinatura: null };
+        return {
+            assinatura: {
+                status: a.status,
+                ciclo: a.ciclo,
+                valor: num(a.valor),
+                modulos: a.modulos,
+                proxima_cobranca: a.proximaCobranca,
+                cancelada_em: a.canceladaEm,
+            },
+        };
+    }
+
+    /** Cancelamento pedido pelo próprio cliente (pelo app): para de cobrar; o acesso vai até o fim do período pago. */
+    public async cancelarDoUsuario(appId: number, usuarioId: number): Promise<void> {
+        const a = (
+            await db
+                .select({ id: assinaturas.id })
+                .from(assinaturas)
+                .where(and(eq(assinaturas.appId, appId), eq(assinaturas.usuarioId, usuarioId), eq(assinaturas.status, 'ativa')))
+                .limit(1)
+        )[0];
+        if (!a) throw erro('Nenhuma assinatura ativa nesta conta.', 'NOT_FOUND');
+        await this.cancelar(String(a.id));
+    }
+
+    /** A chave de serviço deste app confere? */
+    public chaveDeServicoValida(appId: number, chave: string): boolean {
+        const cfg = this.entitlement(appId);
+        if (!cfg || !chave) return false;
+        const a = Buffer.from(chave);
+        const b = Buffer.from(cfg.chave);
+        return a.length === b.length && crypto.timingSafeEqual(a, b);
     }
 
     /**
@@ -597,6 +759,7 @@ export class AssinaturaService {
         if (existente.length > 0) {
             await db.update(usuarios).set({ status: 'ativo' }).where(eq(usuarios.id, existente[0].id));
             await db.update(assinaturas).set({ usuarioId: existente[0].id }).where(eq(assinaturas.id, a.id));
+            await this.substituirAntigas(a, existente[0].id);
             const enviado = await emailService.sendEmail(a.email, `Sua assinatura do ${app.nome} está ativa de novo`, html(true), { appId: a.appId, appNome: app.nome });
             if (!enviado) console.error(`[AssinaturaService] E-mail de reativação NÃO saiu para ${a.email} (assinatura ${a.id}).`);
             return;
@@ -614,6 +777,7 @@ export class AssinaturaService {
             emailHtml: html(false),
         });
         await db.update(assinaturas).set({ usuarioId: Number(criado.user.id) }).where(eq(assinaturas.id, a.id));
+        await this.substituirAntigas(a, Number(criado.user.id));
         if (!criado.emailSent) {
             console.error(`[AssinaturaService] E-mail de boas-vindas NÃO saiu para ${a.email} (assinatura ${a.id}). Use "Reenviar acesso" no painel.`);
         }
@@ -628,9 +792,11 @@ export class AssinaturaService {
             .update(assinaturas)
             .set({ status, ...(status === 'cancelada' ? { canceladaEm: new Date() } : {}) })
             .where(and(eq(assinaturas.id, assinaturaId), ne(assinaturas.status, status)))
-            .returning({ usuarioId: assinaturas.usuarioId });
+            .returning({ usuarioId: assinaturas.usuarioId, appId: assinaturas.appId, proxima: assinaturas.proximaCobranca });
         const usuarioId = mudou[0]?.usuarioId;
         if (!usuarioId) return;
+        // Cancelou, mas o período pago ainda vale: a conta segue entrando e o app corta os módulos no vencimento.
+        if (status === 'cancelada' && this.entitlement(mudou[0].appId) && (mudou[0].proxima?.getTime() ?? 0) > Date.now()) return;
         const nivelUser = await db.select({ id: niveisAcesso.id }).from(niveisAcesso).where(eq(niveisAcesso.nome, 'user')).limit(1);
         if (nivelUser.length === 0) return;
         await db.update(usuarios).set({ status: 'inativo' }).where(and(eq(usuarios.id, usuarioId), eq(usuarios.nivelAcessoId, nivelUser[0].id)));

@@ -1,4 +1,4 @@
-import { pgTable, serial, varchar, integer, timestamp, boolean, numeric } from 'drizzle-orm/pg-core';
+import { pgTable, serial, varchar, integer, timestamp, boolean, numeric, text, primaryKey } from 'drizzle-orm/pg-core';
 import { aplicativos, usuarios } from './index';
 
 // ==========================================
@@ -19,6 +19,7 @@ export interface PlanoApp {
     descricao: string;
     ativo: boolean;
     atualizado_em?: string | Date | null;
+    meses_ano?: number;
 }
 
 export interface SalvarPlanoDTO {
@@ -38,6 +39,16 @@ export interface PlanoPublico {
     afiliado?: string | null;
     /** Comissão padrão de quem se cadastra como afiliado pela página (% de cada mensalidade). */
     comissao_afiliado_pct: number;
+    /** Apps vendidos por módulo (db/029): cada módulo com o preço mensal; `valor` é o Completo. */
+    modulos?: ModuloVenda[];
+    /** Meses cobrados no ciclo anual. */
+    meses_ano?: number;
+}
+
+export interface ModuloVenda {
+    id: string;
+    nome: string;
+    mensal: number;
 }
 
 export interface Afiliado {
@@ -126,6 +137,9 @@ export interface IniciarAssinaturaDTO {
     telefone?: string | null;
     /** Código do afiliado que veio no link. */
     ref?: string | null;
+    /** Apps vendidos por módulo (db/029): ids dos módulos escolhidos e o ciclo. */
+    modulos?: string[];
+    ciclo?: 'mensal' | 'anual';
 }
 
 export interface IniciarAssinaturaResposta {
@@ -148,7 +162,19 @@ export const planosApp = pgTable('planos_app', {
     descricao: varchar('descricao', { length: 120 }).notNull().default('Assinatura mensal'),
     ativo: boolean('ativo').notNull().default(true),
     atualizadoEm: timestamp('atualizado_em').defaultNow(),
+    // Meses cobrados no ciclo anual (db/029): 10 = dois meses de desconto.
+    mesesAno: integer('meses_ano').notNull().default(12),
 });
+
+/** Módulos vendáveis de um app (db/029). O Completo é o `valor` de planos_app. */
+export const planosModulos = pgTable('planos_modulos', {
+    appId: integer('app_id').notNull().references(() => aplicativos.id, { onDelete: 'cascade' }),
+    modulo: varchar('modulo', { length: 30 }).notNull(),
+    nome: varchar('nome', { length: 60 }).notNull(),
+    mensal: numeric('mensal', { precision: 10, scale: 2 }).notNull(),
+    ordem: integer('ordem').notNull().default(0),
+    ativo: boolean('ativo').notNull().default(true),
+}, (t) => ({ pk: primaryKey({ columns: [t.appId, t.modulo] }) }));
 
 export const afiliados = pgTable('afiliados', {
     id: serial('id').primaryKey(),
@@ -186,6 +212,9 @@ export const assinaturas = pgTable('assinaturas', {
     proximaCobranca: timestamp('proxima_cobranca'),
     // Última vez que o estado foi conferido no Mercado Pago.
     conferidaEm: timestamp('conferida_em'),
+    // Módulos e ciclo contratados (db/029). modulos NULL = app sem módulos.
+    modulos: text('modulos').array(),
+    ciclo: varchar('ciclo', { length: 10 }).notNull().default('mensal'),
 });
 
 export const assinaturaPagamentos = pgTable('assinatura_pagamentos', {
