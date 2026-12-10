@@ -224,7 +224,7 @@ export interface SetupPasswordResponse {
      */
     requires2FA?: true;
     challengeToken?: string;
-    methods?: Array<'totp' | 'backup' | 'email'>;
+    methods?: Array<'totp' | 'backup' | 'email' | 'qr'>;
 }
 
 // ==========================================
@@ -247,7 +247,13 @@ export interface TwoFactorChallengeResponse {
     /** Segundos de validade do `challengeToken`. */
     expiresIn: number;
     /** Métodos aceitos nesta etapa. */
-    methods: Array<'totp' | 'backup' | 'email'>;
+    methods: Array<'totp' | 'backup' | 'email' | 'qr'>;
+    /**
+     * Só com `methods: ['qr']` (db/030): o computador mostra o QR (`url`) e o
+     * `numero`; o celular vinculado aprova com a biometria. O computador pergunta
+     * em `/auth/qr/estado` até virar sessão.
+     */
+    qr?: { url: string; numero: number; expiresIn: number };
 }
 
 /**
@@ -473,7 +479,7 @@ export interface AuthResult {
   challengeToken?: string;
   /** Segundos de validade do `challengeToken`. */
   challengeExpiresIn?: number;
-  methods?: Array<'totp' | 'backup' | 'email'>;
+  methods?: Array<'totp' | 'backup' | 'email' | 'qr'>;
   /** Enrolamento de 2FA pendente e obrigatório: conclua antes de seguir. */
   require2FASetup?: boolean;
 }
@@ -528,6 +534,9 @@ export const aplicativos = pgTable('aplicativos', {
     // TRUE = conta de CPF entra só com CPF + CPF a partir de aparelho registrado (2FA uma vez
     // por aparelho) e o Meu cofre mostra a conta do app sem palavra-passe (db/021, Sul).
     aparelhoConfiavel: boolean('aparelho_confiavel').notNull().default(false),
+    // TRUE = toda conta de CPF do app entra pela biometria do celular vinculado, sem
+    // autenticador; FALSE = só quem já vinculou um aparelho (db/030, Sul, 10/12/2026).
+    biometriaObrigatoria: boolean('biometria_obrigatoria').notNull().default(false),
     // Grupo do painel. NULL = "Sem categoria". Apagar a categoria devolve os
     // apps para NULL (ON DELETE SET NULL), nunca apaga app.
     categoriaId: integer('categoria_id').references(() => categorias.id, { onDelete: 'set null' }),
@@ -730,3 +739,6 @@ export * from './cofre';
 
 // Login por código de e-mail (db/024_login_codigo_email.sql).
 export * from './codigoEmail';
+
+// Vincular dispositivo por convite + aprovação do computador por QR (db/030).
+export * from './vinculo';

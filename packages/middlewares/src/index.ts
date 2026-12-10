@@ -725,6 +725,18 @@ export const rateLimitVendaLeitura = criarRateLimit({
  * Login por biometria (db/010). A assinatura da passkey não se adivinha por
  * tentativa, então aqui o limite só segura abuso de volume, por IP real.
  */
+/**
+ * O computador perguntando se o celular já aprovou o QR (db/030): uma pergunta a cada
+ * 3 s por até 2 min. Por IP, e folgado, porque o escritório inteiro sai pelo mesmo IP.
+ * Não protege segredo nenhum (o desafio é assinado e de uso único): só segura laço.
+ */
+export const rateLimitQrEstado = criarRateLimit({
+    nome: 'qr-estado',
+    janelaMs: 15 * 60 * 1000,
+    max: 600,
+    chave: (req) => ipDoCliente(req as any),
+});
+
 export const rateLimitPasskey = criarRateLimit({
     nome: 'passkey',
     janelaMs: 5 * 60 * 1000,

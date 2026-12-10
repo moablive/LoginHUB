@@ -754,7 +754,7 @@ código do autenticador** e devolve a mesma sessão do login completo. Ligada po
 | `GET /auth/passkey`, `DELETE /auth/passkey/:id` | sessão completa | Lista e remove os aparelhos da própria conta |
 
 - Só cadastra quem já entrou com senha + 2FA. O desafio vale uma vez (o `jti` do passe é queimado).
-- Conta de CPF (Sul Alimentos) fica de fora por enquanto: é a fase F3 do plano.
+- Conta de CPF (Sul Alimentos): só pelo link Vincular dispositivo (seção abaixo, fase F3, 10/12/2026).
 - `POST /admin/users/:id/reset-2fa` revoga também todas as passkeys da conta (perdeu o celular).
 - Cliente dos apps: `packages/auth-kit/src/hubPasskeyClient.ts`, sem dependência; o `sync-auth-kit.sh` leva só para
   o app que tem `webauthn_rp_id`.
@@ -763,6 +763,48 @@ código do autenticador** e devolve a mesma sessão do login completo. Ligada po
   login-hub-api` e `up -d -V --force-recreate --no-deps login-hub-api`.
 
 Documento: "Projeto - LoginHUB ／ Plano Biometria (passkeys)", pasta 📦 Documentação do servidor do Drive.
+
+### 🔗 Vincular dispositivo e aprovação por QR (`/auth/vinculo/*`, `/auth/qr/*`) — desde 10/12/2026
+
+O "iToken" da Sul Alimentos (pedido do dono: "algo próximo ao iToken do Itaú, porém com o convite saindo do
+LoginHUB"). Na conta de CPF, o **celular vinculado** substitui o Google Authenticator. É a fase F3 do plano da
+biometria, feita com a mesma passkey da seção acima, presa a uma vaga de aparelho. Arquivos: `db/030_vinculo_biometria.sql`,
+`packages/services/src/VinculoService.ts`, `apps/api/src/controllers/vinculos.ts`; botão na ficha do usuário
+(`AcessoUsuarioSheet.vue`).
+
+1. **Convite**: na ficha da conta (Segurança, toque no nome), o admin toca em **Vincular dispositivo** (motorista:
+   também *Vincular segundo celular*). Sai um link `https://<app>/ativar?c=<token>`, de uso único e válido por 24 h. O
+   link aparece uma vez só; no banco fica só o sha256. Gerar outro cancela o anterior.
+2. **Ativação**: a pessoa abre o link no celular e digita o CPF, que tem de ser o da conta (5 erros queimam o link).
+   Depois cadastra a biometria: passkey `platform` com verificação obrigatória e rpId do app. O aparelho fica com a
+   vaga `celular` (ou `celular2`), e a passkey anterior dessa vaga é revogada.
+3. **Daí em diante**, para a conta com aparelho vinculado:
+   - **celular**: entra só pela biometria (`/auth/passkey/login/*`). A sessão sai presa ao aparelho da passkey
+     (`apa`). Senha no celular → `403 USE_BIOMETRIA`;
+   - **computador e Telegram**: CPF + senha devolvem `requires2FA` com `methods: ['qr']` e `qr: { url, numero }`. O
+     computador mostra o QR e o número. O celular abre `https://<app>/aprovar?q=<id>`, escolhe o número certo entre
+     três e confirma com a biometria. O computador pergunta em `POST /auth/qr/estado` (202 enquanto espera) até
+     virar sessão. O computador aprovado vira aparelho confiável (db/021) e não pede QR de novo enquanto tiver a vaga;
+   - **cofre do hub**: recusado (`USE_BIOMETRIA`). Ele servia para ler o código do autenticador.
+4. **Virada** (`aplicativos.biometria_obrigatoria = TRUE`): vale para toda conta de CPF do app. Quem não vinculou
+   recebe `403 SEM_VINCULO` até ativar o link. Antes da virada, só quem já vinculou segue o fluxo novo.
+
+| Rota | Quem | O que faz |
+|---|---|---|
+| `GET /admin/users/:id/vinculo` | admin (escopo do usuário) | Convite aberto e aparelhos vinculados |
+| `POST /admin/users/:id/vinculo` `{ vaga? }` | admin | Gera o link (sai uma vez) |
+| `DELETE /admin/users/:id/vinculo/convite` | admin | Cancela o link aberto |
+| `DELETE /admin/users/:id/vinculo?vaga=` | admin | Tira o celular vinculado (passkey e vaga) |
+| `POST /auth/vinculo/descrever` `{ c }` | público | App, primeiro nome e validade do link |
+| `POST /auth/vinculo/opcoes` `{ c, login, aparelho_id, aparelho_nome }` | público, limite da biometria | Confere o CPF e devolve as opções do cadastro |
+| `POST /auth/vinculo/concluir` `{ challengeToken, resposta }` | público | Vincula e devolve a sessão (+ `aparelho_id`) |
+| `POST /auth/qr/descrever` `{ q }` | público | Pedido do computador e três números |
+| `POST /auth/qr/opcoes` / `aprovar` / `recusar` | público | Biometria de aparelho vinculado + número certo aprovam; "Não fui eu" recusa |
+| `POST /auth/qr/estado` `{ challengeToken }` | computador, 600 por 15 min por IP | 202 pendente, 200 sessão, 403 recusado |
+
+- **Liberar** o celular no painel (ou *Tirar*) revoga também a biometria daquela vaga: o aparelho antigo não entra mais.
+- O *Resetar 2FA* revoga todas as passkeys da conta, inclusive a vinculada.
+- Número errado na aprovação recusa o pedido e fica no registro de aparelhos.
 
 ### 💳 Venda por assinatura (`/venda/*` e `/admin/.../vendas`) — desde 10/11/2026
 

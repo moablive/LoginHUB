@@ -1,6 +1,6 @@
 import { db } from '@loginhub/database';
-import { usuarios, usuarios2fa, niveisAcesso, usuariosAparelho, loginAparelhos, AparelhoDoLogin, AparelhosDoApp, LoginAparelhoEvento, TipoAparelho } from '@loginhub/schema';
-import { and, eq, ne, desc, lt, or, sql } from 'drizzle-orm';
+import { usuarios, usuarios2fa, niveisAcesso, usuariosAparelho, usuariosPasskeys, loginAparelhos, AparelhoDoLogin, AparelhosDoApp, LoginAparelhoEvento, TipoAparelho } from '@loginhub/schema';
+import { and, eq, ne, desc, lt, or, sql, inArray, isNull } from 'drizzle-orm';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 
 /**
@@ -382,6 +382,14 @@ export class AparelhoService {
             ))
             .returning();
         if (!soltos.length) throw new Error('APARELHO_NAO_ENCONTRADO');
+        // Celular liberado pelo escritório (perdeu, trocou): a biometria vinculada
+        // àquela vaga cai junto (db/030) — o aparelho antigo não entra mais.
+        const vagasDeCelular = (soltos as Vinculo[]).map((v) => v.tipo).filter((t) => t === 'celular' || t === 'celular2');
+        if (vagasDeCelular.length) {
+            await db.update(usuariosPasskeys).set({ revogadaEm: new Date() }).where(and(
+                eq(usuariosPasskeys.usuarioId, usuarioId), isNull(usuariosPasskeys.revogadaEm), inArray(usuariosPasskeys.vaga, vagasDeCelular),
+            ));
+        }
         const [resta] = await db.select({ u: usuariosAparelho.usuarioId }).from(usuariosAparelho).where(eq(usuariosAparelho.usuarioId, usuarioId)).limit(1);
         if (!resta) await this.derrubarSessoes(usuarioId);
         for (const v of soltos as Vinculo[]) {

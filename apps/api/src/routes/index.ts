@@ -15,6 +15,7 @@ import { MasterPasskeyController } from '../controllers/masterPasskeys';
 import { CofreController } from '../controllers/cofre';
 import { CofreEnvioController } from '../controllers/cofreEnvio';
 import { EntradaController } from '../controllers/entradas';
+import { VinculoController } from '../controllers/vinculos';
 import {
   adminMiddleware,
   soMaster,
@@ -33,6 +34,7 @@ import {
   rateLimitCheckout,
   rateLimitVendaLeitura,
   rateLimitPasskey,
+  rateLimitQrEstado,
   rateLimitCofreConviteDono,
   rateLimitCofreConviteIp,
   rateLimitCofreAnexoEnvio,
@@ -142,6 +144,23 @@ entradaRouter.get('/', authMiddleware as any, EntradaController.listar as any);
 entradaRouter.delete('/:id', ...gestao, EntradaController.revogar as any);
 authRouter.use('/cofre-entrada', entradaRouter);
 
+// -- Vincular dispositivo e aprovação por QR (db/030, 10/12/2026). Tudo público com o
+//    rate limit da biometria: o link (token de uso único) e o QR (id sorteado) são o
+//    segredo, e aprovar exige a biometria de um aparelho vinculado da conta.
+const vinculoRouter = Router();
+vinculoRouter.post('/descrever', rateLimitPasskey as any, VinculoController.descrever as any);
+vinculoRouter.post('/opcoes', rateLimitPasskey as any, VinculoController.opcoes as any);
+vinculoRouter.post('/concluir', rateLimitPasskey as any, VinculoController.concluir as any);
+authRouter.use('/vinculo', vinculoRouter);
+const qrRouter = Router();
+qrRouter.post('/descrever', rateLimitPasskey as any, VinculoController.descreverQr as any);
+qrRouter.post('/opcoes', rateLimitPasskey as any, VinculoController.opcoesQr as any);
+qrRouter.post('/aprovar', rateLimitPasskey as any, VinculoController.aprovarQr as any);
+qrRouter.post('/recusar', rateLimitPasskey as any, VinculoController.recusarQr as any);
+// O computador pergunta a cada 3 s por até 2 min: limite próprio, por IP.
+qrRouter.post('/estado', rateLimitQrEstado as any, VinculoController.estadoQr as any);
+authRouter.use('/qr', qrRouter);
+
 mainRouter.use('/auth', authRouter);
 
 // ==========================================
@@ -192,6 +211,11 @@ orgRouter.post('/bloqueios/:id/liberar', exigirAppNoEscopo(doCorpo) as any, Bloq
 orgRouter.delete('/bloqueios/:id', exigirAppNoEscopo(daQuery) as any, BloqueioController.excluir as any);
 orgRouter.get('/apps/:id/aparelhos', exigirAppNoEscopo(doParam) as any, AparelhoController.listar as any);
 orgRouter.post('/aparelhos/:usuarioId/liberar', exigirAppNoEscopo(doCorpo) as any, AparelhoController.liberar as any);
+// "Vincular dispositivo" (db/030): o link de uso único que troca o autenticador pela biometria do celular.
+orgRouter.get('/users/:id/vinculo', exigirUsuarioNoEscopo('id') as any, VinculoController.daConta as any);
+orgRouter.post('/users/:id/vinculo', exigirUsuarioNoEscopo('id') as any, VinculoController.criarConvite as any);
+orgRouter.delete('/users/:id/vinculo/convite', exigirUsuarioNoEscopo('id') as any, VinculoController.cancelarConvite as any);
+orgRouter.delete('/users/:id/vinculo', exigirUsuarioNoEscopo('id') as any, VinculoController.desvincular as any);
 
 // -- Admins da organização: o botão "Convidar admin"
 orgRouter.get('/organizacoes/:categoriaId/admins', exigirOrganizacaoNoEscopo('categoriaId') as any, OrganizacaoController.listarAdmins as any);

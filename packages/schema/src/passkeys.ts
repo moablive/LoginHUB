@@ -40,6 +40,10 @@ export const usuariosPasskeys = pgTable('usuarios_passkeys', {
     ultimoUso: timestamp('ultimo_uso'),
     // Preenchido = a passkey não entra mais (revogada pelo dono ou pelo master).
     revogadaEm: timestamp('revogada_em'),
+    // Passkey presa a uma vaga de aparelho de conta de CPF (db/030): o id do
+    // aparelho e a vaga (celular/celular2). NULL = passkey comum de conta de e-mail.
+    aparelhoId: varchar('aparelho_id', { length: 64 }),
+    vaga: varchar('vaga', { length: 12 }),
 });
 
 /**

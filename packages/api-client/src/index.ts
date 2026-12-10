@@ -21,6 +21,8 @@ import type {
   DirecaoMovimento,
   LoginBloqueio,
   AparelhosDoApp,
+  VinculoDaConta,
+  ConviteCriado,
   PlanoApp,
   SalvarPlanoDTO,
   Afiliado,
@@ -857,6 +859,25 @@ export const aparelhoApi = {
       ...(appId ? { app_id: Number(appId) } : {}),
       ...(tipo ? { tipo } : {}),
     });
+  },
+};
+
+/** "Vincular dispositivo" (db/030): o link que troca o autenticador pela biometria do celular. */
+export const vinculoApi = {
+  daConta: async (usuarioId: number | string): Promise<VinculoDaConta> => {
+    const { data } = await api.get<VinculoDaConta>(`/admin/users/${usuarioId}/vinculo`);
+    return data;
+  },
+  /** O link sai UMA vez nesta resposta (no hub fica só o hash). */
+  criarConvite: async (usuarioId: number | string, vaga: 'celular' | 'celular2' = 'celular'): Promise<ConviteCriado> => {
+    const { data } = await api.post<ConviteCriado>(`/admin/users/${usuarioId}/vinculo`, { vaga });
+    return data;
+  },
+  cancelarConvite: async (usuarioId: number | string): Promise<void> => {
+    await api.delete(`/admin/users/${usuarioId}/vinculo/convite`);
+  },
+  desvincular: async (usuarioId: number | string, vaga?: 'celular' | 'celular2'): Promise<void> => {
+    await api.delete(`/admin/users/${usuarioId}/vinculo`, { params: vaga ? { vaga } : undefined });
   },
 };
 

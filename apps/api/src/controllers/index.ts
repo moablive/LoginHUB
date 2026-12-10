@@ -113,6 +113,11 @@ export class AuthController {
                 case 'APARELHO_EM_USO':
                 case 'APARELHO_DESCONHECIDO':
                     return responderAparelho(res, err);
+                // Vincular dispositivo (db/030): no celular a conta entra pela biometria.
+                case 'USE_BIOMETRIA':
+                    return res.status(403).json({ error: 'USE_BIOMETRIA', message: 'Esta conta entra pela biometria do celular vinculado. Toque em "Entrar com biometria".' });
+                case 'SEM_VINCULO':
+                    return res.status(403).json({ error: 'SEM_VINCULO', message: 'Este CPF ainda não tem celular vinculado. Peça ao escritório o link de ativação.' });
                 case 'AMBIGUOUS_EMAIL':
                     return res.status(409).json({
                         error: 'AMBIGUOUS_EMAIL',

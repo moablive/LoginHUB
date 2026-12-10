@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { ChatBubbleLeftRightIcon, ComputerDesktopIcon, DevicePhoneMobileIcon, LockClosedIcon, LockOpenIcon, ShieldCheckIcon } from '@heroicons/vue/24/outline';
-import { aparelhoApi } from '@loginhub/api-client';
-import type { AparelhosDoApp, TipoAparelho, User } from '@loginhub/schema';
+import { ChatBubbleLeftRightIcon, ComputerDesktopIcon, DevicePhoneMobileIcon, FingerPrintIcon, LinkIcon, LockClosedIcon, LockOpenIcon, ShieldCheckIcon } from '@heroicons/vue/24/outline';
+import { aparelhoApi, vinculoApi } from '@loginhub/api-client';
+import type { AparelhosDoApp, ConviteCriado, TipoAparelho, User, VinculoDaConta } from '@loginhub/schema';
 import UiSheet from '@/components/ui/UiSheet.vue';
 import UiSection from '@/components/ui/UiSection.vue';
 import UiButton from '@/components/ui/UiButton.vue';
@@ -47,6 +47,8 @@ async function carregar() {
 
 const VAGAS: { tipo: TipoAparelho; rotulo: string; icone: typeof DevicePhoneMobileIcon }[] = [
   { tipo: 'celular', rotulo: 'Celular', icone: DevicePhoneMobileIcon },
+  // Segundo celular do motorista (30/11/2026, db/027): só aparece quando ocupado.
+  { tipo: 'celular2', rotulo: 'Segundo celular', icone: DevicePhoneMobileIcon },
   { tipo: 'computador', rotulo: 'Computador', icone: ComputerDesktopIcon },
   // Bot do Telegram (24/11/2026, db/018): só aparece quando a pessoa entrou por ele.
   { tipo: 'telegram', rotulo: 'Telegram', icone: ChatBubbleLeftRightIcon },
@@ -55,7 +57,7 @@ const VAGAS: { tipo: TipoAparelho; rotulo: string; icone: typeof DevicePhoneMobi
 ];
 const vaga = (tipo: TipoAparelho): Preso | null => dados.value.presos.find((p) => p.tipo === tipo) ?? null;
 // Celular e computador sempre (livre ou ocupada); Telegram só quando ocupada.
-const vagasVisiveis = computed(() => VAGAS.filter((v) => (v.tipo !== 'telegram' && v.tipo !== 'cofre') || vaga(v.tipo)));
+const vagasVisiveis = computed(() => VAGAS.filter((v) => (v.tipo !== 'telegram' && v.tipo !== 'cofre' && v.tipo !== 'celular2') || vaga(v.tipo)));
 const historico = computed(() => dados.value.registro);
 const ultimoLogin = computed(() => historico.value.find((r) => r.evento === 'entrou') ?? null);
 const ehCpf = computed(() => /^\d{11}$/.test(props.user?.email ?? ''));
@@ -77,11 +79,111 @@ const dataHora = (iso: string) => new Date(iso).toLocaleString('pt-BR');
 const aLiberar = ref<Preso | null>(null);
 const liberando = ref(false);
 
+// ---------------------------------------------------------------------------
+// Vincular dispositivo (10/12/2026, db/030, o "iToken" da Sul): o link de uso único
+// que troca o autenticador pela biometria do celular. O link aparece UMA vez, logo
+// depois de gerado; fechar a ficha perde o link (basta gerar outro).
+// ---------------------------------------------------------------------------
+const vinculo = ref<VinculoDaConta | null>(null);
+const conviteNovo = ref<ConviteCriado | null>(null);
+const gerando = ref(false);
+const copiado = ref(false);
+const aDesvincular = ref<VinculoDaConta['aparelhos'][number] | null>(null);
+const desvinculando = ref(false);
+const podeCompartilhar = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+const ROTULO_VAGA: Record<string, string> = { celular: 'Celular', celular2: 'Segundo celular' };
+
+async function carregarVinculo() {
+  const u = props.user;
+  vinculo.value = null;
+  if (!u || !ehCpf.value) return;
+  try {
+    vinculo.value = await vinculoApi.daConta(u.id);
+  } catch {
+    // App sem biometria (sem rpId) ou fora do escopo: a seção some.
+    vinculo.value = null;
+  }
+}
+
+async function gerarLink(vagaPedida: 'celular' | 'celular2') {
+  const u = props.user;
+  if (!u) return;
+  gerando.value = true;
+  erro.value = '';
+  copiado.value = false;
+  try {
+    conviteNovo.value = await vinculoApi.criarConvite(u.id, vagaPedida);
+    await carregarVinculo();
+  } catch {
+    erro.value = 'Não foi possível gerar o link de ativação.';
+  } finally {
+    gerando.value = false;
+  }
+}
+
+async function copiarLink() {
+  if (!conviteNovo.value) return;
+  try {
+    await navigator.clipboard.writeText(conviteNovo.value.url);
+    copiado.value = true;
+  } catch {
+    erro.value = 'Não deu para copiar. Selecione o link e copie à mão.';
+  }
+}
+
+async function compartilharLink() {
+  const u = props.user;
+  if (!conviteNovo.value || !u) return;
+  const primeiro = (u.nome || '').trim().split(/\s+/)[0] || '';
+  try {
+    await navigator.share({
+      title: 'Ativar acesso',
+      text: `Olá${primeiro ? ', ' + primeiro : ''}! Abra este link no seu celular, digite o seu CPF e ative a biometria. Vale até ${dataHora(conviteNovo.value.expira_em)}, uma vez só.`,
+      url: conviteNovo.value.url,
+    });
+  } catch {
+    // Cancelado pela pessoa: nada a fazer.
+  }
+}
+
+async function cancelarLink() {
+  const u = props.user;
+  if (!u) return;
+  try {
+    await vinculoApi.cancelarConvite(u.id);
+    conviteNovo.value = null;
+    await carregarVinculo();
+  } catch {
+    erro.value = 'Não foi possível cancelar o link.';
+  }
+}
+
+async function desvincular() {
+  const u = props.user;
+  const a = aDesvincular.value;
+  if (!u || !a) return;
+  desvinculando.value = true;
+  erro.value = '';
+  try {
+    await vinculoApi.desvincular(u.id, a.vaga);
+    emit('recarregar');
+    await Promise.all([carregar(), carregarVinculo()]);
+  } catch {
+    erro.value = 'Não foi possível tirar o aparelho.';
+  } finally {
+    desvinculando.value = false;
+    aDesvincular.value = null;
+  }
+}
+
 watch(
   () => props.user?.id,
   () => {
     dados.value = { presos: [], registro: [] };
+    conviteNovo.value = null;
+    copiado.value = false;
     void carregar();
+    void carregarVinculo();
   },
   { immediate: true },
 );
@@ -108,6 +210,62 @@ async function liberar() {
   <UiSheet :aberto="!!user" :titulo="user?.nome || ''" :subtitulo="user?.email" largura="lg" @fechar="emit('fechar')">
     <div v-if="user" class="space-y-6">
       <p v-if="erro" role="alert" class="rounded-celula bg-danger/10 p-3 text-subhead text-danger">{{ erro }}</p>
+
+      <UiSection v-if="ehCpf && vinculo" titulo="Celular vinculado (biometria)" lista>
+        <div v-for="a in vinculo.aparelhos" :key="a.id" class="flex flex-wrap items-center gap-3 px-4 py-3">
+          <FingerPrintIcon class="h-7 w-7 shrink-0 text-success" />
+          <div class="min-w-0 flex-1">
+            <p class="flex flex-wrap items-center gap-2 text-subhead font-medium">
+              {{ a.nome }}
+              <UiBadge tom="success">{{ ROTULO_VAGA[a.vaga] ?? a.vaga }}</UiBadge>
+            </p>
+            <p class="text-footnote text-label-2">
+              Vinculado {{ a.criado_em ? dataHora(a.criado_em) : '' }}<template v-if="a.ultimo_uso"> · última biometria {{ quando(a.ultimo_uso) }}</template>
+            </p>
+          </div>
+          <UiButton variante="tinted" tamanho="small" @click="aDesvincular = a">
+            <LockOpenIcon class="h-4 w-4" />
+            Tirar
+          </UiButton>
+        </div>
+        <p v-if="!vinculo.aparelhos.length" class="px-4 py-3 text-subhead text-label-2">
+          Nenhum celular vinculado.
+          {{ vinculo.biometria_obrigatoria ? 'Esta conta só entra depois de vincular.' : 'Enquanto isso, entra com o autenticador.' }}
+        </p>
+
+        <div v-if="conviteNovo" class="space-y-2 px-4 py-3">
+          <p class="text-subhead font-medium">Link de ativação ({{ ROTULO_VAGA[conviteNovo.vaga] }})</p>
+          <p class="break-all rounded-celula bg-fill-2 p-3 font-mono text-footnote select-all">{{ conviteNovo.url }}</p>
+          <p class="text-footnote text-label-2">Vale uma vez, até {{ dataHora(conviteNovo.expira_em) }}. Ele só aparece agora: copie ou envie antes de fechar.</p>
+          <div class="flex flex-wrap gap-2">
+            <UiButton variante="filled" tamanho="small" @click="copiarLink">{{ copiado ? 'Copiado' : 'Copiar link' }}</UiButton>
+            <UiButton v-if="podeCompartilhar" variante="tinted" tamanho="small" @click="compartilharLink">Enviar…</UiButton>
+            <UiButton variante="plain" tamanho="small" @click="cancelarLink">Cancelar link</UiButton>
+          </div>
+        </div>
+        <div v-else-if="vinculo.convite" class="flex flex-wrap items-center gap-3 px-4 py-3">
+          <LinkIcon class="h-6 w-6 shrink-0 text-label-2" />
+          <p class="min-w-0 flex-1 text-footnote text-label-2">
+            Link aberto ({{ ROTULO_VAGA[vinculo.convite.vaga] }}) gerado {{ quando(vinculo.convite.criado_em) }}<template v-if="vinculo.convite.criado_por"> por {{ vinculo.convite.criado_por }}</template>,
+            vale até {{ dataHora(vinculo.convite.expira_em) }}. Gerar outro cancela este.
+          </p>
+          <UiButton variante="plain" tamanho="small" @click="cancelarLink">Cancelar</UiButton>
+        </div>
+
+        <div class="flex flex-wrap gap-2 px-4 py-3">
+          <UiButton variante="filled" tamanho="small" :carregando="gerando" @click="gerarLink('celular')">
+            <FingerPrintIcon class="h-4 w-4" />
+            Vincular dispositivo
+          </UiButton>
+          <UiButton v-if="vinculo.dois_celulares" variante="tinted" tamanho="small" :carregando="gerando" @click="gerarLink('celular2')">
+            Vincular segundo celular
+          </UiButton>
+        </div>
+        <p class="px-4 pb-3 text-footnote text-label-2">
+          A pessoa abre o link no celular, digita o CPF e ativa a biometria. Esse celular passa a ser a chave da conta: entra
+          pela digital ou rosto e aprova o computador pelo QR. Um link novo troca o celular vinculado.
+        </p>
+      </UiSection>
 
       <UiSection titulo="Onde está autenticado" lista>
         <!-- Conta de CPF: as duas vagas -->
@@ -212,5 +370,22 @@ async function liberar() {
     texto-carregando="Liberando…"
     @fechar="aLiberar = null"
     @confirmar="liberar"
+  />
+
+  <UiAlert
+    :aberto="!!aDesvincular"
+    tom="warning"
+    :icone="LockOpenIcon"
+    :titulo="user && aDesvincular ? `Tirar o celular vinculado de ${user.nome}?` : ''"
+    :mensagem="
+      aDesvincular
+        ? `“${aDesvincular.nome}” perde a biometria e a vaga na hora. Para entrar de novo, a pessoa precisa de um link novo.`
+        : ''
+    "
+    confirmar="Tirar"
+    :carregando="desvinculando"
+    texto-carregando="Tirando…"
+    @fechar="aDesvincular = null"
+    @confirmar="desvincular"
   />
 </template>

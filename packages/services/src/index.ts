@@ -11,12 +11,14 @@ import { twoFactorService } from './TwoFactorService';
 import { aparelhoService, ehContaDeCpf } from './AparelhoService';
 import { passkeyService } from './PasskeyService';
 import { codigoEmailService } from './CodigoEmailService';
+import { vinculoService } from './VinculoService';
 
 export { TwoFactorService, twoFactorService } from './TwoFactorService';
 export { BloqueioService, bloqueioService, LIMITE_POR_IP, LIMITE_POR_CONTA } from './BloqueioService';
 export { AparelhoService, aparelhoService, ehContaDeCpf } from './AparelhoService';
 export { AssinaturaService, assinaturaService, iniciarConferenciaDeAssinaturas } from './AssinaturaService';
 export { PasskeyService, passkeyService } from './PasskeyService';
+export { VinculoService, vinculoService } from './VinculoService';
 export { MasterPasskeyService, masterPasskeyService } from './MasterPasskeyService';
 export { CofreService, cofreService } from './CofreService';
 export { CofreAnexoService, cofreAnexoService, MAX_ANEXO_BYTES } from './CofreAnexoService';
@@ -241,6 +243,22 @@ export class AuthService {
         const aparelho = aparelhoService.normalizar(data.aparelho_id, data.aparelho_nome, ip, tipo);
         await aparelhoService.conferir(user, aparelho);
 
+        // Vincular dispositivo (10/12/2026, db/030, "iToken" da Sul): conta de CPF com o
+        // celular vinculado — ou de app que já virou — não usa mais o autenticador.
+        //   celular: só pela biometria (a senha sozinha é recusada);
+        //   computador e Telegram: CPF + senha e o celular aprova pelo QR; o computador
+        //     aprovado vira confiável (db/021) e não pede QR de novo enquanto tiver a vaga;
+        //   cofre do hub: fora — ele servia para ler o código do autenticador.
+        const bio = await vinculoService.biometriaAtiva(user.id, user.email, user.app_id ?? null);
+        if (bio.ativa) {
+            if (tipo === 'celular' || tipo === 'celular2' || tipo === 'cofre') throw new Error(bio.vinculada ? 'USE_BIOMETRIA' : 'SEM_VINCULO');
+            if (!bio.vinculada) throw new Error('SEM_VINCULO');
+            if (tipo === 'computador' && user.app_aparelho_confiavel && (await aparelhoService.confiavel(user, aparelho, data.aparelho_confianca))) {
+                return this.emitirSessao(user, 86400, await aparelhoService.prender(user, aparelho));
+            }
+            return this.emitirChallengeQr(user.id, user.app_id ? user.app_id.toString() : '0', aparelho);
+        }
+
         // Senha conferiu — mas isso pode não bastar.
         const estado = await twoFactorService.estadoDoLogin(user.id.toString());
         const appId = user.app_id ? user.app_id.toString() : '0';
@@ -398,6 +416,57 @@ export class AuthService {
         };
     }
 
+    /**
+     * Desafio da aprovação por QR (db/030): o computador mostra o QR e o número; o
+     * celular vinculado aprova com a biometria e o computador troca o desafio por
+     * sessão em `/auth/qr/estado`. Mesmo passe de etapa única do 2FA (`met: 'qr'`).
+     */
+    private async emitirChallengeQr(usuarioId: number, appId: string, aparelho: AparelhoDoLogin): Promise<TwoFactorChallengeResponse> {
+        const jwtSecret = process.env.JWT_SECRET;
+        if (!jwtSecret) {
+            console.error("JWT_SECRET missing in .env");
+            throw new Error('ERRO_INTERNO');
+        }
+        const qr = await vinculoService.criarAprovacao(usuarioId, Number(appId), aparelho);
+        const challengeToken = jwt.sign(
+            { sub: String(usuarioId), app_id: appId, action: '2fa-challenge', apa: aparelho.id ?? undefined, apn: aparelho.nome ?? undefined, apt: aparelho.tipo, met: 'qr', qid: qr.id },
+            jwtSecret,
+            { expiresIn: qr.expiresIn + 30 },
+        );
+        return { requires2FA: true, challengeToken, expiresIn: qr.expiresIn, methods: ['qr'], qr: { url: qr.url, numero: qr.numero, expiresIn: qr.expiresIn } };
+    }
+
+    /**
+     * Sessão pela biometria de um aparelho vinculado (db/030): a vaga volta a ser
+     * deste aparelho (se saiu dela por logout) e o token sai preso a ele (`apa`).
+     */
+    public async emitirSessaoComAparelho(usuarioId: string, aparelho: AparelhoDoLogin): Promise<LoginResponseDTO> {
+        const linhas = await db.select({
+            id: usuarios.id,
+            nome: usuarios.nome,
+            email: usuarios.email,
+            app_id: usuarios.appId,
+            app_nome: aplicativos.nome,
+            app_status: aplicativos.status,
+            app_usa_login_hub: aplicativos.usaLoginHub,
+            status: usuarios.status,
+            role_nome: niveisAcesso.nome,
+        })
+        .from(usuarios)
+        .innerJoin(aplicativos, eq(usuarios.appId, aplicativos.id))
+        .innerJoin(niveisAcesso, eq(usuarios.nivelAcessoId, niveisAcesso.id))
+        .where(eq(usuarios.id, Number(usuarioId)))
+        .limit(1);
+
+        const user = linhas[0];
+        if (!user) throw new Error('USUARIO_INVALIDO');
+        if (user.app_status !== 'ativo') throw new Error('APP_BLOQUEADO');
+        if (user.status !== 'ativo') throw new Error('USUARIO_BLOQUEADO');
+        if (user.app_usa_login_hub === false) throw new Error('APP_NAO_AUTENTICA_NO_HUB');
+
+        return this.emitirSessao(user, 86400, await aparelhoService.prender(user, aparelho));
+    }
+
     /** Passe de etapa única para a verificação de 2FA. Não abre nenhuma rota. */
     private emitirChallenge(usuarioId: string, appId: string, aparelho?: AparelhoDoLogin, codigoId?: string): TwoFactorChallengeResponse {
         const jwtSecret = process.env.JWT_SECRET;
@@ -530,7 +599,7 @@ export class AuthService {
             throw new Error('ERRO_INTERNO');
         }
 
-        let decoded: { sub?: string; action?: string; apa?: string; apn?: string; apt?: string; met?: string; cid?: string };
+        let decoded: { sub?: string; action?: string; apa?: string; apn?: string; apt?: string; met?: string; cid?: string; qid?: string };
         try {
             decoded = jwt.verify(challengeToken, jwtSecret) as typeof decoded;
         } catch {
@@ -538,7 +607,10 @@ export class AuthService {
         }
         if (decoded.action !== '2fa-challenge' || !decoded.sub) throw new Error('CHALLENGE_INVALIDO');
 
-        if (decoded.met === 'email') {
+        if (decoded.met === 'qr') {
+            // Aprovação pelo celular vinculado (db/030): o computador só pergunta.
+            await vinculoService.consumirAprovacao(decoded.qid, Number(decoded.sub));
+        } else if (decoded.met === 'email') {
             // Desafio de código de e-mail: só vale o código, e tem de ser o desta conta.
             if (!decoded.cid || !entrada.codigo) throw new Error('CODIGO_AUSENTE');
             const v = await codigoEmailService.verificar(decoded.cid, entrada.codigo.trim());

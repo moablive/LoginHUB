@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import { AuthService, passkeyService } from '@loginhub/services';
+import { ipDoCliente } from '@loginhub/middlewares';
 
 // ==========================================
 // LOGIN POR BIOMETRIA — passkeys / WebAuthn (db/010_passkeys.sql)
@@ -30,6 +31,8 @@ const responder = (res: Response, err: unknown, acao: string) => {
         case 'APP_BLOQUEADO':
         case 'APP_NAO_AUTENTICA_NO_HUB':
             return res.status(403).json({ error: msg, message: 'Acesso bloqueado. Fale com o suporte.' });
+        case 'APARELHO_EM_USO':
+            return res.status(409).json({ error: msg, message: 'A vaga deste celular está com outro aparelho. Peça ao escritório um link novo.' });
         default:
             console.error(`[PasskeyController] ${acao}:`, err);
             return res.status(500).json({ error: 'Erro Interno' });
@@ -55,8 +58,13 @@ export class PasskeyController {
     static async verificarLogin(req: Request, res: Response) {
         try {
             const { app_id, challengeToken, resposta } = req.body ?? {};
-            const usuarioId = await passkeyService.verificarLogin(app_id, challengeToken, resposta);
-            return res.status(200).json(await authService.emitirSessaoParaUsuario(usuarioId));
+            const r = await passkeyService.verificarLoginDetalhado(app_id, challengeToken, resposta);
+            // Passkey de celular vinculado (db/030): a sessão sai presa ao aparelho dela.
+            if (r.aparelhoId && (r.vaga === 'celular' || r.vaga === 'celular2')) {
+                const sessao = await authService.emitirSessaoComAparelho(r.usuarioId, { id: r.aparelhoId, nome: r.nome, ip: ipDoCliente(req), tipo: r.vaga });
+                return res.status(200).json({ ...sessao, aparelho_id: r.aparelhoId });
+            }
+            return res.status(200).json(await authService.emitirSessaoParaUsuario(r.usuarioId));
         } catch (err) {
             return responder(res, err, 'verificarLogin');
         }

@@ -35,7 +35,8 @@ const DESAFIO_TTL_SEGUNDOS = 300;
 const MAX_PASSKEYS_POR_CONTA = 10;
 
 // `master-*` (db/020): o desafio da digital do master, conferido pelo MasterPasskeyService.
-export type AcaoDoDesafio = 'passkey-registro' | 'passkey-login' | 'cofre-registro' | 'cofre-login' | 'master-registro' | 'master-login';
+// `vinculo` e `qr-aprovar` (db/030): cadastro pelo link "Vincular dispositivo" e aprovação do computador pelo celular (VinculoService).
+export type AcaoDoDesafio = 'passkey-registro' | 'passkey-login' | 'cofre-registro' | 'cofre-login' | 'master-registro' | 'master-login' | 'vinculo' | 'qr-aprovar';
 
 export interface PasseDoDesafio {
     action: AcaoDoDesafio;
@@ -44,6 +45,11 @@ export interface PasseDoDesafio {
     sub?: string;
     app_id?: string;
     exp?: number;
+    /** db/030: convite (`cv`), aprovação por QR (`qid`) e o aparelho que cadastra (`apa`/`apn`). */
+    cv?: string;
+    qid?: string;
+    apa?: string;
+    apn?: string;
 }
 
 // Passes já usados, até vencerem. Um container de API só (mesma premissa do
@@ -111,7 +117,7 @@ const urlDoCofre = (passe: string): string => {
     return `${base}/cofre/entrada?passe=${encodeURIComponent(passe)}`;
 };
 
-interface ConfigDoApp {
+export interface ConfigDoApp {
     appId: number;
     appNome: string;
     rpId: string;
@@ -124,7 +130,7 @@ export class PasskeyService {
      * `platform_url` e tem de estar DENTRO do rpId — cadastro errado no banco
      * não vira passkey válida para outro site.
      */
-    private async configDoApp(appId: number): Promise<ConfigDoApp> {
+    public async configDoApp(appId: number): Promise<ConfigDoApp> {
         const rows = await db
             .select({ id: aplicativos.id, nome: aplicativos.nome, status: aplicativos.status, platformUrl: aplicativos.platformUrl, rpId: aplicativos.webauthnRpId, usaLoginHub: aplicativos.usaLoginHub })
             .from(aplicativos)
@@ -257,6 +263,14 @@ export class PasskeyService {
 
     /** Confere a assinatura e devolve o id da conta. A sessão quem emite é o AuthService. */
     public async verificarLogin(appId: unknown, challengeToken: unknown, resposta: unknown): Promise<string> {
+        return (await this.verificarLoginDetalhado(appId, challengeToken, resposta)).usuarioId;
+    }
+
+    /**
+     * Como `verificarLogin`, e diz se a passkey é de uma vaga de aparelho (db/030):
+     * a sessão da conta de CPF sai presa a esse aparelho (`apa`), senão não renova.
+     */
+    public async verificarLoginDetalhado(appId: unknown, challengeToken: unknown, resposta: unknown): Promise<{ usuarioId: string; aparelhoId: string | null; vaga: string | null; nome: string }> {
         const passe = lerPasse(challengeToken, 'passkey-login');
         if (passe.app_id !== String(Number(appId))) throw new Error('CHALLENGE_INVALIDO');
         const cfg = await this.configDoApp(Number(appId));
@@ -299,7 +313,7 @@ export class PasskeyService {
             .update(usuariosPasskeys)
             .set({ counter: conferido.authenticationInfo.newCounter, ultimoUso: new Date() })
             .where(eq(usuariosPasskeys.id, p.id));
-        return String(p.usuarioId);
+        return { usuarioId: String(p.usuarioId), aparelhoId: p.aparelhoId ?? null, vaga: p.vaga ?? null, nome: p.nome };
     }
 
     // ------------------------------------------------ entrada pelo cofre (db/016)
