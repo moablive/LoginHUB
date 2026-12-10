@@ -79,8 +79,27 @@ export const APP_INTEGRATIONS: Record<string, AppIntegration> = {
   },
 };
 
+/**
+ * Todo aplicativo cadastrado no hub é vinculado a ele: o login, as contas e o
+ * JWT são do LoginHUB, e o backend do app fala com o hub pela chave de serviço.
+ * `APP_INTEGRATIONS` só detalha os casos conhecidos; os demais (e todo app novo)
+ * recebem este vínculo padrão, para o selo aparecer em todos.
+ */
+const VINCULO_PADRAO: AppIntegration = {
+  apiName: "API do aplicativo",
+  apiHost: "chave de serviço, rede interna",
+  direction: "app-to-hub",
+  summary:
+    "Todo aplicativo cadastrado no LoginHUB é vinculado a ele: o login, as contas e o JWT vêm do hub.",
+  capabilities: [
+    "O login e o JWT são emitidos pelo LoginHUB",
+    "As contas dos usuários do app moram no hub",
+    "O backend do app fala com a API do hub com x-api-key, pela rede interna",
+  ],
+};
+
 export const getAppIntegration = (appId?: string): AppIntegration | null =>
-  (appId && APP_INTEGRATIONS[appId]) || null;
+  appId ? APP_INTEGRATIONS[String(appId)] ?? VINCULO_PADRAO : null;
 
 /** Frase que explica o sentido das chamadas, usada nos tooltips do selo. */
 export const directionLabel = (direction: AppIntegration["direction"]) =>
