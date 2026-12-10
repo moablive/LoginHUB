@@ -40,31 +40,10 @@ export interface CrossAppLink {
   capabilities: string[];
 }
 
-export const CROSS_APP_LINKS: CrossAppLink[] = [
-  // Astral Wave Label → Não Te Esquece: mesma forma do vínculo acima, agora com a
-  // agenda de lançamentos. O recorte de quem vê o quê é decidido no LADO DO
-  // LABEL, não aqui: DJ enxerga os releases do próprio artista, e a agenda do
-  // selo inteiro é só de quem está em CALENDAR_LABEL_READERS.
-  {
-    providerId: "8",
-    providerName: "Astral Wave Label",
-    consumerId: "4",
-    consumerName: "Não Te Esquece",
-    summary:
-      "O calendário do Não Te Esquece mostra, ao lado das tarefas, a agenda de lançamentos da Astral Wave de quem tem conta nos dois — datas agendadas e pedidos de release ainda pendentes.",
-    data: "calendário de releases",
-    ledger:
-      "user_integrations, no banco do Não Te Esquece: (loginhub_id, app_id=8) → app_user_id, o id da conta da Astral Wave no hub",
-    optIn:
-      "Cadastrado à mão, uma pessoa por vez. Convidar um DJ para o painel do artista não liga nada: sem a linha, o Não Te Esquece não desenha a camada.",
-    capabilities: [
-      "O backend do Não Te Esquece chama GET /api/calendar na Astral Wave pela rede interna",
-      "Autentica com x-api-key (ASTRALWAVE_SERVICE_KEY) e x-user-id = id da conta do label no hub",
-      "O recorte é do provedor: sem artista vinculado a resposta é lista vazia, não a agenda dos outros",
-      "Cada pessoa liga e desliga a camada no próprio Não Te Esquece (preferência showAstralWaveEvents)",
-    ],
-  },
-];
+// Vazia desde 10/12/2026: o único vínculo era Astral Wave Label → Não Te Esquece
+// (agenda de lançamentos no calendário), e o Não Te Esquece deixou de depender de
+// qualquer outro app. Sem itens aqui, nenhum selo "Lê o…"/"Serve o…" aparece.
+export const CROSS_APP_LINKS: CrossAppLink[] = [];
 
 /** O vínculo visto do lado de um app específico. */
 export interface AppLinkView {
