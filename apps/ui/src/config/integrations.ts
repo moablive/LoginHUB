@@ -62,6 +62,21 @@ export const APP_INTEGRATIONS: Record<string, AppIntegration> = {
       "O painel do artista entra com o JWT emitido pelo LoginHUB",
     ],
   },
+
+  // Não Te Esquece — mão única: quem chama o hub é sempre o backend do app.
+  "4": {
+    apiName: "Não Te Esquece API",
+    apiHost: "naoteesquece.astralwavelabel.com",
+    direction: "app-to-hub",
+    summary:
+      "A API do Não Te Esquece fala com o hub para a assinatura: consulta o plano de quem está logado, troca os módulos e cancela, tudo com a chave de serviço.",
+    capabilities: [
+      "Consulta a assinatura do usuário (GET /venda/servico/apps/4/usuarios/{id}/plano)",
+      "Troca módulos e ciclo, e cancela, pelas rotas /trocar e /cancelar do hub",
+      "Autentica com x-api-key (a chave de serviço do app) pela rede interna",
+      "O login e o JWT continuam sendo do LoginHUB",
+    ],
+  },
 };
 
 export const getAppIntegration = (appId?: string): AppIntegration | null =>
