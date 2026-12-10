@@ -51,13 +51,19 @@ export interface HubSessionData {
     aparelho_confianca?: string;
 }
 
-export type MetodoSegundoFator = 'totp' | 'backup' | 'email';
+export type MetodoSegundoFator = 'totp' | 'backup' | 'email' | 'qr';
 
 /** Desfecho do `/auth/login`. Trate os três — o compilador cobra. */
 export type LoginResult =
     | { status: 'sessao'; session: HubSessionData }
-    | { status: 'desafio'; challengeToken: string; expiresIn: number; methods: MetodoSegundoFator[] }
+    | { status: 'desafio'; challengeToken: string; expiresIn: number; methods: MetodoSegundoFator[]; qr?: QrDoComputador }
     | { status: 'enrolar'; setupToken: string; expiresIn: number };
+
+/**
+ * Aprovação pelo celular vinculado (LoginHUB db/030, 10/12/2026): com `methods: ['qr']` o computador mostra o QR
+ * (`url`) e o `numero`; o celular aprova com a biometria e a tela pergunta em `qr.estado` até virar sessão.
+ */
+export interface QrDoComputador { url: string; numero: number; expiresIn: number }
 
 /** Desfecho do `/auth/setup-password`. Os mesmos três, pela mesma razão. */
 export type SetupPasswordResult =
@@ -292,11 +298,13 @@ export function createHubAuth(config: HubAuthConfig) {
             const data = await chamar<Record<string, unknown>>('/auth/login', { body });
 
             if (data.requires2FA === true && textoUtil(data.challengeToken)) {
+                const qr = data.qr as QrDoComputador | undefined;
                 return {
                     status: 'desafio',
                     challengeToken: data.challengeToken,
                     expiresIn: Number(data.expiresIn ?? 300),
                     methods: (data.methods as MetodoSegundoFator[]) ?? ['totp', 'backup'],
+                    ...(qr && typeof qr.url === 'string' && Number.isFinite(Number(qr.numero)) ? { qr: { url: qr.url, numero: Number(qr.numero), expiresIn: Number(qr.expiresIn ?? 120) } } : {}),
                 };
             }
 
@@ -449,6 +457,21 @@ export function createHubAuth(config: HubAuthConfig) {
          * justamente o que está indo configurar. Por isso recebem o token
          * explicitamente em vez de ler do storage.
          */
+        qr: {
+            /**
+             * O computador pergunta se o celular vinculado já aprovou (LoginHUB db/030). `{ pendente: true }`
+             * enquanto espera (202); aprovado, grava e devolve a sessão como o `twoFactor.verify`. Recusado (403
+             * QR_RECUSADO) ou vencido (401 CHALLENGE_INVALIDO) saem como `HubApiError`.
+             */
+            async estado(challengeToken: string): Promise<{ pendente: true } | HubSessionData> {
+                const data = await chamar<Record<string, unknown>>('/auth/qr/estado', { body: { challengeToken } });
+                if (data.pendente === true) return { pendente: true };
+                const sessao = data as unknown as HubSessionData;
+                salvarSessao(sessao);
+                return sessao;
+            },
+        },
+
         twoFactor: {
             /** Fecha o login com o código do autenticador. Grava a sessão. */
             async verify(challengeToken: string, codigo: string): Promise<HubSessionData> {

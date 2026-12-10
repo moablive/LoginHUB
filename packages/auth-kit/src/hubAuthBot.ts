@@ -151,6 +151,15 @@ export function criarHubAuthBot(config: HubAuthBotConfig) {
          * Aceita o código do autenticador ou um de recuperação — a rota certa
          * sai do formato, ver `ehCodigoTotp`.
          */
+        /**
+         * Conta com celular vinculado (LoginHUB db/030): o hub não pede código, pede a aprovação no celular
+         * (`methods: ['qr']`, link em `qr.url`). Pergunta uma vez: `{ pendente: true }` enquanto o celular
+         * não aprovou; aprovado, devolve a sessão. Recusado/vencido saem como `HubApiError`.
+         */
+        qrEstado(challengeToken: string): Promise<{ pendente: true } | HubSessionData> {
+            return hub.qr.estado(challengeToken);
+        },
+
         segundoFator(challengeToken: string, entrada: string): Promise<HubSessionData> {
             const codigo = entrada.trim();
             return ehCodigoTotp(codigo)
