@@ -29,6 +29,7 @@ import { masks } from '@/utils/masks';
 import { getAppIntegration } from '@/config/integrations';
 import { getAppLinks } from '@/config/appLinks';
 import { fundoDoLogo } from '@/config/logoFundo';
+import { appVende } from '@/config/vendas';
 import UiNavBar from '@/components/ui/UiNavBar.vue';
 import MasterDigitalSheet from '@/components/seguranca/MasterDigitalSheet.vue';
 import UiButton from '@/components/ui/UiButton.vue';
@@ -459,7 +460,7 @@ const seta =
               >
                 Admins
               </UiButton>
-              <UiButton v-if="master" class="hidden md:inline-flex" variante="plain" icone :aria-label="`Vendas de ${app.nome}`" title="Vendas: preço, afiliados e assinantes" :to="`/apps/${app.id}/vendas`">
+              <UiButton v-if="master && appVende(app.id)" class="hidden md:inline-flex" variante="plain" icone :aria-label="`Vendas de ${app.nome}`" title="Vendas: preço, afiliados e assinantes" :to="`/apps/${app.id}/vendas`">
                 <BanknotesIcon class="h-5 w-5" />
               </UiButton>
               <UiButton v-if="master" class="hidden md:inline-flex" variante="plain" icone :aria-label="`Editar ${app.nome}`" title="Editar dados do aplicativo" @click="appParaEditar = app">
@@ -512,7 +513,7 @@ const seta =
           <template #icone><UserPlusIcon class="text-accent" /></template>
         </UiRow>
         <template v-if="master">
-          <UiRow :to="`/apps/${appMenu.id}/vendas`" titulo="Vendas" subtitulo="Preço, afiliados e assinantes">
+          <UiRow v-if="appVende(appMenu.id)" :to="`/apps/${appMenu.id}/vendas`" titulo="Vendas" subtitulo="Preço, afiliados e assinantes">
             <template #icone><BanknotesIcon class="text-accent" /></template>
           </UiRow>
           <UiRow clicavel chevron titulo="Editar" subtitulo="Dados do aplicativo" @click="noMenu(() => (appParaEditar = appMenu))">
