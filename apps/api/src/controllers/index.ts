@@ -118,6 +118,9 @@ export class AuthController {
                     return res.status(403).json({ error: 'USE_BIOMETRIA', message: 'Esta conta entra pela biometria do celular vinculado. Toque em "Entrar com biometria".' });
                 case 'SEM_VINCULO':
                     return res.status(403).json({ error: 'SEM_VINCULO', message: 'Este CPF ainda não tem celular vinculado. Peça ao escritório o link de ativação.' });
+                // Liberação do aparelho (db/031): pedidos demais abertos na mesma conta.
+                case 'LIBERACAO_LIMITE':
+                    return res.status(429).json({ error: 'LIBERACAO_LIMITE', message: 'Já há pedidos de liberação demais para esta conta. Peça ao escritório para liberar ou recusar os abertos.' });
                 case 'AMBIGUOUS_EMAIL':
                     return res.status(409).json({
                         error: 'AMBIGUOUS_EMAIL',

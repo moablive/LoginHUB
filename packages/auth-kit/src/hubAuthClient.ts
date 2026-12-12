@@ -51,12 +51,12 @@ export interface HubSessionData {
     aparelho_confianca?: string;
 }
 
-export type MetodoSegundoFator = 'totp' | 'backup' | 'email' | 'qr';
+export type MetodoSegundoFator = 'totp' | 'backup' | 'email' | 'qr' | 'liberacao';
 
 /** Desfecho do `/auth/login`. Trate os três — o compilador cobra. */
 export type LoginResult =
     | { status: 'sessao'; session: HubSessionData }
-    | { status: 'desafio'; challengeToken: string; expiresIn: number; methods: MetodoSegundoFator[]; qr?: QrDoComputador }
+    | { status: 'desafio'; challengeToken: string; expiresIn: number; methods: MetodoSegundoFator[]; qr?: QrDoComputador; liberacao?: LiberacaoDoCelular }
     | { status: 'enrolar'; setupToken: string; expiresIn: number };
 
 /**
@@ -64,6 +64,13 @@ export type LoginResult =
  * (`url`) e o `numero`; o celular aprova com a biometria e a tela pergunta em `qr.estado` até virar sessão.
  */
 export interface QrDoComputador { url: string; numero: number; expiresIn: number }
+
+/**
+ * Liberação do aparelho pelo hub (LoginHUB db/031, 12/12/2026): com `methods: ['liberacao']` o celular espera um admin
+ * liberar o aparelho no painel do hub e pergunta em `qr.estado` (o mesmo `/auth/qr/estado`) até virar sessão.
+ * `expiresIn` é o prazo do pedido (24 h); o `challengeToken` vence antes e aí se refaz o login.
+ */
+export interface LiberacaoDoCelular { id: string; expiresIn: number }
 
 /** Desfecho do `/auth/setup-password`. Os mesmos três, pela mesma razão. */
 export type SetupPasswordResult =
@@ -299,12 +306,14 @@ export function createHubAuth(config: HubAuthConfig) {
 
             if (data.requires2FA === true && textoUtil(data.challengeToken)) {
                 const qr = data.qr as QrDoComputador | undefined;
+                const lib = data.liberacao as LiberacaoDoCelular | undefined;
                 return {
                     status: 'desafio',
                     challengeToken: data.challengeToken,
                     expiresIn: Number(data.expiresIn ?? 300),
                     methods: (data.methods as MetodoSegundoFator[]) ?? ['totp', 'backup'],
                     ...(qr && typeof qr.url === 'string' && Number.isFinite(Number(qr.numero)) ? { qr: { url: qr.url, numero: Number(qr.numero), expiresIn: Number(qr.expiresIn ?? 120) } } : {}),
+                    ...(lib && typeof lib.id === 'string' ? { liberacao: { id: lib.id, expiresIn: Number(lib.expiresIn ?? 86400) } } : {}),
                 };
             }
 

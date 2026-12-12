@@ -806,6 +806,39 @@ biometria, feita com a mesma passkey da seção acima, presa a uma vaga de apare
 - O *Resetar 2FA* revoga todas as passkeys da conta, inclusive a vinculada.
 - Número errado na aprovação recusa o pedido e fica no registro de aparelhos.
 
+### 📱 Liberação do celular pelo admin (`/admin/.../liberacoes`) — desde 12/12/2026
+
+Pedido do dono da Sul Alimentos: "depois de digitar CPF + CPF ele deve enviar o pedido de liberar pelo LoginHUB da Sul
+Alimentos e, se já tiver liberado, não deve pedir novamente". Vale só em app com **`aplicativos.liberacao_aparelho =
+TRUE`** (hoje só o app 2, Sul Alimentos), só para conta de CPF e só no **celular** (vagas `celular` e `celular2`).
+Arquivos: `db/031_liberacao_aparelho.sql`, `packages/services/src/LiberacaoService.ts`, painel
+`apps/ui/src/components/seguranca/LiberacoesPanel.vue` (na tela Usuários do app).
+
+1. CPF + senha num celular **não confiável** → `requires2FA` com `methods: ['liberacao']` e `liberacao: { id, expiresIn }`,
+   sem código do autenticador. O hub grava o pedido (`liberacoes_aparelho`, 24 h) e avisa o app por webhook
+   (`LOGIN_LIBERACAO_WEBHOOKS="2=https://api.sulalimentos.com/api/seguranca/aviso-liberacao"`, chave
+   `LOGIN_BLOQUEIO_WEBHOOK_KEY` em `x-api-key`); a Sul manda o aviso no Telegram com o link do painel.
+2. O celular pergunta em `POST /auth/qr/estado` (o mesmo do QR): 202 enquanto espera. O passe vive 30 min; vencido
+   (401), o app refaz CPF + senha e cai no **mesmo** pedido (um pedido aberto por aparelho).
+3. Um admin do app (ou o master) toca em **Liberar** ou **Recusar** em "Aparelhos esperando liberação". Liberado, o
+   próximo `qr/estado` devolve a sessão **e** a chave do aparelho (`aparelho_confianca`, db/021), uma vez só.
+   Recusado → 403 `LIBERACAO_RECUSADA`; o próximo login abre outro pedido.
+4. Daí em diante o mesmo celular entra só com CPF + CPF (aparelho confiável). Pedido liberado que o celular não chegou
+   a usar (fechou a tela) entra direto no próximo CPF + CPF dele, sem pedir de novo.
+
+- O computador não muda (código do autenticador, ou o QR do celular vinculado). Conta com celular vinculado
+  (biometria, db/030) segue a biometria: o ramo dela vem antes.
+- A confiança sai com a vaga, como no db/021: **Liberar** (soltar a vaga) na ficha, logout no aparelho ou *Resetar 2FA*
+  fazem o celular pedir liberação de novo.
+- Até 5 pedidos abertos por conta (`429 LIBERACAO_LIMITE`); senha errada não abre pedido e soma na lista negra como sempre.
+- Teste: `npx tsx scripts/teste-liberacao-aparelho.ts` (API no ar; conta de CPF de teste criada e apagada pelo próprio teste).
+
+| Rota | Quem | O que faz |
+|---|---|---|
+| `GET /admin/apps/:id/liberacoes[?usuario=]` | admin (escopo do app) | Pedidos abertos primeiro, depois os decididos (100 últimos) |
+| `POST /admin/liberacoes/:lid/liberar` `{ app_id }` | admin | Libera o aparelho (pedido aberto e do app) |
+| `POST /admin/liberacoes/:lid/recusar` `{ app_id }` | admin | Recusa o pedido |
+
 ### 💳 Venda por assinatura (`/venda/*` e `/admin/.../vendas`) — desde 10/11/2026
 
 O hub vende app por **assinatura mensal** (hoje o MoneyAPP, app 3): cartão automático no Mercado Pago, na conta

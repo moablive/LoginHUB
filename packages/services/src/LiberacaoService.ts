@@ -1,0 +1,191 @@
+import { randomUUID } from 'node:crypto';
+import { db } from '@loginhub/database';
+import { liberacoesAparelho, usuarios } from '@loginhub/schema';
+import type { AparelhoDoLogin, LiberacaoDeAparelho } from '@loginhub/schema';
+import { and, desc, eq, gt, isNull, lt, sql } from 'drizzle-orm';
+import { aparelhoService } from './AparelhoService';
+
+/**
+ * Liberação do aparelho pelo hub (12/12/2026, db/031, pedido do dono da Sul Alimentos:
+ * "depois de digitar CPF + CPF ele deve enviar o pedido de liberar pelo LoginHUB da Sul
+ * Alimentos e, se já tiver liberado, não deve pedir novamente").
+ *
+ * Só no CELULAR, só conta de CPF, só em app com `aplicativos.liberacao_aparelho`:
+ *   1. CPF + senha num celular que ainda não é confiável abrem um pedido (um por
+ *      aparelho: logar de novo no mesmo celular reaproveita o pedido aberto).
+ *   2. O app é avisado por webhook (`LOGIN_LIBERACAO_WEBHOOKS`) e um admin do app libera
+ *      ou recusa no painel do hub (Usuários do app → "Aparelhos esperando liberação").
+ *   3. O celular pergunta em `/auth/qr/estado`; liberado, troca o pedido UMA vez por
+ *      sessão e recebe a chave do aparelho (db/021). Daí em diante o mesmo aparelho entra
+ *      só com CPF + CPF, sem pedido. Se o celular fechou antes, o próximo CPF + CPF dele
+ *      encontra o pedido liberado e entra direto.
+ *
+ * A liberação faz o papel do segundo fator: quem sabe só o CPF não entra sem um admin
+ * olhar o nome do aparelho, o IP e a hora e decidir. Por isso o pedido não abre nada
+ * sozinho e o limite de pedidos abertos por conta segura quem tentar encher a fila.
+ */
+
+const PEDIDO_TTL_MS = 24 * 60 * 60 * 1000;
+const MAX_ABERTOS_POR_CONTA = 5;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+type Linha = typeof liberacoesAparelho.$inferSelect;
+type Conta = { id: number; nome: string; email: string };
+
+export interface AvisoDeLiberacao {
+    id: string;
+    appId: number;
+    usuarioId: number;
+    nome: string;
+    login: string;
+    aparelhoNome: string | null;
+    tipo: string;
+    ip: string | null;
+    criadoEm: string;
+}
+
+const estadoDe = (l: Linha): LiberacaoDeAparelho['estado'] => {
+    if (l.recusadoEm) return 'recusado';
+    if (l.aprovadoEm) return 'liberado';
+    return l.expiraEm.getTime() <= Date.now() ? 'vencido' : 'pendente';
+};
+
+/** `LOGIN_LIBERACAO_WEBHOOKS="2=https://api.sulalimentos.com/api/seguranca/aviso-liberacao"`; chave igual à do bloqueio. */
+const webhookDoApp = (appId: number): string | null => {
+    for (const par of (process.env.LOGIN_LIBERACAO_WEBHOOKS ?? '').split(';')) {
+        const [id, ...resto] = par.split('=');
+        const url = resto.join('=').trim();
+        if (id && Number(id.trim()) === appId && url) return url;
+    }
+    return null;
+};
+
+const avisarApp = (aviso: AvisoDeLiberacao): void => {
+    const url = webhookDoApp(aviso.appId);
+    const chave = process.env.LOGIN_BLOQUEIO_WEBHOOK_KEY;
+    if (!url || !chave) return;
+    // Fire-and-forget: o pedido já está gravado e aparece no painel; o app fora do ar
+    // só deixa de avisar a equipe, não trava o login.
+    void fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-api-key': chave },
+        body: JSON.stringify(aviso),
+        signal: AbortSignal.timeout(5000),
+    })
+        .then((r) => { if (!r.ok) console.error(`[liberacao] webhook do app ${aviso.appId} respondeu ${r.status}.`); })
+        .catch((e) => console.error(`[liberacao] webhook do app ${aviso.appId} falhou:`, e?.message ?? e));
+};
+
+export class LiberacaoService {
+    private async porId(id: unknown): Promise<Linha | null> {
+        if (typeof id !== 'string' || !UUID_RE.test(id)) return null;
+        const [l] = await db.select().from(liberacoesAparelho).where(eq(liberacoesAparelho.id, id)).limit(1);
+        return l ?? null;
+    }
+
+    /**
+     * CPF + senha certos num celular não confiável. Devolve o pedido aberto deste aparelho
+     * (ou um novo) e se ele já foi liberado. Recusado não volta: o próximo login abre outro.
+     */
+    async pedir(conta: Conta, appId: number, aparelho: AparelhoDoLogin): Promise<{ id: string; estado: 'pendente' | 'liberado'; expiresIn: number }> {
+        if (!aparelho.id) throw new Error('APARELHO_DESCONHECIDO');
+        const agora = new Date();
+        const [aberto] = await db.select().from(liberacoesAparelho).where(and(
+            eq(liberacoesAparelho.usuarioId, conta.id), eq(liberacoesAparelho.appId, appId),
+            eq(liberacoesAparelho.aparelhoId, aparelho.id), eq(liberacoesAparelho.tipo, aparelho.tipo),
+            isNull(liberacoesAparelho.recusadoEm), isNull(liberacoesAparelho.consumidoEm), gt(liberacoesAparelho.expiraEm, agora),
+        )).orderBy(desc(liberacoesAparelho.criadoEm)).limit(1);
+        if (aberto) {
+            const expiresIn = Math.max(1, Math.floor((aberto.expiraEm.getTime() - agora.getTime()) / 1000));
+            return { id: aberto.id, estado: aberto.aprovadoEm ? 'liberado' : 'pendente', expiresIn };
+        }
+
+        const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(liberacoesAparelho).where(and(
+            eq(liberacoesAparelho.usuarioId, conta.id), isNull(liberacoesAparelho.aprovadoEm),
+            isNull(liberacoesAparelho.recusadoEm), gt(liberacoesAparelho.expiraEm, agora),
+        ));
+        if (n >= MAX_ABERTOS_POR_CONTA) throw new Error('LIBERACAO_LIMITE');
+
+        const id = randomUUID();
+        await db.insert(liberacoesAparelho).values({
+            id, usuarioId: conta.id, appId, aparelhoId: aparelho.id, aparelhoNome: aparelho.nome,
+            tipo: aparelho.tipo, ip: aparelho.ip, expiraEm: new Date(agora.getTime() + PEDIDO_TTL_MS),
+        });
+        // Limpeza fora do caminho: pedido vencido ou decidido há mais de 90 dias não serve a nada.
+        void db.delete(liberacoesAparelho).where(lt(liberacoesAparelho.expiraEm, new Date(agora.getTime() - 90 * 24 * 60 * 60 * 1000))).catch(() => undefined);
+        avisarApp({
+            id, appId, usuarioId: conta.id, nome: conta.nome, login: conta.email,
+            aparelhoNome: aparelho.nome, tipo: aparelho.tipo, ip: aparelho.ip, criadoEm: agora.toISOString(),
+        });
+        return { id, estado: 'pendente', expiresIn: PEDIDO_TTL_MS / 1000 };
+    }
+
+    /**
+     * O celular troca o pedido liberado por sessão, UMA vez. Pendente → LIBERACAO_PENDENTE;
+     * recusado → LIBERACAO_RECUSADA; vencido, já usado ou de outro aparelho → CHALLENGE_INVALIDO.
+     */
+    async consumir(id: unknown, usuarioId: number, aparelhoId: string | null | undefined): Promise<void> {
+        const l = await this.porId(id);
+        if (!l || l.usuarioId !== usuarioId || l.consumidoEm || !aparelhoId || l.aparelhoId !== aparelhoId) throw new Error('CHALLENGE_INVALIDO');
+        const estado = estadoDe(l);
+        if (estado === 'recusado') throw new Error('LIBERACAO_RECUSADA');
+        if (estado === 'pendente') throw new Error('LIBERACAO_PENDENTE');
+        if (estado === 'vencido') throw new Error('CHALLENGE_INVALIDO');
+        const ok = await db.update(liberacoesAparelho).set({ consumidoEm: new Date() })
+            .where(and(eq(liberacoesAparelho.id, l.id), isNull(liberacoesAparelho.consumidoEm)))
+            .returning({ id: liberacoesAparelho.id });
+        if (!ok.length) throw new Error('CHALLENGE_INVALIDO');
+    }
+
+    /** Painel: os abertos primeiro, depois os últimos decididos (com `?usuario=`, só os dessa conta). */
+    async listar(appId: number, usuarioId?: number): Promise<LiberacaoDeAparelho[]> {
+        const filtro = usuarioId
+            ? and(eq(liberacoesAparelho.appId, appId), eq(liberacoesAparelho.usuarioId, usuarioId))
+            : eq(liberacoesAparelho.appId, appId);
+        const linhas = await db.select({ l: liberacoesAparelho, nome: usuarios.nome, login: usuarios.email })
+            .from(liberacoesAparelho)
+            .innerJoin(usuarios, eq(liberacoesAparelho.usuarioId, usuarios.id))
+            .where(filtro)
+            .orderBy(desc(liberacoesAparelho.criadoEm))
+            .limit(100);
+        const lista = linhas.map(({ l, nome, login }: { l: Linha; nome: string; login: string }): LiberacaoDeAparelho => {
+            const estado = estadoDe(l);
+            return {
+                id: l.id, usuario_id: l.usuarioId, nome, login,
+                aparelho_nome: l.aparelhoNome, tipo: l.tipo, ip: l.ip,
+                criado_em: l.criadoEm.toISOString(), expira_em: l.expiraEm.toISOString(), estado,
+                decidido_por: l.aprovadoPor ?? l.recusadoPor ?? null,
+                decidido_em: (l.aprovadoEm ?? l.recusadoEm)?.toISOString() ?? null,
+            };
+        });
+        return [...lista.filter((x: LiberacaoDeAparelho) => x.estado === 'pendente'), ...lista.filter((x: LiberacaoDeAparelho) => x.estado !== 'pendente')];
+    }
+
+    /** Admin libera: o pedido tem de ser deste app e ainda estar aberto. */
+    async liberar(id: unknown, appId: number, por: string): Promise<void> {
+        const l = await this.porId(id);
+        if (!l || l.appId !== appId) throw new Error('LIBERACAO_NAO_ENCONTRADA');
+        if (estadoDe(l) !== 'pendente') throw new Error('LIBERACAO_DECIDIDA');
+        const ok = await db.update(liberacoesAparelho).set({ aprovadoEm: new Date(), aprovadoPor: por.slice(0, 255) }).where(and(
+            eq(liberacoesAparelho.id, l.id), isNull(liberacoesAparelho.aprovadoEm), isNull(liberacoesAparelho.recusadoEm), gt(liberacoesAparelho.expiraEm, new Date()),
+        )).returning({ id: liberacoesAparelho.id });
+        if (!ok.length) throw new Error('LIBERACAO_DECIDIDA');
+    }
+
+    /** Admin recusa ("não reconheço este aparelho"): o celular cai em LIBERACAO_RECUSADA. */
+    async recusar(id: unknown, appId: number, por: string): Promise<void> {
+        const l = await this.porId(id);
+        if (!l || l.appId !== appId) throw new Error('LIBERACAO_NAO_ENCONTRADA');
+        if (estadoDe(l) !== 'pendente') throw new Error('LIBERACAO_DECIDIDA');
+        const ok = await db.update(liberacoesAparelho).set({ recusadoEm: new Date(), recusadoPor: por.slice(0, 255) }).where(and(
+            eq(liberacoesAparelho.id, l.id), isNull(liberacoesAparelho.aprovadoEm), isNull(liberacoesAparelho.recusadoEm),
+        )).returning({ id: liberacoesAparelho.id });
+        if (!ok.length) throw new Error('LIBERACAO_DECIDIDA');
+        void aparelhoService.registrar({
+            appId: l.appId, usuarioId: l.usuarioId, conta: null, evento: 'recusado',
+            detalhe: `liberação do aparelho recusada por ${por} (${l.aparelhoNome ?? 'celular'})`,
+        });
+    }
+}
+
+export const liberacaoService = new LiberacaoService();

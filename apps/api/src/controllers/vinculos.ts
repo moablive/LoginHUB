@@ -1,5 +1,5 @@
 import { Request, Response } from 'express';
-import { AuthService, aparelhoService, vinculoService } from '@loginhub/services';
+import { AuthService, aparelhoService, liberacaoService, vinculoService } from '@loginhub/services';
 import { escopoDe, ipDoCliente } from '@loginhub/middlewares';
 
 // ==========================================
@@ -40,6 +40,12 @@ const responder = (res: Response, err: unknown, acao: string) => {
             return res.status(403).json({ error: e.message, message: 'O número não confere com o do computador. A entrada foi cancelada.' });
         case 'SEM_VINCULO':
             return res.status(403).json({ error: e.message, message: 'Esta conta ainda não tem celular vinculado. Peça o link ao escritório.' });
+        case 'LIBERACAO_RECUSADA':
+            return res.status(403).json({ error: e.message, message: 'O escritório recusou a liberação deste celular.' });
+        case 'LIBERACAO_NAO_ENCONTRADA':
+            return res.status(404).json({ error: e.message, message: 'Pedido de liberação não encontrado.' });
+        case 'LIBERACAO_DECIDIDA':
+            return res.status(409).json({ error: e.message, message: 'Este pedido já foi decidido ou venceu.' });
         case 'USUARIO_INVALIDO':
             return res.status(404).json({ error: e.message, message: 'Conta não encontrada.' });
         case 'USUARIO_BLOQUEADO':
@@ -200,8 +206,45 @@ export class VinculoController {
             res.setHeader('Cache-Control', 'no-store');
             return res.status(200).json(await authService.verificarSegundoFator(token, {}, ipDoCliente(req)));
         } catch (err) {
-            if ((err as Error).message === 'QR_PENDENTE') return res.status(202).json({ pendente: true });
+            // QR (db/030) e liberação do aparelho pelo admin (db/031) esperam do mesmo jeito.
+            const m = (err as Error).message;
+            if (m === 'QR_PENDENTE' || m === 'LIBERACAO_PENDENTE') return res.status(202).json({ pendente: true });
             return responder(res, err, 'estadoQr');
+        }
+    }
+
+    // ------------------------------------------------- admin: liberação do aparelho (db/031)
+
+    /** GET /admin/apps/:id/liberacoes[?usuario=] — os pedidos abertos primeiro, depois os decididos. */
+    static async listarLiberacoes(req: Request<{ id: string }>, res: Response) {
+        try {
+            const appId = idDoParam(req);
+            if (!appId) return res.status(400).json({ error: 'APP_INVALIDO' });
+            const usuario = Number((req.query as Record<string, unknown>)?.usuario);
+            res.setHeader('Cache-Control', 'no-store');
+            return res.status(200).json(await liberacaoService.listar(appId, Number.isInteger(usuario) && usuario > 0 ? usuario : undefined));
+        } catch (err) {
+            return responder(res, err, 'listarLiberacoes');
+        }
+    }
+
+    /** POST /admin/liberacoes/:lid/liberar `{ app_id }` */
+    static async liberarAparelho(req: Request<{ lid: string }>, res: Response) {
+        try {
+            await liberacaoService.liberar(req.params.lid, Number(req.body?.app_id), quemFez(req as unknown as Request));
+            return res.status(200).json({ ok: true });
+        } catch (err) {
+            return responder(res, err, 'liberarAparelho');
+        }
+    }
+
+    /** POST /admin/liberacoes/:lid/recusar `{ app_id }` */
+    static async recusarAparelho(req: Request<{ lid: string }>, res: Response) {
+        try {
+            await liberacaoService.recusar(req.params.lid, Number(req.body?.app_id), quemFez(req as unknown as Request));
+            return res.status(200).json({ ok: true });
+        } catch (err) {
+            return responder(res, err, 'recusarAparelho');
         }
     }
 }

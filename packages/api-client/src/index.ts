@@ -22,6 +22,7 @@ import type {
   LoginBloqueio,
   AparelhosDoApp,
   VinculoDaConta,
+  LiberacaoDeAparelho,
   ConviteCriado,
   PlanoApp,
   SalvarPlanoDTO,
@@ -859,6 +860,23 @@ export const aparelhoApi = {
       ...(appId ? { app_id: Number(appId) } : {}),
       ...(tipo ? { tipo } : {}),
     });
+  },
+};
+
+/** Liberação do aparelho (db/031): CPF + senha num celular novo esperam um admin liberar. */
+export const liberacaoApi = {
+  /** Os abertos primeiro; com `usuarioId`, só os dessa conta. */
+  getByAppId: async (appId: string, usuarioId?: number | string): Promise<LiberacaoDeAparelho[]> => {
+    const { data } = await api.get<LiberacaoDeAparelho[]>(`/admin/apps/${appId}/liberacoes`, {
+      params: usuarioId !== undefined ? { usuario: usuarioId } : undefined,
+    });
+    return data;
+  },
+  liberar: async (id: string, appId: string): Promise<void> => {
+    await api.post(`/admin/liberacoes/${id}/liberar`, { app_id: Number(appId) });
+  },
+  recusar: async (id: string, appId: string): Promise<void> => {
+    await api.post(`/admin/liberacoes/${id}/recusar`, { app_id: Number(appId) });
   },
 };
 

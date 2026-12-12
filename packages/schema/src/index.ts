@@ -224,7 +224,7 @@ export interface SetupPasswordResponse {
      */
     requires2FA?: true;
     challengeToken?: string;
-    methods?: Array<'totp' | 'backup' | 'email' | 'qr'>;
+    methods?: Array<'totp' | 'backup' | 'email' | 'qr' | 'liberacao'>;
 }
 
 // ==========================================
@@ -247,13 +247,19 @@ export interface TwoFactorChallengeResponse {
     /** Segundos de validade do `challengeToken`. */
     expiresIn: number;
     /** Métodos aceitos nesta etapa. */
-    methods: Array<'totp' | 'backup' | 'email' | 'qr'>;
+    methods: Array<'totp' | 'backup' | 'email' | 'qr' | 'liberacao'>;
     /**
      * Só com `methods: ['qr']` (db/030): o computador mostra o QR (`url`) e o
      * `numero`; o celular vinculado aprova com a biometria. O computador pergunta
      * em `/auth/qr/estado` até virar sessão.
      */
     qr?: { url: string; numero: number; expiresIn: number };
+    /**
+     * Só com `methods: ['liberacao']` (db/031): o celular espera um admin liberar o
+     * aparelho no painel do hub, perguntando em `/auth/qr/estado` (202 enquanto
+     * espera). `expiresIn` é o prazo do pedido, não o do `challengeToken`.
+     */
+    liberacao?: { id: string; expiresIn: number };
 }
 
 /**
@@ -479,7 +485,7 @@ export interface AuthResult {
   challengeToken?: string;
   /** Segundos de validade do `challengeToken`. */
   challengeExpiresIn?: number;
-  methods?: Array<'totp' | 'backup' | 'email' | 'qr'>;
+  methods?: Array<'totp' | 'backup' | 'email' | 'qr' | 'liberacao'>;
   /** Enrolamento de 2FA pendente e obrigatório: conclua antes de seguir. */
   require2FASetup?: boolean;
 }
@@ -537,6 +543,9 @@ export const aplicativos = pgTable('aplicativos', {
     // TRUE = toda conta de CPF do app entra pela biometria do celular vinculado, sem
     // autenticador; FALSE = só quem já vinculou um aparelho (db/030, Sul, 10/12/2026).
     biometriaObrigatoria: boolean('biometria_obrigatoria').notNull().default(false),
+    // TRUE = no celular, a conta de CPF troca o código do autenticador pela liberação do
+    // aparelho por um admin no painel do hub (db/031, Sul, 12/12/2026).
+    liberacaoAparelho: boolean('liberacao_aparelho').notNull().default(false),
     // Grupo do painel. NULL = "Sem categoria". Apagar a categoria devolve os
     // apps para NULL (ON DELETE SET NULL), nunca apaga app.
     categoriaId: integer('categoria_id').references(() => categorias.id, { onDelete: 'set null' }),

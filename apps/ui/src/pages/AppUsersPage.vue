@@ -42,6 +42,7 @@ import StatusButton from '@/components/StatusButton.vue';
 import IntegrationLink from '@/components/integration/IntegrationLink.vue';
 import AppLinkPanel from '@/components/integration/AppLinkPanel.vue';
 import BloqueiosPanel from '@/components/seguranca/BloqueiosPanel.vue';
+import LiberacoesPanel from '@/components/seguranca/LiberacoesPanel.vue';
 import AcessoUsuarioSheet from '@/components/seguranca/AcessoUsuarioSheet.vue';
 import CreateUserSheet from '@/components/users/CreateUserSheet.vue';
 import EditUserSheet from '@/components/users/EditUserSheet.vue';
@@ -494,6 +495,9 @@ const iniciais = (nome: string) => nome.charAt(0).toUpperCase();
     <!-- Vínculo com OUTRO app cliente. Aqui na tela do convite porque é onde a
          confusão nasce: convidar não liga a pessoa ao outro app. -->
     <AppLinkPanel v-if="temVinculo" :app-id="id" />
+
+    <!-- Celulares esperando liberação (db/031, 12/12/2026): só aparece com pedido. -->
+    <LiberacoesPanel v-if="app && app.usaLoginHub !== false" :app-id="id" />
 
     <!-- Lista negra do login do app (28/10/2026): quem o hub barrou por
          tentativas demais, com o Liberar — o app dono tem a mesma lista. -->

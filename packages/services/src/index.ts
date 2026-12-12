@@ -12,6 +12,7 @@ import { aparelhoService, ehContaDeCpf } from './AparelhoService';
 import { passkeyService } from './PasskeyService';
 import { codigoEmailService } from './CodigoEmailService';
 import { vinculoService } from './VinculoService';
+import { liberacaoService } from './LiberacaoService';
 
 export { TwoFactorService, twoFactorService } from './TwoFactorService';
 export { BloqueioService, bloqueioService, LIMITE_POR_IP, LIMITE_POR_CONTA } from './BloqueioService';
@@ -19,6 +20,8 @@ export { AparelhoService, aparelhoService, ehContaDeCpf } from './AparelhoServic
 export { AssinaturaService, assinaturaService, iniciarConferenciaDeAssinaturas } from './AssinaturaService';
 export { PasskeyService, passkeyService } from './PasskeyService';
 export { VinculoService, vinculoService } from './VinculoService';
+export { LiberacaoService, liberacaoService } from './LiberacaoService';
+export type { AvisoDeLiberacao } from './LiberacaoService';
 export { MasterPasskeyService, masterPasskeyService } from './MasterPasskeyService';
 export { CofreService, cofreService } from './CofreService';
 export { CofreAnexoService, cofreAnexoService, MAX_ANEXO_BYTES } from './CofreAnexoService';
@@ -70,6 +73,9 @@ const MAGIC_LINK_TTL = '24h';
  * o celular.
  */
 const CHALLENGE_TTL_SEGUNDOS = 300;
+// Passe da liberação do aparelho (db/031): o celular pergunta durante 30 min; vencido, refaz
+// CPF + senha e cai no mesmo pedido (que vive 24 h).
+const LIBERACAO_PASSE_TTL_SEGUNDOS = 1800;
 
 /**
  * Impressão digital do hash da senha, embutida no Magic Link como claim `pwf`.
@@ -157,6 +163,7 @@ export class AuthService {
             app_status: aplicativos.status,
             app_usa_login_hub: aplicativos.usaLoginHub,
             app_aparelho_confiavel: aplicativos.aparelhoConfiavel,
+            app_liberacao_aparelho: aplicativos.liberacaoAparelho,
             status: usuarios.status,
             role_nome: niveisAcesso.nome,
         };
@@ -257,6 +264,23 @@ export class AuthService {
                 return this.emitirSessao(user, 86400, await aparelhoService.prender(user, aparelho));
             }
             return this.emitirChallengeQr(user.id, user.app_id ? user.app_id.toString() : '0', aparelho);
+        }
+
+        // Liberação do aparelho pelo hub (12/12/2026, db/031, Sul): no CELULAR, conta de CPF de
+        // app com `liberacao_aparelho` não digita o código do autenticador. Aparelho confiável
+        // (já liberado ou que já fez login completo, db/021) entra com CPF + CPF; o resto abre
+        // um pedido que um admin libera no painel. Pedido já liberado (o celular fechou antes de
+        // perguntar) entra direto: "se já tiver liberado não deve pedir novamente".
+        if (user.app_liberacao_aparelho && ehContaDeCpf(user.email) && (tipo === 'celular' || tipo === 'celular2')) {
+            if (await aparelhoService.confiavel(user, aparelho, data.aparelho_confianca)) {
+                return this.emitirSessao(user, 86400, await aparelhoService.prender(user, aparelho));
+            }
+            const pedido = await liberacaoService.pedir(user, Number(user.app_id ?? 0), aparelho);
+            if (pedido.estado === 'liberado') {
+                await liberacaoService.consumir(pedido.id, user.id, aparelho.id);
+                return this.sessaoDeAparelhoConfiavel(user, aparelho);
+            }
+            return this.emitirChallengeLiberacao(user.id, user.app_id ? user.app_id.toString() : '0', aparelho, pedido);
         }
 
         // Senha conferiu — mas isso pode não bastar.
@@ -437,6 +461,35 @@ export class AuthService {
     }
 
     /**
+     * Desafio da liberação do aparelho (db/031): o celular mostra "esperando a liberação" e
+     * pergunta em `/auth/qr/estado`. O passe vive 30 min (o pedido, 24 h): vencido, o celular
+     * refaz CPF + senha e cai no MESMO pedido.
+     */
+    private emitirChallengeLiberacao(usuarioId: number, appId: string, aparelho: AparelhoDoLogin, pedido: { id: string; expiresIn: number }): TwoFactorChallengeResponse {
+        const jwtSecret = process.env.JWT_SECRET;
+        if (!jwtSecret) {
+            console.error("JWT_SECRET missing in .env");
+            throw new Error('ERRO_INTERNO');
+        }
+        const ttl = Math.min(LIBERACAO_PASSE_TTL_SEGUNDOS, pedido.expiresIn);
+        const challengeToken = jwt.sign(
+            { sub: String(usuarioId), app_id: appId, action: '2fa-challenge', apa: aparelho.id ?? undefined, apn: aparelho.nome ?? undefined, apt: aparelho.tipo, met: 'liberacao', lid: pedido.id },
+            jwtSecret,
+            { expiresIn: ttl },
+        );
+        return { requires2FA: true, challengeToken, expiresIn: ttl, methods: ['liberacao'], liberacao: { id: pedido.id, expiresIn: pedido.expiresIn } };
+    }
+
+    /** Login completo de aparelho que acabou de ser liberado: prende a vaga e dá a chave do aparelho (db/021). */
+    private async sessaoDeAparelhoConfiavel(user: any, aparelho: AparelhoDoLogin): Promise<LoginResponseDTO> {
+        await aparelhoService.conferir(user, aparelho);
+        const sessao = await this.emitirSessao(user, 86400, await aparelhoService.prender(user, aparelho));
+        const chave = await aparelhoService.confiar(user, aparelho);
+        if (chave) sessao.aparelho_confianca = chave;
+        return sessao;
+    }
+
+    /**
      * Sessão pela biometria de um aparelho vinculado (db/030): a vaga volta a ser
      * deste aparelho (se saiu dela por logout) e o token sai preso a ele (`apa`).
      */
@@ -599,7 +652,7 @@ export class AuthService {
             throw new Error('ERRO_INTERNO');
         }
 
-        let decoded: { sub?: string; action?: string; apa?: string; apn?: string; apt?: string; met?: string; cid?: string; qid?: string };
+        let decoded: { sub?: string; action?: string; apa?: string; apn?: string; apt?: string; met?: string; cid?: string; qid?: string; lid?: string };
         try {
             decoded = jwt.verify(challengeToken, jwtSecret) as typeof decoded;
         } catch {
@@ -610,6 +663,9 @@ export class AuthService {
         if (decoded.met === 'qr') {
             // Aprovação pelo celular vinculado (db/030): o computador só pergunta.
             await vinculoService.consumirAprovacao(decoded.qid, Number(decoded.sub));
+        } else if (decoded.met === 'liberacao') {
+            // Liberação do aparelho pelo admin (db/031): o celular só pergunta.
+            await liberacaoService.consumir(decoded.lid, Number(decoded.sub), decoded.apa);
         } else if (decoded.met === 'email') {
             // Desafio de código de e-mail: só vale o código, e tem de ser o desta conta.
             if (!decoded.cid || !entrada.codigo) throw new Error('CODIGO_AUSENTE');

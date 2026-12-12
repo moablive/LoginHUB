@@ -85,6 +85,11 @@ bump deixa o mecanismo mudo. Detalhes na seção *Versionamento* do README.
   só o hash no banco) entra com a senha — o 2FA vale uma vez por aparelho. A
   confiança sai com a vaga e com o reset do 2FA; Telegram nunca é confiável. Mexeu
   em login/aparelho → `npx tsx scripts/teste-aparelho-confiavel.ts`.
+  **Segunda exceção, do mesmo jeito** (12/12/2026, pedido do dono, `db/031`): em app com
+  `aplicativos.liberacao_aparelho` (só a Sul), conta de CPF no CELULAR troca o código pela
+  liberação do aparelho por um admin no painel (`LiberacaoService`); liberado, o aparelho
+  vira confiável (db/021). O admin olhando nome, IP e hora faz o papel do segundo fator.
+  Mexeu → `npx tsx scripts/teste-liberacao-aparelho.ts`.
 - **`aplicativos.usa_login_hub = false` não é isenção de 2FA — é app que não
   autentica no hub.** Hoje só o **Cofre** (app 14): o hub emite o convite e
   para por aí; quem entra lá usa a senha mestra do próprio cofre, que é a chave

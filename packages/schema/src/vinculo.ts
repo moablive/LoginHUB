@@ -39,6 +39,44 @@ export const aprovacoesQr = pgTable('aprovacoes_qr', {
     consumidoEm: timestamp('consumido_em'),
 });
 
+// ==========================================
+// LIBERAÇÃO DO APARELHO PELO HUB (db/031_liberacao_aparelho.sql, 12/12/2026)
+// ==========================================
+// No celular, conta de CPF de app com `liberacao_aparelho`: CPF + senha abrem o
+// pedido, um admin libera no painel e o aparelho vira confiável (db/021).
+export const liberacoesAparelho = pgTable('liberacoes_aparelho', {
+    id: uuid('id').primaryKey(),
+    usuarioId: integer('usuario_id').notNull().references(() => usuarios.id, { onDelete: 'cascade' }),
+    appId: integer('app_id').notNull(),
+    aparelhoId: varchar('aparelho_id', { length: 64 }).notNull(),
+    aparelhoNome: varchar('aparelho_nome', { length: 255 }),
+    tipo: varchar('tipo', { length: 12 }).notNull(),
+    ip: varchar('ip', { length: 64 }),
+    criadoEm: timestamp('criado_em').defaultNow().notNull(),
+    expiraEm: timestamp('expira_em').notNull(),
+    aprovadoEm: timestamp('aprovado_em'),
+    aprovadoPor: varchar('aprovado_por', { length: 255 }),
+    recusadoEm: timestamp('recusado_em'),
+    recusadoPor: varchar('recusado_por', { length: 255 }),
+    consumidoEm: timestamp('consumido_em'),
+});
+
+/** Um pedido de liberação como o painel do hub mostra. */
+export interface LiberacaoDeAparelho {
+    id: string;
+    usuario_id: number;
+    nome: string;
+    login: string;
+    aparelho_nome: string | null;
+    tipo: string;
+    ip: string | null;
+    criado_em: string;
+    expira_em: string;
+    estado: 'pendente' | 'liberado' | 'recusado' | 'vencido';
+    decidido_por: string | null;
+    decidido_em: string | null;
+}
+
 /** O que o admin vê na ficha da conta (botão "Vincular dispositivo"). */
 export interface VinculoDaConta {
     convite: { id: string; vaga: VagaDoVinculo; criado_em: string; expira_em: string; criado_por: string | null } | null;

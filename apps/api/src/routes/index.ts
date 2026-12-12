@@ -216,6 +216,10 @@ orgRouter.get('/users/:id/vinculo', exigirUsuarioNoEscopo('id') as any, VinculoC
 orgRouter.post('/users/:id/vinculo', exigirUsuarioNoEscopo('id') as any, VinculoController.criarConvite as any);
 orgRouter.delete('/users/:id/vinculo/convite', exigirUsuarioNoEscopo('id') as any, VinculoController.cancelarConvite as any);
 orgRouter.delete('/users/:id/vinculo', exigirUsuarioNoEscopo('id') as any, VinculoController.desvincular as any);
+// -- Liberação do aparelho pelo admin (db/031, 12/12/2026): CPF + senha no celular novo abrem o pedido.
+orgRouter.get('/apps/:id/liberacoes', exigirAppNoEscopo(doParam) as any, VinculoController.listarLiberacoes as any);
+orgRouter.post('/liberacoes/:lid/liberar', exigirAppNoEscopo(doCorpo) as any, VinculoController.liberarAparelho as any);
+orgRouter.post('/liberacoes/:lid/recusar', exigirAppNoEscopo(doCorpo) as any, VinculoController.recusarAparelho as any);
 
 // -- Admins da organização: o botão "Convidar admin"
 orgRouter.get('/organizacoes/:categoriaId/admins', exigirOrganizacaoNoEscopo('categoriaId') as any, OrganizacaoController.listarAdmins as any);
