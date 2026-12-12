@@ -1,4 +1,4 @@
-import { pgTable, varchar, integer, timestamp, smallint, uuid } from 'drizzle-orm/pg-core';
+import { pgTable, varchar, integer, timestamp, smallint, uuid, serial } from 'drizzle-orm/pg-core';
 import { usuarios } from './index';
 
 // ==========================================
@@ -59,6 +59,23 @@ export const liberacoesAparelho = pgTable('liberacoes_aparelho', {
     recusadoEm: timestamp('recusado_em'),
     recusadoPor: varchar('recusado_por', { length: 255 }),
     consumidoEm: timestamp('consumido_em'),
+});
+
+/** Aparelhos liberados (db/032): sem limite por conta; cada um com a própria chave (só o hash). */
+export const aparelhosLiberados = pgTable('aparelhos_liberados', {
+    id: serial('id').primaryKey(),
+    usuarioId: integer('usuario_id').notNull().references(() => usuarios.id, { onDelete: 'cascade' }),
+    appId: integer('app_id').notNull(),
+    aparelhoId: varchar('aparelho_id', { length: 64 }).notNull(),
+    aparelhoNome: varchar('aparelho_nome', { length: 255 }),
+    tipo: varchar('tipo', { length: 12 }).notNull(),
+    ip: varchar('ip', { length: 64 }),
+    confiancaHash: varchar('confianca_hash', { length: 64 }),
+    liberadoEm: timestamp('liberado_em').defaultNow().notNull(),
+    liberadoPor: varchar('liberado_por', { length: 255 }),
+    ultimoAcesso: timestamp('ultimo_acesso'),
+    removidoEm: timestamp('removido_em'),
+    removidoPor: varchar('removido_por', { length: 255 }),
 });
 
 /** Um pedido de liberação como o painel do hub mostra. */

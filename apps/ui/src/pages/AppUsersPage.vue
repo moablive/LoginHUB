@@ -21,7 +21,7 @@ import {
   UserIcon,
   UserPlusIcon,
 } from '@heroicons/vue/24/outline';
-import { appApi, userApi, aparelhoApi, categoriaApi, organizacaoApi } from '@loginhub/api-client';
+import { appApi, userApi, aparelhoApi, categoriaApi, organizacaoApi, fotoApi } from '@loginhub/api-client';
 import type { App, User, AparelhosDoApp } from '@loginhub/schema';
 import { ResetPasswordEmail } from '@/templates/emails';
 import { getAppIntegration } from '@/config/integrations';
@@ -46,6 +46,7 @@ import LiberacoesPanel from '@/components/seguranca/LiberacoesPanel.vue';
 import AcessoUsuarioSheet from '@/components/seguranca/AcessoUsuarioSheet.vue';
 import CreateUserSheet from '@/components/users/CreateUserSheet.vue';
 import EditUserSheet from '@/components/users/EditUserSheet.vue';
+import FotoDaConta from '@/components/users/FotoDaConta.vue';
 import TelegramIcon from '@/components/icons/TelegramIcon.vue';
 
 const props = defineProps<{ id: string }>();
@@ -153,6 +154,39 @@ function quandoCurto(iso: string): string {
   return new Date(iso).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
 }
 
+// --- foto da conta (12/12/2026): a do RH do app, pelo CPF; só em app que tem (hoje a Sul) ---
+const fotosSuportadas = ref(false);
+const fotos = ref<Record<string, string>>({});
+const trocandoFoto = ref(false);
+const erroFoto = ref('');
+const fotoDe = (u: User): string | null => fotos.value[String(u.id)] ?? null;
+watch(() => userAcoes.value?.id, () => (erroFoto.value = ''));
+const podeTerFoto = (u: User): boolean => fotosSuportadas.value && /^\d{11}$/.test(u.email ?? '');
+async function carregarFotos() {
+  if (!props.id) return;
+  try {
+    const r = await fotoApi.getByAppId(props.id);
+    fotosSuportadas.value = r.suportado;
+    fotos.value = r.fotos;
+  } catch {
+    fotosSuportadas.value = false;
+  }
+}
+async function trocarFoto(u: User, foto: string | null) {
+  if (!props.id) return;
+  trocandoFoto.value = true;
+  erroFoto.value = '';
+  try {
+    await fotoApi.trocar(props.id, u.id, foto);
+    await carregarFotos();
+  } catch (e) {
+    const r = (e as { response?: { data?: { message?: string } } }).response;
+    erroFoto.value = r?.data?.message ?? 'Não foi possível trocar a foto.';
+  } finally {
+    trocandoFoto.value = false;
+  }
+}
+
 async function carregarAparelhos() {
   if (!props.id) return;
   try {
@@ -188,6 +222,7 @@ const organizacoesDoUsuario = (u: User): string[] => organizacoesDe.value.get(St
 // --- carregamento ---
 async function fetchData() {
   void carregarAparelhos();
+  void carregarFotos();
   if (!props.id) return;
   try {
     const [usersData, appData] = await Promise.all([userApi.getByAppId(props.id), appApi.getById(props.id)]);
@@ -448,7 +483,6 @@ function acao(fn: (u: User) => void) {
   if (u) fn(u);
 }
 
-const iniciais = (nome: string) => nome.charAt(0).toUpperCase();
 </script>
 
 <template>
@@ -565,7 +599,7 @@ const iniciais = (nome: string) => nome.charAt(0).toUpperCase();
             :aria-label="`Opções de ${user.nome}`"
             @click="userAcoes = user"
           >
-            {{ iniciais(user.nome) }}
+            <FotoDaConta :nome="user.nome" :src="fotoDe(user)" :tamanho="40" />
           </button>
           <div class="min-w-0 flex-1">
             <button type="button" class="block w-full min-w-0 text-left" :aria-label="`Opções de ${user.nome}`" @click="userAcoes = user">
@@ -636,9 +670,7 @@ const iniciais = (nome: string) => nome.charAt(0).toUpperCase();
                      com o conteúdo — é o que deixa o `truncate` de dentro valer. -->
                 <td class="w-full min-w-[240px] max-w-0 px-4 py-3">
                   <div class="flex items-center gap-3">
-                    <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-fill text-subhead font-semibold text-label-2">
-                      {{ iniciais(user.nome) }}
-                    </span>
+                    <FotoDaConta :nome="user.nome" :src="fotoDe(user)" :tamanho="36" />
                     <button type="button" class="min-w-0 flex-1 text-left" :title="`Abrir todas as opções de ${user.nome}`" @click="userAcoes = user">
                       <span class="block truncate text-subhead font-medium hover:text-accent hover:underline">{{ user.nome }}</span>
                       <span class="block truncate text-footnote text-label-2">{{ user.email }}</span>
@@ -740,14 +772,27 @@ const iniciais = (nome: string) => nome.charAt(0).toUpperCase();
     <!-- FOLHA DE AÇÕES: todas as opções do usuário juntas (celular e computador) -->
     <UiSheet :aberto="!!userAcoes" :titulo="userAcoes?.nome || ''" :subtitulo="userAcoes?.email" largura="sm" @fechar="userAcoes = null">
       <div v-if="userAcoes" class="space-y-6">
+        <UiSection v-if="podeTerFoto(userAcoes)" titulo="Foto">
+          <FotoDaConta
+            :nome="userAcoes.nome"
+            :src="fotoDe(userAcoes)"
+            :tamanho="72"
+            editavel
+            :ocupado="trocandoFoto"
+            @trocar="(f) => userAcoes && trocarFoto(userAcoes, f)"
+            @erro="(m) => (erroFoto = m)"
+          />
+          <p v-if="erroFoto" role="alert" class="mt-2 text-footnote text-danger">{{ erroFoto }}</p>
+        </UiSection>
         <UiSection :titulo="`Dispositivos (${dispositivosDe(userAcoes).length})`" lista>
-          <UiRow v-for="p in dispositivosDe(userAcoes)" :key="p.tipo" clicavel chevron @click="acao((u) => (userAcesso = u))">
+          <UiRow v-for="p in dispositivosDe(userAcoes)" :key="p.liberadoId ? `l${p.liberadoId}` : p.tipo" clicavel chevron @click="acao((u) => (userAcesso = u))">
             <template #icone>
               <component :is="ICONE_APARELHO[p.tipo]" :class="p.expirado ? 'text-label-3' : 'text-success'" />
             </template>
             <span class="flex items-center gap-2">
               <span class="truncate text-body text-label">{{ p.aparelhoNome || 'aparelho sem nome' }}</span>
-              <UiBadge v-if="p.expirado" tom="warning">Parado</UiBadge>
+              <UiBadge v-if="p.liberadoId" tom="success">Liberado</UiBadge>
+              <UiBadge v-else-if="p.expirado" tom="warning">Parado</UiBadge>
               <UiBadge v-else tom="success">Conectado</UiBadge>
             </span>
             <span class="block truncate text-footnote text-label-2">

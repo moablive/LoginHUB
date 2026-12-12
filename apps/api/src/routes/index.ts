@@ -218,6 +218,9 @@ orgRouter.delete('/users/:id/vinculo/convite', exigirUsuarioNoEscopo('id') as an
 orgRouter.delete('/users/:id/vinculo', exigirUsuarioNoEscopo('id') as any, VinculoController.desvincular as any);
 // -- Liberação do aparelho pelo admin (db/031, 12/12/2026): CPF + senha no celular novo abrem o pedido.
 orgRouter.get('/apps/:id/liberacoes', exigirAppNoEscopo(doParam) as any, VinculoController.listarLiberacoes as any);
+// Foto da conta (12/12/2026): a do RH do app, pelo CPF (FotoService, LOGIN_FOTOS_URLS).
+orgRouter.get('/apps/:id/fotos', exigirAppNoEscopo(doParam) as any, VinculoController.listarFotos as any);
+orgRouter.put('/apps/:id/usuarios/:usuarioId/foto', exigirAppNoEscopo(doParam) as any, VinculoController.trocarFoto as any);
 orgRouter.post('/liberacoes/:lid/liberar', exigirAppNoEscopo(doCorpo) as any, VinculoController.liberarAparelho as any);
 orgRouter.post('/liberacoes/:lid/recusar', exigirAppNoEscopo(doCorpo) as any, VinculoController.recusarAparelho as any);
 

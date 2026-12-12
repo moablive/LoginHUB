@@ -1,6 +1,6 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { db } from '@loginhub/database';
-import { liberacoesAparelho, usuarios } from '@loginhub/schema';
+import { aparelhosLiberados, liberacoesAparelho, usuarios } from '@loginhub/schema';
 import type { AparelhoDoLogin, LiberacaoDeAparelho } from '@loginhub/schema';
 import { and, desc, eq, gt, isNull, lt, sql } from 'drizzle-orm';
 import { aparelhoService } from './AparelhoService';
@@ -10,7 +10,7 @@ import { aparelhoService } from './AparelhoService';
  * "depois de digitar CPF + CPF ele deve enviar o pedido de liberar pelo LoginHUB da Sul
  * Alimentos e, se já tiver liberado, não deve pedir novamente").
  *
- * Só no CELULAR, só conta de CPF, só em app com `aplicativos.liberacao_aparelho`:
+ * Só conta de CPF, só em app com `aplicativos.liberacao_aparelho` (celular e computador desde db/032, abaixo):
  *   1. CPF + senha num celular que ainda não é confiável abrem um pedido (um por
  *      aparelho: logar de novo no mesmo celular reaproveita o pedido aberto).
  *   2. O app é avisado por webhook (`LOGIN_LIBERACAO_WEBHOOKS`) e um admin do app libera
@@ -20,6 +20,11 @@ import { aparelhoService } from './AparelhoService';
  *      só com CPF + CPF, sem pedido. Se o celular fechou antes, o próximo CPF + CPF dele
  *      encontra o pedido liberado e entra direto.
  *
+ * Desde a revisão do mesmo dia (db/032, "eu posso liberar quantos dispositivos quiser; deve ficar registrado no
+ * LoginHUB"), vale no celular E no computador, e cada aparelho liberado ganha uma linha em `aparelhos_liberados`,
+ * sem limite por conta e fora da regra das vagas: entra com CPF + CPF enquanto o admin não o remover. Logout não
+ * remove. Telegram e cofre do hub seguem nas vagas de sempre (AparelhoService).
+ *
  * A liberação faz o papel do segundo fator: quem sabe só o CPF não entra sem um admin
  * olhar o nome do aparelho, o IP e a hora e decidir. Por isso o pedido não abre nada
  * sozinho e o limite de pedidos abertos por conta segura quem tentar encher a fila.
@@ -28,6 +33,13 @@ import { aparelhoService } from './AparelhoService';
 const PEDIDO_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_ABERTOS_POR_CONTA = 5;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const CONFIANCA_RE = /^[A-Za-z0-9_-]{43}$/;
+const hashDaChave = (chave: string): string => createHash('sha256').update(chave).digest('hex');
+
+/** Vagas que passam pela liberação (db/032): o celular e o computador. Telegram e cofre, não. */
+export const tipoLiberavel = (tipo: string): boolean => tipo === 'celular' || tipo === 'celular2' || tipo === 'computador';
+/** Na lista de liberados o segundo celular do motorista é só "celular": não há vaga, há aparelhos. */
+const tipoDaLista = (tipo: string): string => (tipo === 'computador' ? 'computador' : 'celular');
 
 type Linha = typeof liberacoesAparelho.$inferSelect;
 type Conta = { id: number; nome: string; email: string };
@@ -124,7 +136,7 @@ export class LiberacaoService {
      * O celular troca o pedido liberado por sessão, UMA vez. Pendente → LIBERACAO_PENDENTE;
      * recusado → LIBERACAO_RECUSADA; vencido, já usado ou de outro aparelho → CHALLENGE_INVALIDO.
      */
-    async consumir(id: unknown, usuarioId: number, aparelhoId: string | null | undefined): Promise<void> {
+    async consumir(id: unknown, usuarioId: number, aparelhoId: string | null | undefined): Promise<{ por: string | null }> {
         const l = await this.porId(id);
         if (!l || l.usuarioId !== usuarioId || l.consumidoEm || !aparelhoId || l.aparelhoId !== aparelhoId) throw new Error('CHALLENGE_INVALIDO');
         const estado = estadoDe(l);
@@ -135,6 +147,46 @@ export class LiberacaoService {
             .where(and(eq(liberacoesAparelho.id, l.id), isNull(liberacoesAparelho.consumidoEm)))
             .returning({ id: liberacoesAparelho.id });
         if (!ok.length) throw new Error('CHALLENGE_INVALIDO');
+        return { por: l.aprovadoPor ?? null };
+    }
+
+    // ------------------------------------------------- aparelhos liberados (db/032)
+
+    /** Este aparelho foi liberado para a conta e apresenta a chave dele? Marca o acesso. */
+    async liberado(conta: { id: number }, aparelho: AparelhoDoLogin, chave: unknown): Promise<boolean> {
+        if (!aparelho.id || typeof chave !== 'string' || !CONFIANCA_RE.test(chave)) return false;
+        const [l] = await db.select().from(aparelhosLiberados).where(and(
+            eq(aparelhosLiberados.usuarioId, conta.id), eq(aparelhosLiberados.aparelhoId, aparelho.id), isNull(aparelhosLiberados.removidoEm),
+        )).limit(1);
+        if (!l?.confiancaHash || l.confiancaHash.length !== 64) return false;
+        if (!timingSafeEqual(Buffer.from(hashDaChave(chave), 'hex'), Buffer.from(l.confiancaHash, 'hex'))) return false;
+        await db.update(aparelhosLiberados).set({ ultimoAcesso: new Date(), ...(aparelho.ip ? { ip: aparelho.ip } : {}), ...(aparelho.nome ? { aparelhoNome: aparelho.nome } : {}) })
+            .where(eq(aparelhosLiberados.id, l.id));
+        return true;
+    }
+
+    /**
+     * Pedido liberado acabou de virar sessão: o aparelho entra na lista (ou ganha chave nova, se já estava) e a
+     * chave sai UMA vez. Aqui fica só o sha256.
+     */
+    async registrarLiberado(conta: { id: number; app_id: number | null }, aparelho: AparelhoDoLogin, por: string | null): Promise<string> {
+        if (!aparelho.id) throw new Error('APARELHO_DESCONHECIDO');
+        const chave = randomBytes(32).toString('base64url');
+        const agora = new Date();
+        const atualizou = await db.update(aparelhosLiberados).set({
+            confiancaHash: hashDaChave(chave), aparelhoNome: aparelho.nome, ip: aparelho.ip, ultimoAcesso: agora,
+            liberadoEm: agora, liberadoPor: por?.slice(0, 255) ?? null,
+        }).where(and(
+            eq(aparelhosLiberados.usuarioId, conta.id), eq(aparelhosLiberados.aparelhoId, aparelho.id), isNull(aparelhosLiberados.removidoEm),
+        )).returning({ id: aparelhosLiberados.id });
+        if (!atualizou.length) {
+            await db.insert(aparelhosLiberados).values({
+                usuarioId: conta.id, appId: conta.app_id ?? 0, aparelhoId: aparelho.id, aparelhoNome: aparelho.nome,
+                tipo: tipoDaLista(aparelho.tipo), ip: aparelho.ip, confiancaHash: hashDaChave(chave),
+                liberadoEm: agora, liberadoPor: por?.slice(0, 255) ?? null, ultimoAcesso: agora,
+            });
+        }
+        return chave;
     }
 
     /** Painel: os abertos primeiro, depois os últimos decididos (com `?usuario=`, só os dessa conta). */

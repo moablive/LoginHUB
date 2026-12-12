@@ -55,7 +55,9 @@ const VAGAS: { tipo: TipoAparelho; rotulo: string; icone: typeof DevicePhoneMobi
   // "Meu cofre" do hub (24/11/2026, db/019): só aparece quando a pessoa entrou por lá.
   { tipo: 'cofre', rotulo: 'Cofre do LoginHUB', icone: LockClosedIcon },
 ];
-const vaga = (tipo: TipoAparelho): Preso | null => dados.value.presos.find((p) => p.tipo === tipo) ?? null;
+const vaga = (tipo: TipoAparelho): Preso | null => dados.value.presos.find((p) => p.tipo === tipo && !p.liberadoId) ?? null;
+// Aparelhos liberados por admin (db/032, 12/12/2026): sem vaga, quantos o admin quiser; cada um com o próprio Remover.
+const liberados = computed(() => dados.value.presos.filter((p) => !!p.liberadoId));
 // Celular e computador sempre (livre ou ocupada); Telegram só quando ocupada.
 const vagasVisiveis = computed(() => VAGAS.filter((v) => (v.tipo !== 'telegram' && v.tipo !== 'cofre' && v.tipo !== 'celular2') || vaga(v.tipo)));
 const historico = computed(() => dados.value.registro);
@@ -194,7 +196,7 @@ async function liberar() {
   liberando.value = true;
   erro.value = '';
   try {
-    await aparelhoApi.liberar(p.usuarioId, 'painel do hub', props.appId, p.tipo);
+    await aparelhoApi.liberar(p.usuarioId, 'painel do hub', props.appId, p.tipo, p.liberadoId);
     emit('recarregar');
     await carregar();
   } catch {
@@ -264,6 +266,29 @@ async function liberar() {
         <p class="px-4 pb-3 text-footnote text-label-2">
           A pessoa abre o link no celular, digita o CPF e ativa a biometria. Esse celular passa a ser a chave da conta: entra
           pela digital ou rosto e aprova o computador pelo QR. Um link novo troca o celular vinculado.
+        </p>
+      </UiSection>
+
+      <UiSection v-if="ehCpf && liberados.length" :titulo="`Aparelhos liberados (${liberados.length})`" lista>
+        <div v-for="p in liberados" :key="p.liberadoId" class="flex flex-wrap items-center gap-3 px-4 py-3">
+          <component :is="p.tipo === 'computador' ? ComputerDesktopIcon : DevicePhoneMobileIcon" class="h-7 w-7 shrink-0 text-success" />
+          <div class="min-w-0 flex-1">
+            <p class="flex flex-wrap items-center gap-2 text-subhead font-medium">
+              {{ p.aparelhoNome || 'aparelho sem nome' }}
+              <UiBadge tom="success">Liberado</UiBadge>
+            </p>
+            <p class="text-footnote text-label-2">
+              {{ p.tipo === 'computador' ? 'Computador' : 'Celular' }}<template v-if="p.ip"> · IP <span class="font-mono">{{ p.ip }}</span></template>
+              · liberado {{ dataHora(p.desde) }}<template v-if="p.liberadoPor"> por {{ p.liberadoPor }}</template> · último acesso {{ quando(p.ultimoAcesso) }}
+            </p>
+          </div>
+          <UiButton variante="plain" tamanho="small" :carregando="liberando && aLiberar?.liberadoId === p.liberadoId" @click="aLiberar = p">
+            <LockOpenIcon class="h-4 w-4 text-danger" />
+            <span class="text-danger">Remover</span>
+          </UiButton>
+        </div>
+        <p class="px-4 py-3 text-footnote text-label-2">
+          Cada aparelho liberado entra com CPF + senha, sem código. Sair do app não tira o aparelho daqui; Remover tira e a sessão dele cai em até 1 minuto.
         </p>
       </UiSection>
 
@@ -359,13 +384,15 @@ async function liberar() {
     :aberto="!!aLiberar"
     tom="warning"
     :icone="LockOpenIcon"
-    :titulo="user && aLiberar ? `Liberar o ${aLiberar.tipo} de ${user.nome}?` : ''"
+    :titulo="user && aLiberar ? (aLiberar.liberadoId ? `Remover “${aLiberar.aparelhoNome || 'aparelho sem nome'}” de ${user.nome}?` : `Liberar o ${aLiberar.tipo} de ${user.nome}?`) : ''"
     :mensagem="
       aLiberar
-        ? `A vaga de ${aLiberar.tipo} sai de “${aLiberar.aparelhoNome || 'aparelho sem nome'}” e a sessão dele cai em até 1 minuto. A outra vaga não muda.`
+        ? aLiberar.liberadoId
+          ? 'O aparelho sai da lista de liberados e a sessão dele cai em até 1 minuto. Para entrar de novo, ele pede liberação outra vez.'
+          : `A vaga de ${aLiberar.tipo} sai de “${aLiberar.aparelhoNome || 'aparelho sem nome'}” e a sessão dele cai em até 1 minuto. A outra vaga não muda.`
         : ''
     "
-    confirmar="Liberar"
+    :confirmar="aLiberar?.liberadoId ? 'Remover' : 'Liberar'"
     :carregando="liberando"
     texto-carregando="Liberando…"
     @fechar="aLiberar = null"

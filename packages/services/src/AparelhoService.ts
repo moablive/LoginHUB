@@ -1,5 +1,5 @@
 import { db } from '@loginhub/database';
-import { usuarios, usuarios2fa, niveisAcesso, usuariosAparelho, usuariosPasskeys, loginAparelhos, AparelhoDoLogin, AparelhosDoApp, LoginAparelhoEvento, TipoAparelho } from '@loginhub/schema';
+import { usuarios, usuarios2fa, niveisAcesso, usuariosAparelho, usuariosPasskeys, loginAparelhos, aparelhosLiberados, AparelhoDoLogin, AparelhosDoApp, LoginAparelhoEvento, TipoAparelho } from '@loginhub/schema';
 import { and, eq, ne, desc, lt, or, sql, inArray, isNull } from 'drizzle-orm';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 
@@ -111,11 +111,19 @@ export class AparelhoService {
         return linha ?? null;
     }
 
-    /** O token deste aparelho ainda tem vaga? (revogação por aparelho, ver `pisoDeSessao`). */
+    /** O token deste aparelho ainda tem vaga — ou é de um aparelho liberado (db/032)? (revogação por aparelho, ver `pisoDeSessao`). */
     async vinculoExiste(usuarioId: number, aparelhoId: string): Promise<boolean> {
         const [linha] = await db.select({ u: usuariosAparelho.usuarioId }).from(usuariosAparelho)
             .where(and(eq(usuariosAparelho.usuarioId, usuarioId), eq(usuariosAparelho.aparelhoId, aparelhoId))).limit(1);
-        return !!linha;
+        return !!linha || this.liberadoAtivo(usuarioId, aparelhoId);
+    }
+
+    /** Aparelho liberado por admin e ainda não removido (db/032): vale como vaga para a sessão. */
+    private async liberadoAtivo(usuarioId: number, aparelhoId: string): Promise<boolean> {
+        const [l] = await db.select({ id: aparelhosLiberados.id }).from(aparelhosLiberados).where(and(
+            eq(aparelhosLiberados.usuarioId, usuarioId), eq(aparelhosLiberados.aparelhoId, aparelhoId), isNull(aparelhosLiberados.removidoEm),
+        )).limit(1);
+        return !!l;
     }
 
     async registrar(e: {
@@ -335,13 +343,21 @@ export class AparelhoService {
         if (!ehContaDeCpf(user.email)) return true;
         if (!apa) {
             const [algum] = await db.select({ u: usuariosAparelho.usuarioId }).from(usuariosAparelho).where(eq(usuariosAparelho.usuarioId, user.id)).limit(1);
-            return !algum;
+            const [liberado] = await db.select({ id: aparelhosLiberados.id }).from(aparelhosLiberados)
+                .where(and(eq(aparelhosLiberados.usuarioId, user.id), isNull(aparelhosLiberados.removidoEm))).limit(1);
+            return !algum && !liberado;
         }
         const tocou = await db.update(usuariosAparelho)
             .set({ ultimoAcesso: new Date(), ...(ip ? { ip } : {}) })
             .where(and(eq(usuariosAparelho.usuarioId, user.id), eq(usuariosAparelho.aparelhoId, apa)))
             .returning({ u: usuariosAparelho.usuarioId });
-        return tocou.length > 0;
+        if (tocou.length > 0) return true;
+        // Aparelho liberado (db/032): renova enquanto o admin não o remover.
+        const liberado = await db.update(aparelhosLiberados)
+            .set({ ultimoAcesso: new Date(), ...(ip ? { ip } : {}) })
+            .where(and(eq(aparelhosLiberados.usuarioId, user.id), eq(aparelhosLiberados.aparelhoId, apa), isNull(aparelhosLiberados.removidoEm)))
+            .returning({ id: aparelhosLiberados.id });
+        return liberado.length > 0;
     }
 
     /**
@@ -373,7 +389,28 @@ export class AparelhoService {
      * Botão "Liberar" do app, por vaga (`tipo`) ou as duas (sem `tipo`).
      * `appId` amarra: um app não solta conta de outro.
      */
-    async liberar(usuarioId: number, appId: number, por: string, tipo?: TipoAparelho): Promise<void> {
+    async liberar(usuarioId: number, appId: number, por: string, tipo?: TipoAparelho, liberadoId?: number): Promise<void> {
+        // Aparelho liberado (db/032): com `liberadoId`, remove só aquele; sem, os do tipo pedido (celular cobre o
+        // segundo celular). É o Remover do painel do hub e o Liberar/Remover da tela do app.
+        const tipoLib = tipo ? (tipo === 'computador' ? 'computador' : tipo === 'celular' || tipo === 'celular2' ? 'celular' : null) : undefined;
+        const removidos = tipoLib === null ? [] : await db.update(aparelhosLiberados)
+            .set({ removidoEm: new Date(), removidoPor: por.slice(0, 255) })
+            .where(and(
+                eq(aparelhosLiberados.usuarioId, usuarioId), eq(aparelhosLiberados.appId, appId), isNull(aparelhosLiberados.removidoEm),
+                ...(liberadoId ? [eq(aparelhosLiberados.id, liberadoId)] : tipoLib ? [eq(aparelhosLiberados.tipo, tipoLib)] : []),
+            ))
+            .returning();
+        for (const r of removidos as Array<typeof aparelhosLiberados.$inferSelect>) {
+            await this.registrar({
+                appId, usuarioId, conta: null, evento: 'liberado',
+                aparelho: { id: r.aparelhoId, nome: r.aparelhoNome, ip: r.ip, tipo: r.tipo as TipoAparelho }, detalhe: `aparelho liberado removido por ${por}`,
+            });
+        }
+        if (liberadoId) {
+            if (!removidos.length) throw new Error('APARELHO_NAO_ENCONTRADO');
+            return;
+        }
+
         const soltos = await db.delete(usuariosAparelho)
             .where(and(
                 eq(usuariosAparelho.usuarioId, usuarioId),
@@ -381,7 +418,8 @@ export class AparelhoService {
                 ...(tipo ? [eq(usuariosAparelho.tipo, tipo)] : []),
             ))
             .returning();
-        if (!soltos.length) throw new Error('APARELHO_NAO_ENCONTRADO');
+        if (!soltos.length && !removidos.length) throw new Error('APARELHO_NAO_ENCONTRADO');
+        if (!soltos.length) return;
         // Celular liberado pelo escritório (perdeu, trocou): a biometria vinculada
         // àquela vaga cai junto (db/030) — o aparelho antigo não entra mais.
         const vagasDeCelular = (soltos as Vinculo[]).map((v) => v.tipo).filter((t) => t === 'celular' || t === 'celular2');
@@ -422,13 +460,34 @@ export class AparelhoService {
           .orderBy(desc(loginAparelhos.criadoEm))
           .limit(limite);
 
+        // Aparelhos liberados por admin (db/032): entram na mesma lista, um por aparelho, com o id para Remover.
+        const liberados = await db.select({
+            liberadoId: aparelhosLiberados.id, usuarioId: aparelhosLiberados.usuarioId, nome: usuarios.nome, conta: usuarios.email,
+            tipo: aparelhosLiberados.tipo, aparelhoNome: aparelhosLiberados.aparelhoNome, ip: aparelhosLiberados.ip,
+            liberadoEm: aparelhosLiberados.liberadoEm, ultimoAcesso: aparelhosLiberados.ultimoAcesso, liberadoPor: aparelhosLiberados.liberadoPor,
+        }).from(aparelhosLiberados)
+          .innerJoin(usuarios, eq(usuarios.id, aparelhosLiberados.usuarioId))
+          .where(and(
+              eq(aparelhosLiberados.appId, appId), isNull(aparelhosLiberados.removidoEm),
+              ...(usuarioId ? [eq(aparelhosLiberados.usuarioId, usuarioId)] : []),
+          ))
+          .orderBy(usuarios.nome, desc(aparelhosLiberados.liberadoEm));
+
         return {
-            presos: presos.map(({ confiancaHash, ...p }: typeof presos[number]) => ({
-                ...p, tipo: p.tipo as TipoAparelho, desde: p.desde.toISOString(), ultimoAcesso: p.ultimoAcesso.toISOString(),
-                expirado: this.expirado({ tipo: p.tipo, ultimoAcesso: p.ultimoAcesso }),
-                // O hash nunca sai daqui: o painel só fica sabendo se o aparelho é registrado.
-                confiavel: !!confiancaHash,
-            })),
+            presos: [
+                ...presos.map(({ confiancaHash, ...p }: typeof presos[number]) => ({
+                    ...p, tipo: p.tipo as TipoAparelho, desde: p.desde.toISOString(), ultimoAcesso: p.ultimoAcesso.toISOString(),
+                    expirado: this.expirado({ tipo: p.tipo, ultimoAcesso: p.ultimoAcesso }),
+                    // O hash nunca sai daqui: o painel só fica sabendo se o aparelho é registrado.
+                    confiavel: !!confiancaHash,
+                })),
+                ...liberados.map((l: typeof liberados[number]) => ({
+                    usuarioId: l.usuarioId, nome: l.nome, conta: l.conta, tipo: l.tipo as TipoAparelho,
+                    aparelhoNome: l.aparelhoNome, ip: l.ip, desde: l.liberadoEm.toISOString(),
+                    ultimoAcesso: (l.ultimoAcesso ?? l.liberadoEm).toISOString(),
+                    expirado: false, confiavel: true, liberadoId: l.liberadoId, liberadoPor: l.liberadoPor,
+                })),
+            ],
             registro: registro.map((r: typeof registro[number]) => ({
                 ...r, evento: r.evento as LoginAparelhoEvento, tipo: (r.tipo as TipoAparelho | null) ?? null, criadoEm: r.criadoEm.toISOString(),
             })),

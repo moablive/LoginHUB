@@ -854,16 +854,27 @@ export const aparelhoApi = {
     return data;
   },
   /** `tipo`: solta só a vaga do celular ou do computador; sem ele, as duas. */
-  liberar: async (usuarioId: number | string, por: string, appId?: string, tipo?: 'celular' | 'celular2' | 'computador' | 'telegram' | 'cofre'): Promise<void> => {
+  /** `liberadoId` (db/032): remove só aquele aparelho liberado. */
+  liberar: async (usuarioId: number | string, por: string, appId?: string, tipo?: 'celular' | 'celular2' | 'computador' | 'telegram' | 'cofre', liberadoId?: number): Promise<void> => {
     await api.post(`/admin/aparelhos/${usuarioId}/liberar`, {
       por,
       ...(appId ? { app_id: Number(appId) } : {}),
       ...(tipo ? { tipo } : {}),
+      ...(liberadoId ? { liberado_id: liberadoId } : {}),
     });
   },
 };
 
 /** Liberação do aparelho (db/031): CPF + senha num celular novo esperam um admin liberar. */
+/** Foto da conta (12/12/2026): a do cadastro do app (RH da Sul), pelo CPF. */
+export const fotoApi = {
+  getByAppId: async (appId: string): Promise<{ suportado: boolean; fotos: Record<string, string> }> =>
+    (await api.get(`/admin/apps/${appId}/fotos`)).data,
+  trocar: async (appId: string, usuarioId: number | string, foto: string | null): Promise<void> => {
+    await api.put(`/admin/apps/${appId}/usuarios/${usuarioId}/foto`, { foto });
+  },
+};
+
 export const liberacaoApi = {
   /** Os abertos primeiro; com `usuarioId`, só os dessa conta. */
   getByAppId: async (appId: string, usuarioId?: number | string): Promise<LiberacaoDeAparelho[]> => {

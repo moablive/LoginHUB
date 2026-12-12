@@ -1,5 +1,5 @@
 import { Request, Response } from 'express';
-import { AuthService, aparelhoService, liberacaoService, vinculoService } from '@loginhub/services';
+import { AuthService, aparelhoService, fotoService, liberacaoService, vinculoService } from '@loginhub/services';
 import { escopoDe, ipDoCliente } from '@loginhub/middlewares';
 
 // ==========================================
@@ -44,6 +44,18 @@ const responder = (res: Response, err: unknown, acao: string) => {
             return res.status(403).json({ error: e.message, message: 'O escritório recusou a liberação deste celular.' });
         case 'LIBERACAO_NAO_ENCONTRADA':
             return res.status(404).json({ error: e.message, message: 'Pedido de liberação não encontrado.' });
+        case 'FOTO_NAO_SUPORTADA':
+            return res.status(404).json({ error: e.message, message: 'Este app não tem foto de conta.' });
+        case 'FOTO_INVALIDA':
+            return res.status(400).json({ error: e.message, message: 'Foto inválida ou grande demais. Escolha outra imagem.' });
+        case 'FOTO_SO_CPF':
+            return res.status(400).json({ error: e.message, message: 'A foto vale para as contas de CPF (a ficha do RH é ligada pelo CPF).' });
+        case 'SEM_FICHA_NO_APP':
+            return res.status(404).json({ error: e.message, message: 'Este CPF não tem ficha no RH do app. Cadastre a pessoa no RH primeiro.' });
+        case 'APP_FORA_DO_AR':
+            return res.status(502).json({ error: e.message, message: 'O app não respondeu. Tente de novo em instantes.' });
+        case 'USUARIO_NAO_ENCONTRADO':
+            return res.status(404).json({ error: e.message, message: 'Usuário não encontrado neste app.' });
         case 'LIBERACAO_DECIDIDA':
             return res.status(409).json({ error: e.message, message: 'Este pedido já foi decidido ou venceu.' });
         case 'USUARIO_INVALIDO':
@@ -225,6 +237,32 @@ export class VinculoController {
             return res.status(200).json(await liberacaoService.listar(appId, Number.isInteger(usuario) && usuario > 0 ? usuario : undefined));
         } catch (err) {
             return responder(res, err, 'listarLiberacoes');
+        }
+    }
+
+    /** GET /admin/apps/:id/fotos — `{ suportado, fotos: { [usuarioId]: url } }` (foto do RH do app, pelo CPF). */
+    static async listarFotos(req: Request<{ id: string }>, res: Response) {
+        try {
+            const appId = idDoParam(req);
+            if (!appId) return res.status(400).json({ error: 'APP_INVALIDO' });
+            res.setHeader('Cache-Control', 'no-store');
+            const suportado = fotoService.suportado(appId);
+            return res.status(200).json({ suportado, fotos: suportado ? await fotoService.doApp(appId) : {} });
+        } catch (err) {
+            return responder(res, err, 'listarFotos');
+        }
+    }
+
+    /** PUT /admin/apps/:id/usuarios/:usuarioId/foto `{ foto: data URL | null }` — grava no RH do app. */
+    static async trocarFoto(req: Request<{ id: string; usuarioId: string }>, res: Response) {
+        try {
+            const appId = idDoParam(req as unknown as Request<{ id: string }>);
+            const usuarioId = Number(req.params.usuarioId);
+            if (!appId || !Number.isInteger(usuarioId) || usuarioId <= 0) return res.status(400).json({ error: 'PARAMETRO_INVALIDO' });
+            await fotoService.trocar(appId, usuarioId, req.body?.foto ?? null, quemFez(req as unknown as Request));
+            return res.status(200).json({ ok: true });
+        } catch (err) {
+            return responder(res, err, 'trocarFoto');
         }
     }
 

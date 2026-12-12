@@ -718,6 +718,9 @@ export interface AparelhosDoApp {
         expirado: boolean;
         /** Aparelho registrado (db/021): entra só com CPF + CPF, sem o código do 2FA. */
         confiavel: boolean;
+        /** Aparelho liberado por admin (db/032): id da linha (para Remover) e quem liberou. Sem isto, é vaga. */
+        liberadoId?: number;
+        liberadoPor?: string | null;
     }>;
     registro: Array<{
         id: number;

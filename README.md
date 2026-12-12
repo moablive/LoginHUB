@@ -806,30 +806,46 @@ biometria, feita com a mesma passkey da seção acima, presa a uma vaga de apare
 - O *Resetar 2FA* revoga todas as passkeys da conta, inclusive a vinculada.
 - Número errado na aprovação recusa o pedido e fica no registro de aparelhos.
 
-### 📱 Liberação do celular pelo admin (`/admin/.../liberacoes`) — desde 12/12/2026
+### 🖼️ Foto da conta (a do cadastro do app) — desde 12/12/2026
+
+Pedido do dono da Sul Alimentos: "no LoginHUB precisa ter a opção de adicionar a foto igual o RH tem, para manter o
+padrão entre os apps"; escolha dele: **uma foto só**. O hub **não guarda foto**: em app configurado em
+`LOGIN_FOTOS_URLS` (hoje `2=https://api.sulalimentos.com/api/rh-hub`, chave `LOGIN_BLOQUEIO_WEBHOOK_KEY`), a lista de
+usuários mostra a foto do RH do app e a ficha (⋯) ganha **Foto** com **Adicionar/Trocar foto** e **Remover**, ligada
+pelo login de CPF. Trocar no hub grava no RH; trocar no RH aparece no hub (cache de 1 min).
+Arquivos: `packages/services/src/FotoService.ts`, `GET /admin/apps/:id/fotos` e
+`PUT /admin/apps/:id/usuarios/:usuarioId/foto` (`VinculoController`), `apps/ui/src/components/users/FotoDaConta.vue`
+(recorta em quadrado de 160 px WebP no navegador, como o AvatarPicker do RH). Conta de e-mail ou CPF sem ficha no RH
+não tem foto (404 `SEM_FICHA_NO_APP`).
+
+### 📱 Liberação de aparelho pelo admin (`/admin/.../liberacoes`) — desde 12/12/2026
 
 Pedido do dono da Sul Alimentos: "depois de digitar CPF + CPF ele deve enviar o pedido de liberar pelo LoginHUB da Sul
-Alimentos e, se já tiver liberado, não deve pedir novamente". Vale só em app com **`aplicativos.liberacao_aparelho =
-TRUE`** (hoje só o app 2, Sul Alimentos), só para conta de CPF e só no **celular** (vagas `celular` e `celular2`).
-Arquivos: `db/031_liberacao_aparelho.sql`, `packages/services/src/LiberacaoService.ts`, painel
-`apps/ui/src/components/seguranca/LiberacoesPanel.vue` (na tela Usuários do app).
+Alimentos e, se já tiver liberado, não deve pedir novamente"; revisão do mesmo dia: "somente via CPF + CPF + liberação
+no LoginHUB; eu posso liberar quantos dispositivos quiser; deve ficar registrado no LoginHUB". Vale só em app com
+**`aplicativos.liberacao_aparelho = TRUE`** (hoje só o app 2, Sul Alimentos), só para conta de CPF, no **celular e no
+computador** (Telegram e cofre do hub seguem nas vagas). Arquivos: `db/031_liberacao_aparelho.sql`,
+`db/032_aparelhos_liberados.sql`, `packages/services/src/LiberacaoService.ts`, painel
+`apps/ui/src/components/seguranca/LiberacoesPanel.vue` (Usuários do app) e a seção **Aparelhos liberados** da ficha.
 
-1. CPF + senha num celular **não confiável** → `requires2FA` com `methods: ['liberacao']` e `liberacao: { id, expiresIn }`,
-   sem código do autenticador. O hub grava o pedido (`liberacoes_aparelho`, 24 h) e avisa o app por webhook
-   (`LOGIN_LIBERACAO_WEBHOOKS="2=https://api.sulalimentos.com/api/seguranca/aviso-liberacao"`, chave
+1. CPF + senha num aparelho **não liberado** → `requires2FA` com `methods: ['liberacao']` e `liberacao: { id, expiresIn }`,
+   sem código e **sem vaga** (não há `APARELHO_EM_USO`). O hub grava o pedido (`liberacoes_aparelho`, 24 h) e avisa o app
+   por webhook (`LOGIN_LIBERACAO_WEBHOOKS="2=https://api.sulalimentos.com/api/seguranca/aviso-liberacao"`, chave
    `LOGIN_BLOQUEIO_WEBHOOK_KEY` em `x-api-key`); a Sul manda o aviso no Telegram com o link do painel.
-2. O celular pergunta em `POST /auth/qr/estado` (o mesmo do QR): 202 enquanto espera. O passe vive 30 min; vencido
+2. O aparelho pergunta em `POST /auth/qr/estado` (o mesmo do QR): 202 enquanto espera. O passe vive 30 min; vencido
    (401), o app refaz CPF + senha e cai no **mesmo** pedido (um pedido aberto por aparelho).
-3. Um admin do app (ou o master) toca em **Liberar** ou **Recusar** em "Aparelhos esperando liberação". Liberado, o
-   próximo `qr/estado` devolve a sessão **e** a chave do aparelho (`aparelho_confianca`, db/021), uma vez só.
-   Recusado → 403 `LIBERACAO_RECUSADA`; o próximo login abre outro pedido.
-4. Daí em diante o mesmo celular entra só com CPF + CPF (aparelho confiável). Pedido liberado que o celular não chegou
-   a usar (fechou a tela) entra direto no próximo CPF + CPF dele, sem pedir de novo.
+3. Um admin do app (ou o master) toca em **Liberar** ou **Recusar**. Liberado, o próximo `qr/estado` devolve a sessão e a
+   chave do aparelho (`aparelho_confianca`), uma vez só, e o aparelho ganha uma linha em **`aparelhos_liberados`** (só o
+   sha256 da chave). Recusado → 403 `LIBERACAO_RECUSADA`; o próximo login abre outro pedido.
+4. Daí em diante o aparelho entra com CPF + CPF. **Quantos aparelhos o admin quiser** por conta, todos ao mesmo tempo.
+   Pedido liberado que o aparelho não chegou a usar (fechou a tela) entra direto no próximo CPF + CPF dele.
 
-- O computador não muda (código do autenticador, ou o QR do celular vinculado). Conta com celular vinculado
-  (biometria, db/030) segue a biometria: o ramo dela vem antes.
-- A confiança sai com a vaga, como no db/021: **Liberar** (soltar a vaga) na ficha, logout no aparelho ou *Resetar 2FA*
-  fazem o celular pedir liberação de novo.
+- A sessão sai presa ao aparelho (`apa`); `sessaoValida` (refresh) e `vinculoExiste` (session-floor) aceitam aparelho
+  liberado e não removido. **Logout não remove** o aparelho da lista.
+- **Remover**: na ficha (Aparelhos liberados) ou pela tela do app — `POST /admin/aparelhos/:usuarioId/liberar` com
+  `liberado_id` tira só aquele; com `tipo`, os daquele tipo. A sessão dele cai em até 1 minuto (session-floor).
+- `GET /admin/apps/:id/aparelhos` devolve os liberados junto com as vagas em `presos`, com `liberadoId` e `liberadoPor`.
+- Os aparelhos que já eram registrados (db/021) entraram como liberados na migração 032: não pedem de novo.
 - Até 5 pedidos abertos por conta (`429 LIBERACAO_LIMITE`); senha errada não abre pedido e soma na lista negra como sempre.
 - Teste: `npx tsx scripts/teste-liberacao-aparelho.ts` (API no ar; conta de CPF de teste criada e apagada pelo próprio teste).
 

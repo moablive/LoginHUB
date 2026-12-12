@@ -12,7 +12,7 @@ import { aparelhoService, ehContaDeCpf } from './AparelhoService';
 import { passkeyService } from './PasskeyService';
 import { codigoEmailService } from './CodigoEmailService';
 import { vinculoService } from './VinculoService';
-import { liberacaoService } from './LiberacaoService';
+import { liberacaoService, tipoLiberavel } from './LiberacaoService';
 
 export { TwoFactorService, twoFactorService } from './TwoFactorService';
 export { BloqueioService, bloqueioService, LIMITE_POR_IP, LIMITE_POR_CONTA } from './BloqueioService';
@@ -22,6 +22,7 @@ export { PasskeyService, passkeyService } from './PasskeyService';
 export { VinculoService, vinculoService } from './VinculoService';
 export { LiberacaoService, liberacaoService } from './LiberacaoService';
 export type { AvisoDeLiberacao } from './LiberacaoService';
+export { FotoService, fotoService } from './FotoService';
 export { MasterPasskeyService, masterPasskeyService } from './MasterPasskeyService';
 export { CofreService, cofreService } from './CofreService';
 export { CofreAnexoService, cofreAnexoService, MAX_ANEXO_BYTES } from './CofreAnexoService';
@@ -248,6 +249,15 @@ export class AuthService {
         // Vaga do cofre (24/11/2026, db/019): só quando o controller viu o Origin do próprio hub.
         const tipo = navegador?.telegram === true ? 'telegram' : navegador?.cofre === true ? 'cofre' : aparelhoService.tipoDe(navegador?.userAgent, navegador?.mobile, data.aparelho_nome);
         const aparelho = aparelhoService.normalizar(data.aparelho_id, data.aparelho_nome, ip, tipo);
+
+        // Liberação pelo hub (12/12/2026, db/031 e db/032, pedido do dono da Sul: "somente via CPF + CPF + liberação
+        // no LoginHUB; eu posso liberar quantos dispositivos quiser"): em app com `liberacao_aparelho`, a conta de
+        // CPF no celular e no computador não usa código nem vaga — cada aparelho liberado por um admin entra com
+        // CPF + CPF; o resto abre um pedido. Vem antes de tudo (vagas, biometria, autenticador).
+        if (user.app_liberacao_aparelho && ehContaDeCpf(user.email) && tipoLiberavel(tipo)) {
+            return this.loginPorLiberacao(user, aparelho, data.aparelho_confianca);
+        }
+
         await aparelhoService.conferir(user, aparelho);
 
         // Vincular dispositivo (10/12/2026, db/030, "iToken" da Sul): conta de CPF com o
@@ -264,23 +274,6 @@ export class AuthService {
                 return this.emitirSessao(user, 86400, await aparelhoService.prender(user, aparelho));
             }
             return this.emitirChallengeQr(user.id, user.app_id ? user.app_id.toString() : '0', aparelho);
-        }
-
-        // Liberação do aparelho pelo hub (12/12/2026, db/031, Sul): no CELULAR, conta de CPF de
-        // app com `liberacao_aparelho` não digita o código do autenticador. Aparelho confiável
-        // (já liberado ou que já fez login completo, db/021) entra com CPF + CPF; o resto abre
-        // um pedido que um admin libera no painel. Pedido já liberado (o celular fechou antes de
-        // perguntar) entra direto: "se já tiver liberado não deve pedir novamente".
-        if (user.app_liberacao_aparelho && ehContaDeCpf(user.email) && (tipo === 'celular' || tipo === 'celular2')) {
-            if (await aparelhoService.confiavel(user, aparelho, data.aparelho_confianca)) {
-                return this.emitirSessao(user, 86400, await aparelhoService.prender(user, aparelho));
-            }
-            const pedido = await liberacaoService.pedir(user, Number(user.app_id ?? 0), aparelho);
-            if (pedido.estado === 'liberado') {
-                await liberacaoService.consumir(pedido.id, user.id, aparelho.id);
-                return this.sessaoDeAparelhoConfiavel(user, aparelho);
-            }
-            return this.emitirChallengeLiberacao(user.id, user.app_id ? user.app_id.toString() : '0', aparelho, pedido);
         }
 
         // Senha conferiu — mas isso pode não bastar.
@@ -480,12 +473,33 @@ export class AuthService {
         return { requires2FA: true, challengeToken, expiresIn: ttl, methods: ['liberacao'], liberacao: { id: pedido.id, expiresIn: pedido.expiresIn } };
     }
 
-    /** Login completo de aparelho que acabou de ser liberado: prende a vaga e dá a chave do aparelho (db/021). */
-    private async sessaoDeAparelhoConfiavel(user: any, aparelho: AparelhoDoLogin): Promise<LoginResponseDTO> {
-        await aparelhoService.conferir(user, aparelho);
-        const sessao = await this.emitirSessao(user, 86400, await aparelhoService.prender(user, aparelho));
-        const chave = await aparelhoService.confiar(user, aparelho);
-        if (chave) sessao.aparelho_confianca = chave;
+    /** CPF + senha certos num celular ou computador de app com liberação (db/031/032). */
+    private async loginPorLiberacao(user: any, aparelho: AparelhoDoLogin, chave: unknown): Promise<LoginResponseDTO | TwoFactorChallengeResponse> {
+        if (!aparelho.id) {
+            await aparelhoService.registrar({ appId: user.app_id ?? 0, usuarioId: user.id, conta: user.email, evento: 'recusado', aparelho, detalhe: 'app sem id de aparelho' });
+            throw new Error('APARELHO_DESCONHECIDO');
+        }
+        if (await liberacaoService.liberado(user, aparelho, chave)) return this.sessaoLiberada(user, aparelho);
+        const pedido = await liberacaoService.pedir(user, Number(user.app_id ?? 0), aparelho);
+        if (pedido.estado === 'liberado') {
+            // Liberado enquanto o aparelho não perguntava (a pessoa fechou a tela): entra direto.
+            const { por } = await liberacaoService.consumir(pedido.id, user.id, aparelho.id);
+            return this.sessaoDeAparelhoRecemLiberado(user, aparelho, por);
+        }
+        return this.emitirChallengeLiberacao(user.id, user.app_id ? user.app_id.toString() : '0', aparelho, pedido);
+    }
+
+    /** Pedido liberado virando sessão: o aparelho entra na lista de liberados e recebe a chave dele, uma vez. */
+    private async sessaoDeAparelhoRecemLiberado(user: any, aparelho: AparelhoDoLogin, por: string | null): Promise<LoginResponseDTO> {
+        const chave = await liberacaoService.registrarLiberado(user, aparelho, por);
+        return this.sessaoLiberada(user, aparelho, chave);
+    }
+
+    /** Sessão de aparelho liberado: presa a ele (`apa`), sem vaga; o registro mostra a entrada. */
+    private async sessaoLiberada(user: any, aparelho: AparelhoDoLogin, chaveNova?: string): Promise<LoginResponseDTO> {
+        void aparelhoService.registrar({ appId: user.app_id ?? 0, usuarioId: user.id, conta: user.email, evento: 'entrou', aparelho, detalhe: chaveNova ? 'aparelho liberado agora' : 'aparelho liberado' });
+        const sessao = await this.emitirSessao(user, 86400, aparelho.id ?? undefined);
+        if (chaveNova) sessao.aparelho_confianca = chaveNova;
         return sessao;
     }
 
@@ -660,12 +674,13 @@ export class AuthService {
         }
         if (decoded.action !== '2fa-challenge' || !decoded.sub) throw new Error('CHALLENGE_INVALIDO');
 
+        let porLiberacao: string | null = null;
         if (decoded.met === 'qr') {
             // Aprovação pelo celular vinculado (db/030): o computador só pergunta.
             await vinculoService.consumirAprovacao(decoded.qid, Number(decoded.sub));
         } else if (decoded.met === 'liberacao') {
             // Liberação do aparelho pelo admin (db/031): o celular só pergunta.
-            await liberacaoService.consumir(decoded.lid, Number(decoded.sub), decoded.apa);
+            porLiberacao = (await liberacaoService.consumir(decoded.lid, Number(decoded.sub), decoded.apa)).por;
         } else if (decoded.met === 'email') {
             // Desafio de código de e-mail: só vale o código, e tem de ser o desta conta.
             if (!decoded.cid || !entrada.codigo) throw new Error('CODIGO_AUSENTE');
@@ -708,6 +723,12 @@ export class AuthService {
         // `telegram` (24/11/2026) só existe no desafio se o login conferiu a chave do bot.
         // `cofre` (24/11/2026) idem: só se o login veio da tela do próprio hub.
         // `celular2` (30/11/2026): o `conferir` da senha já escolheu o segundo celular do motorista.
+        // Liberação (db/032): o aparelho vai para a lista de liberados, fora das vagas.
+        if (decoded.met === 'liberacao') {
+            const ap = aparelhoService.normalizar(decoded.apa, decoded.apn, ip, decoded.apt === 'computador' ? 'computador' : 'celular');
+            return this.sessaoDeAparelhoRecemLiberado(user, ap, porLiberacao);
+        }
+
         const tipo = decoded.apt === 'computador' || decoded.apt === 'telegram' || decoded.apt === 'cofre' || decoded.apt === 'celular2' ? decoded.apt : 'celular';
         const aparelho = aparelhoService.normalizar(decoded.apa, decoded.apn, ip, tipo);
         await aparelhoService.conferir(user, aparelho);

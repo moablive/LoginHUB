@@ -4,10 +4,10 @@
  *
  *   npx tsx scripts/teste-liberacao-aparelho.ts        (na raiz do repositório, no awlsrv)
  *
- * Confere: CPF + CPF num celular novo abrem um pedido (sem código); o celular espera (202); logar de novo no
- * mesmo celular cai no MESMO pedido; o admin libera; o celular troca o pedido por sessão + chave do aparelho
- * UMA vez; com a chave, CPF + CPF entram direto; pedido liberado e não usado entra direto no próximo login;
- * recusado cai em LIBERACAO_RECUSADA; o computador continua pedindo o código; app sem a opção não muda nada.
+ * Confere (db/031 + db/032): CPF + CPF num celular ou computador novo abrem um pedido (sem código); o aparelho
+ * espera (202) e logar de novo cai no MESMO pedido; o admin libera; o pedido vira sessão + chave UMA vez e o
+ * aparelho entra na lista de liberados (sem vaga); vários aparelhos ao mesmo tempo; logout não remove; Remover
+ * um tira só ele e derruba a sessão dele; recusa; senha errada; app sem a opção volta ao código.
  */
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -16,6 +16,9 @@ import bcrypt from 'bcryptjs';
 
 const API = 'http://localhost:3005/api';
 const CPF = '99999999902';
+// Segunda conta de teste: o login tem limite de 10 tentativas em 15 min por conta (rateLimitLogin), e a primeira
+// já usa as 10. Recusa, senha errada e app sem a opção rodam nesta.
+const CPF2 = '99999999903';
 const APP = 2;
 const NIVEL_USER = 3;
 const UA_CEL = 'Mozilla/5.0 (Linux; Android 14; SM-A146M) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Mobile Safari/537.36 teste-liberacao';
@@ -46,25 +49,32 @@ async function pedir(metodo: string, caminho: string, corpo?: unknown, cab: Reco
 
 let falhas = 0;
 const caso = (nome: string, ok: boolean, extra = '') => { if (!ok) falhas++; console.log(`${ok ? 'ok   ' : 'FALHA'} ${nome}${ok || !extra ? '' : ' — ' + extra}`); };
-const login = (aparelho: string, confianca?: string, celular = true) =>
-  pedir('POST', '/auth/login', { email: CPF, password: CPF, app_id: String(APP), aparelho_id: aparelho, aparelho_nome: celular ? 'Android · SM-A146M · teste' : 'Windows · Chrome · teste', ...(confianca ? { aparelho_confianca: confianca } : {}) }, {}, celular);
+const login = (aparelho: string, confianca?: string, celular = true, cpf = CPF) =>
+  pedir('POST', '/auth/login', { email: cpf, password: cpf, app_id: String(APP), aparelho_id: aparelho, aparelho_nome: celular ? 'Android · SM-A146M · teste' : 'Windows · Chrome · teste', ...(confianca ? { aparelho_confianca: confianca } : {}) }, {}, celular);
 const estado = (challengeToken: unknown) => pedir('POST', '/auth/qr/estado', { challengeToken });
 const admin = (acao: 'liberar' | 'recusar', id: unknown) => pedir('POST', `/admin/liberacoes/${String(id)}/${acao}`, { app_id: APP }, { 'x-api-key': masterKey() });
 const idDoPedido = (r: Resposta) => String((r.corpo.liberacao as { id?: string } | undefined)?.id ?? '');
 
 let opcaoAntes = 'f';
 function limpar(): void {
-  sql(`delete from usuarios where email = '${CPF}' and app_id = ${APP}`);
-  sql(`delete from login_aparelhos where conta = '${CPF}'`);
-  sql(`delete from login_bloqueios where alvo = '${CPF}' or detalhe = '${CPF}'`);
+  for (const c of [CPF, CPF2]) {
+    sql(`delete from usuarios where email = '${c}' and app_id = ${APP}`);
+    sql(`delete from login_aparelhos where conta = '${c}'`);
+    sql(`delete from login_bloqueios where alvo = '${c}' or detalhe = '${c}'`);
+  }
 }
+const criarConta = (cpf: string): string => {
+  const novo = sql(`insert into usuarios (app_id, nivel_acesso_id, nome, email, senha_hash, status) values (${APP}, ${NIVEL_USER}, 'TESTE liberação de aparelho (apagar)', '${cpf}', '${bcrypt.hashSync(cpf, 10)}', 'ativo') returning id`).split('\n')[0]!;
+  // 2FA ativo como as contas reais (o segredo não importa: no aparelho com liberação ele não é pedido).
+  sql(`insert into usuarios_2fa (usuario_id, ativo, obrigatorio) values (${novo}, true, true)`);
+  return novo;
+};
 
 async function main(): Promise<void> {
   limpar();
   opcaoAntes = sql(`select liberacao_aparelho from aplicativos where id = ${APP}`);
-  const id = sql(`insert into usuarios (app_id, nivel_acesso_id, nome, email, senha_hash, status) values (${APP}, ${NIVEL_USER}, 'TESTE liberação de aparelho (apagar)', '${CPF}', '${bcrypt.hashSync(CPF, 10)}', 'ativo') returning id`).split('\n')[0]!;
-  // 2FA ativo como as contas reais (o segredo não importa: no celular ele não é pedido).
-  sql(`insert into usuarios_2fa (usuario_id, ativo, obrigatorio) values (${id}, true, true)`);
+  const id = criarConta(CPF);
+  const id2 = criarConta(CPF2);
   try {
     sql(`update aplicativos set liberacao_aparelho = true where id = ${APP}`);
 
@@ -95,57 +105,85 @@ async function main(): Promise<void> {
     const lib = await admin('liberar', p1);
     caso('admin libera', lib.status === 200, `${lib.status} ${JSON.stringify(lib.corpo)}`);
     const e2 = await estado(l2.corpo.challengeToken);
-    const chave = String(e2.corpo.aparelho_confianca ?? '');
-    caso('liberado: celular recebe sessão e chave do aparelho', typeof e2.corpo.token === 'string' && /^[A-Za-z0-9_-]{43}$/.test(chave), `${e2.status} ${JSON.stringify(Object.keys(e2.corpo))}`);
+    const chaveA = String(e2.corpo.aparelho_confianca ?? '');
+    const tokenA = String(e2.corpo.token ?? '');
+    caso('liberado: celular recebe sessão e chave do aparelho', !!tokenA && /^[A-Za-z0-9_-]{43}$/.test(chaveA), `${e2.status} ${JSON.stringify(Object.keys(e2.corpo))}`);
+    caso('aparelho entra na lista de liberados (sem vaga)', sql(`select count(*) from aparelhos_liberados where usuario_id = ${id} and aparelho_id = '${CEL_A}' and removido_em is null`) === '1' && sql(`select count(*) from usuarios_aparelho where usuario_id = ${id}`) === '0');
     const e3 = await estado(l2.corpo.challengeToken);
     caso('o pedido vira sessão uma vez só', e3.status === 401, String(e3.status));
     const dupla = await admin('liberar', p1);
     caso('liberar de novo o mesmo pedido é recusado', dupla.status === 409, String(dupla.status));
 
-    // 7. Com a chave, CPF + CPF entram direto.
-    const l3 = await login(CEL_A, chave);
+    // 7. Com a chave, CPF + CPF entram direto; a sessão renova.
+    const l3 = await login(CEL_A, chaveA);
     caso('celular liberado entra só com CPF + CPF (não pede de novo)', typeof l3.corpo.token === 'string' && !l3.corpo.requires2FA, JSON.stringify(l3.corpo).slice(0, 160));
+    const rf = await pedir('POST', '/auth/refresh', {}, { Authorization: 'Bearer ' + tokenA });
+    caso('sessão do aparelho liberado renova', rf.status === 200, `${rf.status} ${JSON.stringify(rf.corpo).slice(0, 120)}`);
 
-    // 8. Computador continua no código do autenticador.
-    sql(`delete from usuarios_aparelho where usuario_id = ${id} and tipo = 'computador'`);
-    const lpc = await login(PC, undefined, false);
-    caso('computador continua pedindo o código', lpc.corpo.requires2FA === true && JSON.stringify(lpc.corpo.methods) === '["totp","backup"]', JSON.stringify(lpc.corpo));
-
-    // 9. Liberado e não usado (o celular fechou antes de perguntar): o próximo login entra direto.
-    sql(`delete from usuarios_aparelho where usuario_id = ${id}`);
+    // 8. Segundo celular, de qualquer nível: também pede liberação (não é recusado por vaga ocupada).
     const l4 = await login(CEL_B);
     const p4 = idDoPedido(l4);
+    caso('segundo celular pede liberação (sem "vaga ocupada")', !!p4 && p4 !== p1, `${l4.status} ${JSON.stringify(l4.corpo)}`);
     await admin('liberar', p4);
+    // 9. Liberado e não usado (a pessoa fechou a tela): o próximo login entra direto, com a chave.
     const l5 = await login(CEL_B);
-    caso('pedido liberado entra direto no próximo login, com a chave', typeof l5.corpo.token === 'string' && typeof l5.corpo.aparelho_confianca === 'string', JSON.stringify(l5.corpo).slice(0, 160));
+    const chaveB = String(l5.corpo.aparelho_confianca ?? '');
+    const tokenB = String(l5.corpo.token ?? '');
+    caso('pedido liberado entra direto no próximo login, com a chave', !!tokenB && !!chaveB, JSON.stringify(l5.corpo).slice(0, 160));
+    const l6 = await login(CEL_A, chaveA);
+    caso('os dois celulares ficam liberados ao mesmo tempo', typeof l6.corpo.token === 'string', JSON.stringify(l6.corpo).slice(0, 160));
 
-    // 10. Recusa.
-    sql(`delete from usuarios_aparelho where usuario_id = ${id}`);
-    const l6 = await login(CEL_A);
-    const p6 = idDoPedido(l6);
-    caso('celular que perdeu a vaga abre pedido novo', !!p6 && p6 !== p1, JSON.stringify(l6.corpo));
-    const rec = await admin('recusar', p6);
+    // 10. Computador também passa pela liberação.
+    const lpc = await login(PC, undefined, false);
+    caso('computador novo também pede liberação (sem código)', JSON.stringify(lpc.corpo.methods) === '["liberacao"]', JSON.stringify(lpc.corpo));
+
+    // 11. A ficha mostra cada aparelho liberado.
+    const ficha = await pedir('GET', `/admin/apps/${APP}/aparelhos?usuario=${id}`, undefined, { 'x-api-key': masterKey() });
+    const presos = ((ficha.corpo.presos ?? []) as Array<{ liberadoId?: number; aparelhoNome?: string }>).filter((x) => x.liberadoId);
+    caso('ficha do hub lista os 2 aparelhos liberados', presos.length === 2, `${ficha.status} ${JSON.stringify(ficha.corpo).slice(0, 160)}`);
+
+    // 12. Logout não tira o aparelho da lista.
+    await pedir('POST', '/auth/logout', {}, { Authorization: 'Bearer ' + tokenA });
+    const l7 = await login(CEL_A, chaveA);
+    caso('depois do logout o celular continua liberado', typeof l7.corpo.token === 'string', JSON.stringify(l7.corpo).slice(0, 160));
+
+    // 13. Remover um aparelho só (pelo id): ele volta a pedir liberação; o outro não muda; a sessão dele cai.
+    const idA = Number(sql(`select id from aparelhos_liberados where usuario_id = ${id} and aparelho_id = '${CEL_A}' and removido_em is null`));
+    const rem = await pedir('POST', `/admin/aparelhos/${id}/liberar`, { por: 'teste', app_id: APP, liberado_id: idA }, { 'x-api-key': masterKey() });
+    caso('admin remove um aparelho liberado', rem.status === 200, `${rem.status} ${JSON.stringify(rem.corpo)}`);
+    const l8 = await login(CEL_A, chaveA);
+    caso('aparelho removido volta a pedir liberação', JSON.stringify(l8.corpo.methods) === '["liberacao"]', JSON.stringify(l8.corpo));
+    const piso = await pedir('GET', '/auth/session-floor', undefined, { Authorization: 'Bearer ' + tokenA });
+    caso('sessão do aparelho removido é derrubada', !!piso.corpo.piso, JSON.stringify(piso.corpo));
+    const rfA = await pedir('POST', '/auth/refresh', {}, { Authorization: 'Bearer ' + tokenA });
+    caso('sessão do aparelho removido não renova', rfA.status === 401, String(rfA.status));
+    const l9 = await login(CEL_B, chaveB);
+    caso('o outro celular continua entrando', typeof l9.corpo.token === 'string', JSON.stringify(l9.corpo).slice(0, 160));
+
+    // 14. Recusa (segunda conta).
+    const r1 = await login(CEL_A, undefined, true, CPF2);
+    const p8 = idDoPedido(r1);
+    const rec = await admin('recusar', p8);
     caso('admin recusa', rec.status === 200, `${rec.status} ${JSON.stringify(rec.corpo)}`);
-    const e4 = await estado(l6.corpo.challengeToken);
-    caso('recusado: celular recebe LIBERACAO_RECUSADA', e4.status === 403 && e4.corpo.error === 'LIBERACAO_RECUSADA', `${e4.status} ${JSON.stringify(e4.corpo)}`);
-    const l7 = await login(CEL_A);
-    caso('depois da recusa o próximo login abre outro pedido', !!idDoPedido(l7) && idDoPedido(l7) !== p6, JSON.stringify(l7.corpo));
+    const e4 = await estado(r1.corpo.challengeToken);
+    caso('recusado: aparelho recebe LIBERACAO_RECUSADA', e4.status === 403 && e4.corpo.error === 'LIBERACAO_RECUSADA', `${e4.status} ${JSON.stringify(e4.corpo)}`);
+    const l10 = await login(CEL_A, undefined, true, CPF2);
+    caso('depois da recusa o próximo login abre outro pedido', !!idDoPedido(l10) && idDoPedido(l10) !== p8, JSON.stringify(l10.corpo));
 
-    // 11. Senha errada não abre pedido.
-    const antes = sql(`select count(*) from liberacoes_aparelho where usuario_id = ${id}`);
-    const errada = await pedir('POST', '/auth/login', { email: CPF, password: [...CPF].reverse().join(''), app_id: String(APP), aparelho_id: CEL_B, aparelho_nome: 'x' });
-    caso('senha errada não abre pedido', errada.status === 401 && sql(`select count(*) from liberacoes_aparelho where usuario_id = ${id}`) === antes, String(errada.status));
-    sql(`delete from login_bloqueios where alvo = '${CPF}' or detalhe = '${CPF}'`);
+    // 15. Senha errada não abre pedido.
+    const antes = sql(`select count(*) from liberacoes_aparelho where usuario_id = ${id2}`);
+    const errada = await pedir('POST', '/auth/login', { email: CPF2, password: [...CPF2].reverse().join(''), app_id: String(APP), aparelho_id: CEL_B, aparelho_nome: 'x' });
+    caso('senha errada não abre pedido', errada.status === 401 && sql(`select count(*) from liberacoes_aparelho where usuario_id = ${id2}`) === antes, String(errada.status));
+    sql(`delete from login_bloqueios where alvo = '${CPF2}' or detalhe = '${CPF2}'`);
 
-    // 12. App sem a opção: o celular volta a pedir o código.
+    // 16. App sem a opção: volta a regra antiga (código).
     sql(`update aplicativos set liberacao_aparelho = false where id = ${APP}`);
-    sql(`delete from usuarios_aparelho where usuario_id = ${id}`);
-    const l8 = await login(CEL_A);
-    caso('sem a opção no app, o celular pede o código como antes', JSON.stringify(l8.corpo.methods) === '["totp","backup"]', JSON.stringify(l8.corpo));
+    const l11 = await login(CEL_A, undefined, true, CPF2);
+    caso('sem a opção no app, o celular pede o código como antes', JSON.stringify(l11.corpo.methods) === '["totp","backup"]', JSON.stringify(l11.corpo));
   } finally {
     sql(`update aplicativos set liberacao_aparelho = ${opcaoAntes === 't' ? 'true' : 'false'} where id = ${APP}`);
     limpar();
-    caso('conta de teste apagada (pedidos saem junto)', sql(`select count(*) from usuarios where email = '${CPF}'`) === '0' && sql(`select count(*) from liberacoes_aparelho l left join usuarios u on u.id = l.usuario_id where u.id is null`) === '0');
+    caso('contas de teste apagadas (pedidos saem junto)', sql(`select count(*) from usuarios where email in ('${CPF}', '${CPF2}')`) === '0' && sql(`select count(*) from liberacoes_aparelho l left join usuarios u on u.id = l.usuario_id where u.id is null`) === '0');
   }
   console.log(falhas ? `\n${falhas} FALHA(S)` : '\ntudo certo');
   process.exit(falhas ? 1 : 0);
