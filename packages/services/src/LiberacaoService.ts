@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypt
 import { db } from '@loginhub/database';
 import { aparelhosLiberados, liberacoesAparelho, usuarios, usuariosPasskeys } from '@loginhub/schema';
 import type { AparelhoDoLogin, LiberacaoDeAparelho } from '@loginhub/schema';
-import { and, desc, eq, gt, isNull, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm';
 import { aparelhoService } from './AparelhoService';
 
 /**
@@ -232,14 +232,27 @@ export class LiberacaoService {
             .where(filtro)
             .orderBy(desc(liberacoesAparelho.criadoEm))
             .limit(100);
+        // Quais desses aparelhos continuam liberados hoje (o Remover pode ter sido pela ficha ou pelo app).
+        const contas = [...new Set(linhas.map(({ l }: { l: Linha }) => l.usuarioId))] as number[];
+        const ativos = contas.length
+            ? await db.select({ u: aparelhosLiberados.usuarioId, a: aparelhosLiberados.aparelhoId }).from(aparelhosLiberados)
+                .where(and(eq(aparelhosLiberados.appId, appId), inArray(aparelhosLiberados.usuarioId, contas), isNull(aparelhosLiberados.removidoEm)))
+            : [];
+        const chaves = new Set(ativos.map((x: { u: number; a: string }) => `${x.u}|${x.a}`));
+        const situacaoDe = (l: Linha): LiberacaoDeAparelho['situacao'] => {
+            if (estadoDe(l) !== 'liberado') return undefined;
+            if (chaves.has(`${l.usuarioId}|${l.aparelhoId}`)) return 'ativo';
+            return !l.consumidoEm && l.expiraEm.getTime() > Date.now() ? 'sem_uso' : 'removido';
+        };
         const lista = linhas.map(({ l, nome, login }: { l: Linha; nome: string; login: string }): LiberacaoDeAparelho => {
             const estado = estadoDe(l);
             return {
                 id: l.id, usuario_id: l.usuarioId, nome, login,
                 aparelho_nome: l.aparelhoNome, tipo: l.tipo, ip: l.ip,
                 criado_em: l.criadoEm.toISOString(), expira_em: l.expiraEm.toISOString(), estado,
-                decidido_por: l.aprovadoPor ?? l.recusadoPor ?? null,
-                decidido_em: (l.aprovadoEm ?? l.recusadoEm)?.toISOString() ?? null,
+                decidido_por: l.recusadoPor ?? l.aprovadoPor ?? null,
+                decidido_em: (l.recusadoEm ?? l.aprovadoEm)?.toISOString() ?? null,
+                situacao: situacaoDe(l),
             };
         });
         return [...lista.filter((x: LiberacaoDeAparelho) => x.estado === 'pendente'), ...lista.filter((x: LiberacaoDeAparelho) => x.estado !== 'pendente')];
@@ -254,6 +267,27 @@ export class LiberacaoService {
             eq(liberacoesAparelho.id, l.id), isNull(liberacoesAparelho.aprovadoEm), isNull(liberacoesAparelho.recusadoEm), gt(liberacoesAparelho.expiraEm, new Date()),
         )).returning({ id: liberacoesAparelho.id });
         if (!ok.length) throw new Error('LIBERACAO_DECIDIDA');
+    }
+
+    /**
+     * Remover na lista dos decididos (15/12/2026, pedido do dono): o aparelho deste pedido deixa de entrar. Cancela a
+     * liberação que ele ainda não usou e tira o aparelho da lista de liberados (sessão e biometria caem junto).
+     */
+    async remover(id: unknown, appId: number, por: string): Promise<void> {
+        const l = await this.porId(id);
+        if (!l || l.appId !== appId) throw new Error('LIBERACAO_NAO_ENCONTRADA');
+        if (estadoDe(l) !== 'liberado') throw new Error('LIBERACAO_DECIDIDA');
+        // Primeiro a liberação sem uso (de qualquer pedido deste aparelho), para ele não entrar no meio do caminho.
+        const cancelados = await db.update(liberacoesAparelho).set({ recusadoEm: new Date(), recusadoPor: por.slice(0, 255) }).where(and(
+            eq(liberacoesAparelho.usuarioId, l.usuarioId), eq(liberacoesAparelho.appId, appId), eq(liberacoesAparelho.aparelhoId, l.aparelhoId),
+            isNotNull(liberacoesAparelho.aprovadoEm), isNull(liberacoesAparelho.recusadoEm), isNull(liberacoesAparelho.consumidoEm),
+        )).returning({ id: liberacoesAparelho.id });
+        const [ativo] = await db.select({ id: aparelhosLiberados.id }).from(aparelhosLiberados).where(and(
+            eq(aparelhosLiberados.usuarioId, l.usuarioId), eq(aparelhosLiberados.appId, appId),
+            eq(aparelhosLiberados.aparelhoId, l.aparelhoId), isNull(aparelhosLiberados.removidoEm),
+        )).limit(1);
+        if (ativo) await aparelhoService.liberar(l.usuarioId, appId, por, undefined, ativo.id);
+        else if (!cancelados.length) throw new Error('LIBERACAO_DECIDIDA');
     }
 
     /** Admin recusa ("não reconheço este aparelho"): o celular cai em LIBERACAO_RECUSADA. */

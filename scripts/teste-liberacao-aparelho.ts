@@ -55,7 +55,7 @@ const caso = (nome: string, ok: boolean, extra = '') => { if (!ok) falhas++; con
 const login = (aparelho: string, confianca?: string, celular = true, cpf = CPF) =>
   pedir('POST', '/auth/login', { email: cpf, password: cpf, app_id: String(APP), aparelho_id: aparelho, aparelho_nome: celular ? 'Android · SM-A146M · teste' : 'Windows · Chrome · teste', ...(confianca ? { aparelho_confianca: confianca } : {}), ...(celular ? {} : { aparelho_app: 'desktop' }) }, {}, celular);
 const estado = (challengeToken: unknown) => pedir('POST', '/auth/qr/estado', { challengeToken });
-const admin = (acao: 'liberar' | 'recusar', id: unknown) => pedir('POST', `/admin/liberacoes/${String(id)}/${acao}`, { app_id: APP }, { 'x-api-key': masterKey() });
+const admin = (acao: 'liberar' | 'recusar' | 'remover', id: unknown) => pedir('POST', `/admin/liberacoes/${String(id)}/${acao}`, { app_id: APP }, { 'x-api-key': masterKey() });
 const idDoPedido = (r: Resposta) => String((r.corpo.liberacao as { id?: string } | undefined)?.id ?? '');
 
 let opcaoAntes = 'f';
@@ -162,6 +162,29 @@ async function main(): Promise<void> {
     caso('sessão do aparelho removido não renova', rfA.status === 401, String(rfA.status));
     const l9 = await login(CEL_B, chaveB);
     caso('o outro celular continua entrando', typeof l9.corpo.token === 'string', JSON.stringify(l9.corpo).slice(0, 160));
+
+    // 13b. Remover pela lista dos decididos do painel (15/12/2026): pelo pedido, aparelho em uso e liberação sem uso.
+    type Item = { id: string; situacao?: string; estado?: string };
+    const doPainel = async (lid: string | undefined): Promise<Item | undefined> => {
+      const r = await fetch(`${API}/admin/apps/${APP}/liberacoes?usuario=${id}`, { headers: { 'x-api-key': masterKey() } });
+      return ((await r.json()) as Item[]).find((x) => x.id === lid);
+    };
+    caso('lista: aparelho removido pela ficha aparece como removido', (await doPainel(p1))?.situacao === 'removido', JSON.stringify(await doPainel(p1)));
+    caso('lista: aparelho em uso aparece como ativo', (await doPainel(p4))?.situacao === 'ativo', JSON.stringify(await doPainel(p4)));
+    const rm1 = await admin('remover', p4);
+    caso('remover pela lista', rm1.status === 200 && (await doPainel(p4))?.situacao === 'removido', `${rm1.status} ${JSON.stringify(rm1.corpo)}`);
+    const rfB = await pedir('POST', '/auth/refresh', {}, { Authorization: 'Bearer ' + tokenB });
+    caso('removido pela lista: a sessão não renova', rfB.status === 401, String(rfB.status));
+    const rm2 = await admin('remover', p4);
+    caso('remover de novo é recusado', rm2.status === 409, `${rm2.status} ${JSON.stringify(rm2.corpo)}`);
+    const pSemUso = idDoPedido(l8);
+    await admin('liberar', pSemUso);
+    caso('lista: liberado que ainda não entrou', (await doPainel(pSemUso))?.situacao === 'sem_uso', JSON.stringify(await doPainel(pSemUso)));
+    const rm3 = await admin('remover', pSemUso);
+    const s2 = sql(`select (recusado_em is not null and consumido_em is null) from liberacoes_aparelho where id = '${pSemUso}'`);
+    caso('remover cancela a liberação sem uso', rm3.status === 200 && s2 === 't', `${rm3.status} ${JSON.stringify(rm3.corpo)}`);
+    const es = await estado(l8.corpo.challengeToken);
+    caso('e o aparelho que esperava não entra', es.status === 403, `${es.status} ${JSON.stringify(es.corpo)}`);
 
     // 14. Recusa (segunda conta).
     const r1 = await login(CEL_A, undefined, true, CPF2);

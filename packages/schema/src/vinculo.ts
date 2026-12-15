@@ -92,6 +92,11 @@ export interface LiberacaoDeAparelho {
     estado: 'pendente' | 'liberado' | 'recusado' | 'vencido';
     decidido_por: string | null;
     decidido_em: string | null;
+    /**
+     * Só no liberado: `ativo` (entra hoje), `sem_uso` (liberado e ainda não entrou) ou `removido`. O painel mostra o
+     * Remover nos dois primeiros (15/12/2026).
+     */
+    situacao?: 'ativo' | 'sem_uso' | 'removido';
 }
 
 /** O que o admin vê na ficha da conta (botão "Vincular dispositivo"). */

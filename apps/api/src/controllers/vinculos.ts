@@ -285,6 +285,16 @@ export class VinculoController {
         }
     }
 
+    /** POST /admin/liberacoes/:lid/remover `{ app_id }` — tira o acesso do aparelho já liberado. */
+    static async removerAparelho(req: Request<{ lid: string }>, res: Response) {
+        try {
+            await liberacaoService.remover(req.params.lid, Number(req.body?.app_id), quemDecidiu(req as unknown as Request));
+            return res.status(200).json({ ok: true });
+        } catch (err) {
+            return responder(res, err, 'removerAparelho');
+        }
+    }
+
     /** POST /admin/liberacoes/:lid/recusar `{ app_id }` */
     static async recusarAparelho(req: Request<{ lid: string }>, res: Response) {
         try {

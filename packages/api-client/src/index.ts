@@ -889,6 +889,10 @@ export const liberacaoApi = {
   recusar: async (id: string, appId: string): Promise<void> => {
     await api.post(`/admin/liberacoes/${id}/recusar`, { app_id: Number(appId) });
   },
+  /** Aparelho já liberado deixa de entrar (sessão e biometria caem junto). */
+  remover: async (id: string, appId: string): Promise<void> => {
+    await api.post(`/admin/liberacoes/${id}/remover`, { app_id: Number(appId) });
+  },
 };
 
 /** "Vincular dispositivo" (db/030): o link que troca o autenticador pela biometria do celular. */

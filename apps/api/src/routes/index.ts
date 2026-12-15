@@ -227,6 +227,7 @@ orgRouter.get('/apps/:id/fotos', exigirAppNoEscopo(doParam) as any, VinculoContr
 orgRouter.put('/apps/:id/usuarios/:usuarioId/foto', exigirAppNoEscopo(doParam) as any, VinculoController.trocarFoto as any);
 orgRouter.post('/liberacoes/:lid/liberar', exigirAppNoEscopo(doCorpo) as any, VinculoController.liberarAparelho as any);
 orgRouter.post('/liberacoes/:lid/recusar', exigirAppNoEscopo(doCorpo) as any, VinculoController.recusarAparelho as any);
+orgRouter.post('/liberacoes/:lid/remover', exigirAppNoEscopo(doCorpo) as any, VinculoController.removerAparelho as any);
 
 // -- Admins da organização: o botão "Convidar admin"
 orgRouter.get('/organizacoes/:categoriaId/admins', exigirOrganizacaoNoEscopo('categoriaId') as any, OrganizacaoController.listarAdmins as any);

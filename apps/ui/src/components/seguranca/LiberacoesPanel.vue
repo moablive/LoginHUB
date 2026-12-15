@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { ArrowPathIcon, ChatBubbleLeftRightIcon, CheckIcon, ComputerDesktopIcon, DevicePhoneMobileIcon, XMarkIcon } from '@heroicons/vue/24/outline';
+import { ArrowPathIcon, ChatBubbleLeftRightIcon, CheckIcon, ComputerDesktopIcon, DevicePhoneMobileIcon, TrashIcon, XMarkIcon } from '@heroicons/vue/24/outline';
 import { liberacaoApi } from '@loginhub/api-client';
 import type { LiberacaoDeAparelho } from '@loginhub/schema';
 import UiSection from '@/components/ui/UiSection.vue';
@@ -14,7 +14,7 @@ import UiAlert from '@/components/ui/UiAlert.vue';
  * No celular, a conta de CPF de app com `liberacao_aparelho` não digita mais o código do
  * autenticador: CPF + senha abrem um pedido aqui e o celular fica esperando. Liberar dá a
  * sessão ao celular e o torna confiável (os próximos logins dele são só CPF + CPF);
- * Recusar derruba o pedido. O painel só aparece quando há pedido aberto ou decidido.
+ * Recusar derruba o pedido. Nos decididos, Remover (15/12/2026) tira o acesso do aparelho liberado. O painel só aparece quando há pedido aberto ou decidido.
  */
 const props = defineProps<{ appId: string | undefined }>();
 
@@ -22,7 +22,25 @@ const itens = ref<LiberacaoDeAparelho[]>([]);
 const carregando = ref(true);
 const erro = ref('');
 const ocupado = ref<string | null>(null);
-const aDecidir = ref<{ item: LiberacaoDeAparelho; acao: 'liberar' | 'recusar' } | null>(null);
+const aDecidir = ref<{ item: LiberacaoDeAparelho; acao: 'liberar' | 'recusar' | 'remover' } | null>(null);
+
+/** Textos da confirmação, por ação. */
+const CONFIRMA = {
+  liberar: { titulo: 'Liberar', andando: 'Liberando…', falhou: 'Não foi possível liberar o aparelho.', icone: CheckIcon },
+  recusar: { titulo: 'Recusar', andando: 'Recusando…', falhou: 'Não foi possível recusar o pedido.', icone: XMarkIcon },
+  remover: { titulo: 'Remover', andando: 'Removendo…', falhou: 'Não foi possível remover o aparelho.', icone: TrashIcon },
+} as const;
+const confirma = computed(() => CONFIRMA[aDecidir.value?.acao ?? 'liberar']);
+const mensagem = computed(() => {
+  const d = aDecidir.value;
+  if (!d) return '';
+  const nome = d.item.aparelho_nome || 'Este aparelho';
+  if (d.acao === 'liberar') return `${nome} passa a entrar no sistema sem pedir de novo. Libere só se a pessoa confirmou que é ela.`;
+  if (d.acao === 'recusar') return 'O aparelho não entra. Se for mesmo a pessoa, ela tenta de novo e um pedido novo aparece aqui.';
+  return `${nome} deixa de entrar: a sessão cai em até 1 minuto${oQue(d.item.tipo) === 'celular' ? ' e a biometria dele não vale mais' : ''}. Para voltar, a pessoa pede liberação de novo.`;
+});
+/** O que aconteceu com o pedido decidido. */
+const desfecho = (i: LiberacaoDeAparelho) => (i.estado === 'recusado' ? 'recusado' : i.situacao === 'removido' ? 'removido · liberado' : i.situacao === 'sem_uso' ? 'ainda não entrou · liberado' : 'liberado');
 
 function quando(iso: string | null): string {
   if (!iso) return '';
@@ -76,11 +94,13 @@ async function decidir() {
   ocupado.value = d.item.id;
   try {
     if (d.acao === 'liberar') await liberacaoApi.liberar(d.item.id, props.appId);
-    else await liberacaoApi.recusar(d.item.id, props.appId);
+    else if (d.acao === 'recusar') await liberacaoApi.recusar(d.item.id, props.appId);
+    else await liberacaoApi.remover(d.item.id, props.appId);
     await carregar();
   } catch {
-    erro.value = d.acao === 'liberar' ? 'Não foi possível liberar o aparelho.' : 'Não foi possível recusar o pedido.';
+    // Recarrega antes: carregar() limpa o aviso quando dá certo.
     await carregar();
+    erro.value = CONFIRMA[d.acao].falhou;
   } finally {
     ocupado.value = null;
     aDecidir.value = null;
@@ -136,25 +156,38 @@ async function decidir() {
     <template v-if="decididos.length">
       <p class="bg-fill-2 px-4 pb-1 pt-3 text-caption-1 font-medium uppercase tracking-wide text-label-2">Decididos (7 dias)</p>
       <div v-for="i in decididos" :key="i.id" class="flex min-h-toque items-center gap-3 px-4 py-2 text-label-2">
-        <CheckIcon v-if="i.estado === 'liberado'" class="h-5 w-5 shrink-0 text-success" />
+        <TrashIcon v-if="i.situacao === 'removido'" class="h-5 w-5 shrink-0" />
+        <CheckIcon v-else-if="i.estado === 'liberado'" class="h-5 w-5 shrink-0 text-success" />
         <XMarkIcon v-else class="h-5 w-5 shrink-0 text-danger" />
-        <p class="min-w-0 flex-1 truncate text-subhead text-label">{{ i.nome }} · {{ i.aparelho_nome || oQue(i.tipo) }}</p>
-        <p class="shrink-0 text-footnote">{{ i.estado === 'liberado' ? 'liberado' : 'recusado' }} {{ quando(i.decidido_em) }}{{ i.decidido_por ? ` por ${i.decidido_por}` : '' }}</p>
+        <div class="min-w-0 flex-1 sm:flex sm:items-center sm:gap-3">
+          <p class="min-w-0 text-subhead text-label sm:flex-1 sm:truncate">{{ i.nome }} · {{ i.aparelho_nome || oQue(i.tipo) }}</p>
+          <p class="text-footnote sm:shrink-0">{{ desfecho(i) }} {{ quando(i.decidido_em) }}{{ i.decidido_por ? ` por ${i.decidido_por}` : '' }}</p>
+        </div>
+        <UiButton
+          v-if="i.situacao === 'ativo' || i.situacao === 'sem_uso'"
+          variante="plain"
+          tamanho="small"
+          class="shrink-0"
+          :carregando="ocupado === i.id"
+          :aria-label="`Remover ${i.aparelho_nome || 'aparelho'} de ${i.nome}`"
+          @click="aDecidir = { item: i, acao: 'remover' }"
+        >
+          <TrashIcon v-if="ocupado !== i.id" class="h-4 w-4 text-danger" />
+          <span class="text-danger">Remover</span>
+        </UiButton>
       </div>
     </template>
   </UiSection>
 
   <UiAlert
     :aberto="!!aDecidir"
-    :tom="aDecidir?.acao === 'recusar' ? 'danger' : 'warning'"
-    :icone="aDecidir?.acao === 'recusar' ? XMarkIcon : CheckIcon"
-    :titulo="aDecidir ? `${aDecidir.acao === 'liberar' ? 'Liberar' : 'Recusar'} o ${oQue(aDecidir.item.tipo)} de ${aDecidir.item.nome}?` : ''"
-    :mensagem="aDecidir?.acao === 'liberar'
-      ? `${aDecidir.item.aparelho_nome || 'Este aparelho'} passa a entrar no sistema sem pedir de novo. Libere só se a pessoa confirmou que é ela.`
-      : 'O aparelho não entra. Se for mesmo a pessoa, ela tenta de novo e um pedido novo aparece aqui.'"
-    :confirmar="aDecidir?.acao === 'liberar' ? 'Liberar' : 'Recusar'"
+    :tom="aDecidir?.acao === 'liberar' ? 'warning' : 'danger'"
+    :icone="confirma.icone"
+    :titulo="aDecidir ? `${confirma.titulo} o ${oQue(aDecidir.item.tipo)} de ${aDecidir.item.nome}?` : ''"
+    :mensagem="mensagem"
+    :confirmar="confirma.titulo"
     :carregando="ocupado !== null"
-    :texto-carregando="aDecidir?.acao === 'liberar' ? 'Liberando…' : 'Recusando…'"
+    :texto-carregando="confirma.andando"
     @fechar="aDecidir = null"
     @confirmar="decidir"
   />
