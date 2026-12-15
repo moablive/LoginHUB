@@ -14,7 +14,9 @@ import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import bcrypt from 'bcryptjs';
 
-const API = 'http://localhost:3005/api';
+// Padrão: a API no ar. TESTE_API/TESTE_DB apontam para um hub isolado (Postgres e API temporários).
+const API = process.env.TESTE_API || 'http://localhost:3005/api';
+const DB = process.env.TESTE_DB || 'server_db_postgres';
 const CPF = '99999999902';
 // Segunda conta de teste: o login tem limite de 10 tentativas em 15 min por conta (rateLimitLogin), e a primeira
 // já usa as 10. Recusa, senha errada e app sem a opção rodam nesta.
@@ -28,8 +30,9 @@ const CEL_B = 'teste-liberacao-B-' + randomBytes(8).toString('hex');
 const PC = 'teste-liberacao-PC-' + randomBytes(8).toString('hex');
 
 const sql = (q: string): string =>
-  execFileSync('docker', ['exec', '-i', 'server_db_postgres', 'psql', '-U', 'admin_root', '-d', 'login_hub', '-v', 'ON_ERROR_STOP=1', '-At', '-c', q], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  execFileSync('docker', ['exec', '-i', DB, 'psql', '-U', 'admin_root', '-d', 'login_hub', '-v', 'ON_ERROR_STOP=1', '-At', '-c', q], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const masterKey = (): string => {
+  if (process.env.TESTE_MASTER) return process.env.TESTE_MASTER;
   const linha = readFileSync('.env', 'utf8').split('\n').find((l) => l.startsWith('MASTER_API_KEY='));
   if (!linha) throw new Error('MASTER_API_KEY ausente no .env');
   return linha.slice('MASTER_API_KEY='.length).trim().replace(/^["']|["']$/g, '');
@@ -50,7 +53,7 @@ async function pedir(metodo: string, caminho: string, corpo?: unknown, cab: Reco
 let falhas = 0;
 const caso = (nome: string, ok: boolean, extra = '') => { if (!ok) falhas++; console.log(`${ok ? 'ok   ' : 'FALHA'} ${nome}${ok || !extra ? '' : ' — ' + extra}`); };
 const login = (aparelho: string, confianca?: string, celular = true, cpf = CPF) =>
-  pedir('POST', '/auth/login', { email: cpf, password: cpf, app_id: String(APP), aparelho_id: aparelho, aparelho_nome: celular ? 'Android · SM-A146M · teste' : 'Windows · Chrome · teste', ...(confianca ? { aparelho_confianca: confianca } : {}) }, {}, celular);
+  pedir('POST', '/auth/login', { email: cpf, password: cpf, app_id: String(APP), aparelho_id: aparelho, aparelho_nome: celular ? 'Android · SM-A146M · teste' : 'Windows · Chrome · teste', ...(confianca ? { aparelho_confianca: confianca } : {}), ...(celular ? {} : { aparelho_app: 'desktop' }) }, {}, celular);
 const estado = (challengeToken: unknown) => pedir('POST', '/auth/qr/estado', { challengeToken });
 const admin = (acao: 'liberar' | 'recusar', id: unknown) => pedir('POST', `/admin/liberacoes/${String(id)}/${acao}`, { app_id: APP }, { 'x-api-key': masterKey() });
 const idDoPedido = (r: Resposta) => String((r.corpo.liberacao as { id?: string } | undefined)?.id ?? '');

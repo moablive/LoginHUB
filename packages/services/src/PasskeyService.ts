@@ -36,7 +36,7 @@ const MAX_PASSKEYS_POR_CONTA = 10;
 
 // `master-*` (db/020): o desafio da digital do master, conferido pelo MasterPasskeyService.
 // `vinculo` e `qr-aprovar` (db/030): cadastro pelo link "Vincular dispositivo" e aprovação do computador pelo celular (VinculoService).
-export type AcaoDoDesafio = 'passkey-registro' | 'passkey-login' | 'cofre-registro' | 'cofre-login' | 'master-registro' | 'master-login' | 'vinculo' | 'qr-aprovar';
+export type AcaoDoDesafio = 'passkey-registro' | 'passkey-login' | 'cofre-registro' | 'cofre-login' | 'master-registro' | 'master-login' | 'vinculo' | 'qr-aprovar' | 'biometria-aparelho';
 
 export interface PasseDoDesafio {
     action: AcaoDoDesafio;
@@ -424,6 +424,14 @@ export class PasskeyService {
     }
 
     // -------------------------------------------------------------- gestão
+
+    /** No computador, as contas de CPF deste app só entram pelo app instalado (db/033)? A tela avisa antes de tentar. */
+    public async computadorSoApp(appId: unknown): Promise<boolean> {
+        const id = Number(appId);
+        if (!Number.isInteger(id) || id <= 0) return false;
+        const [a] = await db.select({ v: aplicativos.computadorSoApp }).from(aplicativos).where(eq(aplicativos.id, id)).limit(1);
+        return !!a?.v;
+    }
 
     /** O app tem biometria ligada? Público: a tela de login decide se mostra o botão. */
     public async disponivel(appId: unknown): Promise<boolean> {

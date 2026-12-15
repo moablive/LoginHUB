@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { db } from '@loginhub/database';
-import { aparelhosLiberados, liberacoesAparelho, usuarios } from '@loginhub/schema';
+import { aparelhosLiberados, liberacoesAparelho, usuarios, usuariosPasskeys } from '@loginhub/schema';
 import type { AparelhoDoLogin, LiberacaoDeAparelho } from '@loginhub/schema';
 import { and, desc, eq, gt, isNull, lt, sql } from 'drizzle-orm';
 import { aparelhoService } from './AparelhoService';
@@ -23,7 +23,10 @@ import { aparelhoService } from './AparelhoService';
  * Desde a revisão do mesmo dia (db/032, "eu posso liberar quantos dispositivos quiser; deve ficar registrado no
  * LoginHUB"), vale no celular E no computador, e cada aparelho liberado ganha uma linha em `aparelhos_liberados`,
  * sem limite por conta e fora da regra das vagas: entra com CPF + CPF enquanto o admin não o remover. Logout não
- * remove. Telegram e cofre do hub seguem nas vagas de sempre (AparelhoService).
+ * remove. O cofre do hub segue nas vagas de sempre (AparelhoService).
+ *
+ * Desde 15/12/2026 (db/033) o Telegram do bot também pede liberação, e o celular liberado cadastra a biometria dele:
+ * com passkey, aquele celular não entra mais só com a senha (ver `temBiometria` e BiometriaAparelhoService).
  *
  * A liberação faz o papel do segundo fator: quem sabe só o CPF não entra sem um admin
  * olhar o nome do aparelho, o IP e a hora e decidir. Por isso o pedido não abre nada
@@ -36,10 +39,10 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const CONFIANCA_RE = /^[A-Za-z0-9_-]{43}$/;
 const hashDaChave = (chave: string): string => createHash('sha256').update(chave).digest('hex');
 
-/** Vagas que passam pela liberação (db/032): o celular e o computador. Telegram e cofre, não. */
-export const tipoLiberavel = (tipo: string): boolean => tipo === 'celular' || tipo === 'celular2' || tipo === 'computador';
+/** Aparelhos que passam pela liberação: celular, computador (db/032) e o Telegram do bot (db/033). O cofre, não. */
+export const tipoLiberavel = (tipo: string): boolean => tipo === 'celular' || tipo === 'celular2' || tipo === 'computador' || tipo === 'telegram';
 /** Na lista de liberados o segundo celular do motorista é só "celular": não há vaga, há aparelhos. */
-const tipoDaLista = (tipo: string): string => (tipo === 'computador' ? 'computador' : 'celular');
+export const tipoDaLista = (tipo: string): 'computador' | 'telegram' | 'celular' => (tipo === 'computador' || tipo === 'telegram' ? tipo : 'celular');
 
 type Linha = typeof liberacoesAparelho.$inferSelect;
 type Conta = { id: number; nome: string; email: string };
@@ -154,15 +157,42 @@ export class LiberacaoService {
 
     /** Este aparelho foi liberado para a conta e apresenta a chave dele? Marca o acesso. */
     async liberado(conta: { id: number }, aparelho: AparelhoDoLogin, chave: unknown): Promise<boolean> {
-        if (!aparelho.id || typeof chave !== 'string' || !CONFIANCA_RE.test(chave)) return false;
+        if (!aparelho.id) return false;
+        // Telegram: o bot não guarda chave por conversa. Quem garante o id `telegram-chat-<id>` é a chave do próprio
+        // bot (`x-telegram-key`), conferida no controller antes de o tipo virar `telegram`.
+        const peloBot = aparelho.tipo === 'telegram';
+        if (!peloBot && (typeof chave !== 'string' || !CONFIANCA_RE.test(chave))) return false;
         const [l] = await db.select().from(aparelhosLiberados).where(and(
             eq(aparelhosLiberados.usuarioId, conta.id), eq(aparelhosLiberados.aparelhoId, aparelho.id), isNull(aparelhosLiberados.removidoEm),
         )).limit(1);
-        if (!l?.confiancaHash || l.confiancaHash.length !== 64) return false;
-        if (!timingSafeEqual(Buffer.from(hashDaChave(chave), 'hex'), Buffer.from(l.confiancaHash, 'hex'))) return false;
+        if (!l) return false;
+        if (peloBot) {
+            if (l.tipo !== 'telegram') return false;
+        } else {
+            if (l.tipo === 'telegram' || !l.confiancaHash || l.confiancaHash.length !== 64) return false;
+            if (!timingSafeEqual(Buffer.from(hashDaChave(String(chave)), 'hex'), Buffer.from(l.confiancaHash, 'hex'))) return false;
+        }
         await db.update(aparelhosLiberados).set({ ultimoAcesso: new Date(), ...(aparelho.ip ? { ip: aparelho.ip } : {}), ...(aparelho.nome ? { aparelhoNome: aparelho.nome } : {}) })
             .where(eq(aparelhosLiberados.id, l.id));
         return true;
+    }
+
+    /** Este aparelho liberado já tem biometria cadastrada (db/033)? Aí a senha sozinha não entra nele. */
+    async temBiometria(usuarioId: number, aparelhoId: string | null): Promise<boolean> {
+        if (!aparelhoId) return false;
+        const [p] = await db.select({ id: usuariosPasskeys.id }).from(usuariosPasskeys).where(and(
+            eq(usuariosPasskeys.usuarioId, usuarioId), eq(usuariosPasskeys.aparelhoId, aparelhoId),
+            isNull(usuariosPasskeys.vaga), isNull(usuariosPasskeys.revogadaEm),
+        )).limit(1);
+        return !!p;
+    }
+
+    /** A biometria deste aparelho deixa de valer: liberação nova (cadastra outra) ou aparelho removido. */
+    async revogarBiometria(usuarioId: number, aparelhoId: string): Promise<void> {
+        await db.update(usuariosPasskeys).set({ revogadaEm: new Date() }).where(and(
+            eq(usuariosPasskeys.usuarioId, usuarioId), eq(usuariosPasskeys.aparelhoId, aparelhoId),
+            isNull(usuariosPasskeys.vaga), isNull(usuariosPasskeys.revogadaEm),
+        ));
     }
 
     /**
@@ -171,6 +201,8 @@ export class LiberacaoService {
      */
     async registrarLiberado(conta: { id: number; app_id: number | null }, aparelho: AparelhoDoLogin, por: string | null): Promise<string> {
         if (!aparelho.id) throw new Error('APARELHO_DESCONHECIDO');
+        // Liberação nova no mesmo aparelho (perdeu a biometria, limpou os dados): a passkey antiga cai junto.
+        await this.revogarBiometria(conta.id, aparelho.id);
         const chave = randomBytes(32).toString('base64url');
         const agora = new Date();
         const atualizou = await db.update(aparelhosLiberados).set({

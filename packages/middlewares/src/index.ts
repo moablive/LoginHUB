@@ -6,6 +6,7 @@ import {
     usuarios,
     usuarios2fa,
     usuariosAparelho,
+    aparelhosLiberados,
     adminsOrganizacao,
     cofreAparelhos,
     JWTPayload,
@@ -485,6 +486,11 @@ export const criarAuthMiddleware = (acoesPermitidas: readonly string[] = []): Re
               ? db.select({ u: usuariosAparelho.usuarioId }).from(usuariosAparelho)
                   .where(and(eq(usuariosAparelho.usuarioId, Number(decoded.sub)), eq(usuariosAparelho.aparelhoId, String(decoded.apa))))
                   .limit(1)
+                  // Aparelho liberado por admin (db/032) não ocupa vaga e vale do mesmo jeito. Faltava aqui: a sessão
+                  // dele era recusada nas rotas do hub que passam por este guarda (achado em 15/12/2026, db/033).
+                  .then(async (vaga: { u: number }[]) => vaga.length ? vaga : db.select({ u: aparelhosLiberados.usuarioId }).from(aparelhosLiberados)
+                      .where(and(eq(aparelhosLiberados.usuarioId, Number(decoded.sub)), eq(aparelhosLiberados.aparelhoId, String(decoded.apa)), isNull(aparelhosLiberados.removidoEm)))
+                      .limit(1))
               : Promise.resolve([{ u: 0 }]),
         ]);
 

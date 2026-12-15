@@ -824,7 +824,7 @@ Pedido do dono da Sul Alimentos: "depois de digitar CPF + CPF ele deve enviar o 
 Alimentos e, se já tiver liberado, não deve pedir novamente"; revisão do mesmo dia: "somente via CPF + CPF + liberação
 no LoginHUB; eu posso liberar quantos dispositivos quiser; deve ficar registrado no LoginHUB". Vale só em app com
 **`aplicativos.liberacao_aparelho = TRUE`** (hoje só o app 2, Sul Alimentos), só para conta de CPF, no **celular e no
-computador** (Telegram e cofre do hub seguem nas vagas). Arquivos: `db/031_liberacao_aparelho.sql`,
+computador** e, desde a db/033, no Telegram (o cofre do hub segue nas vagas). Arquivos: `db/031_liberacao_aparelho.sql`,
 `db/032_aparelhos_liberados.sql`, `packages/services/src/LiberacaoService.ts`, painel
 `apps/ui/src/components/seguranca/LiberacoesPanel.vue` (Usuários do app) e a seção **Aparelhos liberados** da ficha.
 
@@ -849,11 +849,29 @@ computador** (Telegram e cofre do hub seguem nas vagas). Arquivos: `db/031_liber
 - Até 5 pedidos abertos por conta (`429 LIBERACAO_LIMITE`); senha errada não abre pedido e soma na lista negra como sempre.
 - Teste: `npx tsx scripts/teste-liberacao-aparelho.ts` (API no ar; conta de CPF de teste criada e apagada pelo próprio teste).
 
+**Biometria do celular, app do computador e Telegram** (db/033, 15/12/2026; pedido do dono: "depois de autenticado, o
+dispositivo do celular deve logar com biometria, o do PC somente pelo executável, removendo completamente o 2FA do Google"):
+
+- **Celular**: a primeira sessão do aparelho liberado traz `aparelho_biometria: 'cadastrar'`. Com ela o app cria a passkey
+  (`/auth/aparelho/biometria/opcoes` → `/concluir`), presa àquele aparelho. Daí em diante CPF + senha naquele celular
+  respondem 403 `USE_BIOMETRIA`, e a entrada é por `/auth/passkey/login/*` mandando `aparelho_id`, `aparelho_nome` e
+  `aparelho_confianca`: biometria boa em aparelho não liberado = 403 `APARELHO_NAO_LIBERADO`. Perdeu a biometria:
+  `refazer_biometria: true` no login abre pedido novo, e a liberação derruba a passkey antiga. Remover o aparelho também.
+- **Computador**: com `aplicativos.computador_so_app = TRUE`, só entra o login que traz `aparelho_app: 'desktop'` (o
+  executável); navegador = 403 `USE_O_APP_DO_COMPUTADOR`. É o próprio app que se declara: a trava de verdade continua
+  sendo a liberação do admin. Vale no login; sessão aberta antes segue até acabar. `GET /auth/passkey/disponivel` devolve
+  `computador_so_app` para a tela já abrir com o instalador.
+- **Telegram** também é liberado pelo admin, sem código. O app decide por fora do painel com as mesmas rotas
+  `liberar`/`recusar` (credencial master), mandando `por` com o nome de quem tocou no botão do bot.
+- `authMiddleware` aceita a sessão de aparelho liberado (antes só olhava as vagas e respondia `SESSAO_REVOGADA`).
+- Teste: `npx tsx scripts/teste-biometria-app-telegram.ts` (autenticador de software; contas de teste próprias).
+
 | Rota | Quem | O que faz |
 |---|---|---|
 | `GET /admin/apps/:id/liberacoes[?usuario=]` | admin (escopo do app) | Pedidos abertos primeiro, depois os decididos (100 últimos) |
 | `POST /admin/liberacoes/:lid/liberar` `{ app_id }` | admin | Libera o aparelho (pedido aberto e do app) |
 | `POST /admin/liberacoes/:lid/recusar` `{ app_id }` | admin | Recusa o pedido |
+| `POST /auth/aparelho/biometria/opcoes` e `/concluir` | sessão de celular liberado | Cadastra a biometria daquele aparelho |
 
 ### 💳 Venda por assinatura (`/venda/*` e `/admin/.../vendas`) — desde 10/11/2026
 

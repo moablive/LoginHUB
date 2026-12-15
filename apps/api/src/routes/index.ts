@@ -124,6 +124,10 @@ passkeyRouter.delete('/:id', ...gestao, PasskeyController.revogar as any);
 
 authRouter.use('/passkey', passkeyRouter);
 
+// -- Biometria do celular liberado (db/033): a sessão recém-liberada cadastra a passkey daquele aparelho.
+authRouter.post('/aparelho/biometria/opcoes', ...gestao, PasskeyController.opcoesDoAparelho as any);
+authRouter.post('/aparelho/biometria/concluir', ...gestao, PasskeyController.concluirDoAparelho as any);
+
 // -- Digital do master (db/020): entrar no painel com a biometria no lugar de digitar a
 //    Master Key. Aqui só o que é público (a credencial é a assinatura do aparelho);
 //    cadastrar, listar e tirar moram no adminRouter, atrás do `soMaster`.

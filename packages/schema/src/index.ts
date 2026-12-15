@@ -86,6 +86,10 @@ export interface LoginInputDTO {
      * junto do cabeçalho Origin do hub: aí a conta de CPF ocupa a vaga `cofre`.
      */
     cofre?: boolean | undefined;
+    /** Login feito dentro do app instalado (db/033): 'desktop' (Tauri) ou 'android'. Navegador não manda. */
+    aparelho_app?: string | undefined;
+    /** O celular liberado perdeu a biometria (db/033): abre um pedido novo em vez de responder USE_BIOMETRIA. */
+    refazer_biometria?: boolean | undefined;
 }
 
 /** Aparelho de um login, já limpo (ver `AparelhoService.normalizar`). */
@@ -137,6 +141,11 @@ export interface LoginResponseDTO {
      * `aparelho_confianca` nos próximos logins deste aparelho.
      */
     aparelho_confianca?: string;
+    /**
+     * Celular liberado que ainda não tem biometria (db/033): a tela cadastra a passkey em
+     * `/auth/aparelho/biometria/*` antes de entrar. Ausente = nada a cadastrar.
+     */
+    aparelho_biometria?: 'cadastrar';
     usuario: {
         id: string;
         nome: string;
@@ -546,6 +555,8 @@ export const aplicativos = pgTable('aplicativos', {
     // TRUE = no celular, a conta de CPF troca o código do autenticador pela liberação do
     // aparelho por um admin no painel do hub (db/031, Sul, 12/12/2026).
     liberacaoAparelho: boolean('liberacao_aparelho').notNull().default(false),
+    // TRUE = no computador, a conta de CPF só entra pelo app instalado, não pelo navegador (db/033, Sul, 15/12/2026).
+    computadorSoApp: boolean('computador_so_app').notNull().default(false),
     // Grupo do painel. NULL = "Sem categoria". Apagar a categoria devolve os
     // apps para NULL (ON DELETE SET NULL), nunca apaga app.
     categoriaId: integer('categoria_id').references(() => categorias.id, { onDelete: 'set null' }),

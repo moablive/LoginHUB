@@ -90,7 +90,9 @@ bump deixa o mecanismo mudo. Detalhes na seção *Versionamento* do README.
   código e vagas pela liberação do aparelho por um admin no painel (`LiberacaoService`, db/032
   `aparelhos_liberados`: sem limite por conta, logout não remove, só o Remover tira). O admin
   olhando nome, IP e hora faz o papel do segundo fator.
-  Mexeu → `npx tsx scripts/teste-liberacao-aparelho.ts`.
+  db/033: celular liberado entra só por biometria (`BiometriaAparelhoService`), computador só pelo app instalado
+  (`computador_so_app`), Telegram também liberável.
+  Mexeu → `npx tsx scripts/teste-liberacao-aparelho.ts` e `scripts/teste-biometria-app-telegram.ts`.
 - **`aplicativos.usa_login_hub = false` não é isenção de 2FA — é app que não
   autentica no hub.** Hoje só o **Cofre** (app 14): o hub emite o convite e
   para por aí; quem entra lá usa a senha mestra do próprio cofre, que é a chave

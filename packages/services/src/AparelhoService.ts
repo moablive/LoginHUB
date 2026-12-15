@@ -392,7 +392,7 @@ export class AparelhoService {
     async liberar(usuarioId: number, appId: number, por: string, tipo?: TipoAparelho, liberadoId?: number): Promise<void> {
         // Aparelho liberado (db/032): com `liberadoId`, remove só aquele; sem, os do tipo pedido (celular cobre o
         // segundo celular). É o Remover do painel do hub e o Liberar/Remover da tela do app.
-        const tipoLib = tipo ? (tipo === 'computador' ? 'computador' : tipo === 'celular' || tipo === 'celular2' ? 'celular' : null) : undefined;
+        const tipoLib = tipo ? (tipo === 'cofre' ? null : tipo === 'computador' || tipo === 'telegram' ? tipo : 'celular') : undefined;
         const removidos = tipoLib === null ? [] : await db.update(aparelhosLiberados)
             .set({ removidoEm: new Date(), removidoPor: por.slice(0, 255) })
             .where(and(
@@ -401,6 +401,11 @@ export class AparelhoService {
             ))
             .returning();
         for (const r of removidos as Array<typeof aparelhosLiberados.$inferSelect>) {
+            // A biometria cadastrada naquele aparelho (db/033) cai junto.
+            await db.update(usuariosPasskeys).set({ revogadaEm: new Date() }).where(and(
+                eq(usuariosPasskeys.usuarioId, usuarioId), eq(usuariosPasskeys.aparelhoId, r.aparelhoId),
+                isNull(usuariosPasskeys.vaga), isNull(usuariosPasskeys.revogadaEm),
+            ));
             await this.registrar({
                 appId, usuarioId, conta: null, evento: 'liberado',
                 aparelho: { id: r.aparelhoId, nome: r.aparelhoNome, ip: r.ip, tipo: r.tipo as TipoAparelho }, detalhe: `aparelho liberado removido por ${por}`,

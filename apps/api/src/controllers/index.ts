@@ -36,7 +36,7 @@ export class AuthController {
         res: Response
     ) {
         try {
-            const { email, password, aparelho_id, aparelho_nome, aparelho_confianca } = req.body;
+            const { email, password, aparelho_id, aparelho_nome, aparelho_confianca, aparelho_app, refazer_biometria } = req.body;
             // Painel do hub (admin de organização, db/012): o tenant é o app do
             // painel, nunca o que o navegador mandar.
             const app_id = req.body.painel === true ? String(await organizacaoService.idDoPainel()) : req.body.app_id;
@@ -77,7 +77,7 @@ export class AuthController {
             // marcado E vindo do endereço do hub (Origin, que página de outro site não forja), a
             // conta de CPF ocupa a vaga `cofre`. Sem o Origin certo, a marca é ignorada.
             if (req.body.cofre === true && veioDaTelaDoHub(req.get('origin'))) navegador.cofre = true;
-            const result = await authService.login({ email, password, app_id, aparelho_id, aparelho_nome, aparelho_confianca }, ip, navegador);
+            const result = await authService.login({ email, password, app_id, aparelho_id, aparelho_nome, aparelho_confianca, aparelho_app, refazer_biometria }, ip, navegador);
             await bloqueioService.registrarSucesso(appIdNum, ip, email);
             return res.status(200).json(result);
 
@@ -115,7 +115,10 @@ export class AuthController {
                     return responderAparelho(res, err);
                 // Vincular dispositivo (db/030): no celular a conta entra pela biometria.
                 case 'USE_BIOMETRIA':
-                    return res.status(403).json({ error: 'USE_BIOMETRIA', message: 'Esta conta entra pela biometria do celular vinculado. Toque em "Entrar com biometria".' });
+                    return res.status(403).json({ error: 'USE_BIOMETRIA', message: 'Neste celular você entra pela biometria. Toque em "Entrar com biometria".' });
+                // Computador só pelo app instalado (db/033).
+                case 'USE_O_APP_DO_COMPUTADOR':
+                    return res.status(403).json({ error: 'USE_O_APP_DO_COMPUTADOR', message: 'No computador, o sistema só abre pelo aplicativo instalado. Baixe o aplicativo e entre por ele.' });
                 case 'SEM_VINCULO':
                     return res.status(403).json({ error: 'SEM_VINCULO', message: 'Este CPF ainda não tem celular vinculado. Peça ao escritório o link de ativação.' });
                 // Liberação do aparelho (db/031): pedidos demais abertos na mesma conta.

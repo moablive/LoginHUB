@@ -49,6 +49,8 @@ export interface HubSessionData {
     app?: HubApp;
     /** Chave de aparelho confiável (db/021 do hub): só no login completo de conta de CPF de app com `aparelho_confiavel`. */
     aparelho_confianca?: string;
+    /** Celular liberado sem biometria (db/033 do hub): cadastre a passkey antes de entrar. */
+    aparelho_biometria?: 'cadastrar';
 }
 
 export type MetodoSegundoFator = 'totp' | 'backup' | 'email' | 'qr' | 'liberacao';
@@ -135,6 +137,12 @@ export interface HubStorage {
     remove(key: string): void;
 }
 
+/** `app` só dentro do app instalado (db/033 do hub): 'desktop' ou 'android'. */
+export interface AparelhoDoApp { id: string; nome: string; app?: string }
+
+/** `refazerBiometria`: o celular liberado perdeu a biometria e quer uma liberação nova (db/033 do hub). */
+export interface OpcoesDoLogin { refazerBiometria?: boolean }
+
 export interface HubAuthConfig {
     /** Base da API do hub, ex.: `https://loginhub.astralwavelabel.com/api`. */
     baseUrl: string;
@@ -157,7 +165,7 @@ export interface HubAuthConfig {
      * e recusa conta de CPF que chega sem id. Devolva um id estável guardado
      * neste navegador e um nome legível ("Android · SM-A146M · Chrome").
      */
-    aparelho?: () => { id: string; nome: string } | Promise<{ id: string; nome: string }>;
+    aparelho?: () => AparelhoDoApp | Promise<AparelhoDoApp>;
     /**
      * Chave do storage para a chave de aparelho confiável (24/11/2026, db/021 do hub).
      * Em app com `aparelho_confiavel` (Sul), o login completo de conta de CPF devolve
@@ -279,6 +287,8 @@ export function createHubAuth(config: HubAuthConfig) {
         getUser,
         limparSessao,
         salvarSessao,
+        /** Chave do aparelho liberado (db/032 do hub): vai junto da biometria (db/033). */
+        getConfianca: (): string | null => store.get(CONFIANCA_KEY),
 
         /**
          * Primeira etapa. Devolve qual dos três desfechos ocorreu — e grava
@@ -289,8 +299,9 @@ export function createHubAuth(config: HubAuthConfig) {
          * considerar autenticado por 10 minutos com uma credencial que o resto
          * da API recusa.
          */
-        async login(email: string, password: string): Promise<LoginResult> {
+        async login(email: string, password: string, opcoes: OpcoesDoLogin = {}): Promise<LoginResult> {
             const body: Record<string, unknown> = { email, password };
+            if (opcoes.refazerBiometria) body.refazer_biometria = true;
             if (config.appId !== undefined && config.appId !== null && config.appId !== '') {
                 body.app_id = String(config.appId);
             }
@@ -298,6 +309,7 @@ export function createHubAuth(config: HubAuthConfig) {
                 const a = await config.aparelho();
                 body.aparelho_id = a.id;
                 body.aparelho_nome = a.nome;
+                if (textoUtil(a.app)) body.aparelho_app = a.app;
                 const confianca = store.get(CONFIANCA_KEY);
                 if (textoUtil(confianca)) body.aparelho_confianca = confianca;
             }

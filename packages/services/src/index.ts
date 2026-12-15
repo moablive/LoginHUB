@@ -12,7 +12,7 @@ import { aparelhoService, ehContaDeCpf } from './AparelhoService';
 import { passkeyService } from './PasskeyService';
 import { codigoEmailService } from './CodigoEmailService';
 import { vinculoService } from './VinculoService';
-import { liberacaoService, tipoLiberavel } from './LiberacaoService';
+import { liberacaoService, tipoDaLista, tipoLiberavel } from './LiberacaoService';
 
 export { TwoFactorService, twoFactorService } from './TwoFactorService';
 export { BloqueioService, bloqueioService, LIMITE_POR_IP, LIMITE_POR_CONTA } from './BloqueioService';
@@ -21,6 +21,7 @@ export { AssinaturaService, assinaturaService, iniciarConferenciaDeAssinaturas }
 export { PasskeyService, passkeyService } from './PasskeyService';
 export { VinculoService, vinculoService } from './VinculoService';
 export { LiberacaoService, liberacaoService } from './LiberacaoService';
+export { BiometriaAparelhoService, biometriaAparelhoService } from './BiometriaAparelhoService';
 export type { AvisoDeLiberacao } from './LiberacaoService';
 export { FotoService, fotoService } from './FotoService';
 export { MasterPasskeyService, masterPasskeyService } from './MasterPasskeyService';
@@ -165,6 +166,7 @@ export class AuthService {
             app_usa_login_hub: aplicativos.usaLoginHub,
             app_aparelho_confiavel: aplicativos.aparelhoConfiavel,
             app_liberacao_aparelho: aplicativos.liberacaoAparelho,
+            app_computador_so_app: aplicativos.computadorSoApp,
             status: usuarios.status,
             role_nome: niveisAcesso.nome,
         };
@@ -235,7 +237,7 @@ export class AuthService {
      */
     private async concluirLogin(
         user: any,
-        data: { aparelho_id?: string | undefined; aparelho_nome?: string | undefined; aparelho_confianca?: string | undefined },
+        data: { aparelho_id?: string | undefined; aparelho_nome?: string | undefined; aparelho_confianca?: string | undefined; aparelho_app?: string | undefined; refazer_biometria?: boolean | undefined },
         ip: string | null,
         navegador?: { userAgent?: string; mobile?: string; telegram?: boolean; cofre?: boolean },
         via: 'senha' | 'codigo' = 'senha',
@@ -255,7 +257,12 @@ export class AuthService {
         // CPF no celular e no computador não usa código nem vaga — cada aparelho liberado por um admin entra com
         // CPF + CPF; o resto abre um pedido. Vem antes de tudo (vagas, biometria, autenticador).
         if (user.app_liberacao_aparelho && ehContaDeCpf(user.email) && tipoLiberavel(tipo)) {
-            return this.loginPorLiberacao(user, aparelho, data.aparelho_confianca);
+            // Computador só pelo app instalado (db/033, 15/12/2026): o navegador nem abre pedido.
+            if (tipo === 'computador' && user.app_computador_so_app && data.aparelho_app !== 'desktop') {
+                await aparelhoService.registrar({ appId: user.app_id ?? 0, usuarioId: user.id, conta: user.email, evento: 'recusado', aparelho, detalhe: 'computador fora do app instalado' });
+                throw new Error('USE_O_APP_DO_COMPUTADOR');
+            }
+            return this.loginPorLiberacao(user, aparelho, data.aparelho_confianca, data.refazer_biometria === true);
         }
 
         await aparelhoService.conferir(user, aparelho);
@@ -474,12 +481,17 @@ export class AuthService {
     }
 
     /** CPF + senha certos num celular ou computador de app com liberação (db/031/032). */
-    private async loginPorLiberacao(user: any, aparelho: AparelhoDoLogin, chave: unknown): Promise<LoginResponseDTO | TwoFactorChallengeResponse> {
+    private async loginPorLiberacao(user: any, aparelho: AparelhoDoLogin, chave: unknown, refazerBiometria = false): Promise<LoginResponseDTO | TwoFactorChallengeResponse> {
         if (!aparelho.id) {
             await aparelhoService.registrar({ appId: user.app_id ?? 0, usuarioId: user.id, conta: user.email, evento: 'recusado', aparelho, detalhe: 'app sem id de aparelho' });
             throw new Error('APARELHO_DESCONHECIDO');
         }
-        if (await liberacaoService.liberado(user, aparelho, chave)) return this.sessaoLiberada(user, aparelho);
+        if (await liberacaoService.liberado(user, aparelho, chave)) {
+            // Celular liberado com biometria (db/033): a senha sozinha não entra mais nele. Quem perdeu a biometria
+            // (`refazer_biometria`) passa por uma liberação nova, que derruba a passkey antiga.
+            if (!(await liberacaoService.temBiometria(user.id, aparelho.id))) return this.sessaoLiberada(user, aparelho);
+            if (!refazerBiometria) throw new Error('USE_BIOMETRIA');
+        }
         const pedido = await liberacaoService.pedir(user, Number(user.app_id ?? 0), aparelho);
         if (pedido.estado === 'liberado') {
             // Liberado enquanto o aparelho não perguntava (a pessoa fechou a tela): entra direto.
@@ -500,7 +512,40 @@ export class AuthService {
         void aparelhoService.registrar({ appId: user.app_id ?? 0, usuarioId: user.id, conta: user.email, evento: 'entrou', aparelho, detalhe: chaveNova ? 'aparelho liberado agora' : 'aparelho liberado' });
         const sessao = await this.emitirSessao(user, 86400, aparelho.id ?? undefined);
         if (chaveNova) sessao.aparelho_confianca = chaveNova;
+        // Celular liberado sem biometria, em app com passkey (db/033): a tela cadastra antes de entrar.
+        if (tipoDaLista(aparelho.tipo) === 'celular' && !(await liberacaoService.temBiometria(user.id, aparelho.id)) && (await passkeyService.disponivel(user.app_id))) {
+            sessao.aparelho_biometria = 'cadastrar';
+        }
         return sessao;
+    }
+
+    /**
+     * Entrada pela biometria num celular LIBERADO (db/033). A passkey já foi conferida; aqui o aparelho prova que é um
+     * dos liberados da conta com a chave dele. Sem isso, uma passkey sincronizada (conta Google/Apple) abriria o
+     * sistema num celular que ninguém liberou.
+     */
+    public async sessaoPorBiometriaLiberada(usuarioId: string, aparelho: AparelhoDoLogin, chave: unknown): Promise<LoginResponseDTO> {
+        const [user] = await db.select({
+            id: usuarios.id, nome: usuarios.nome, email: usuarios.email, app_id: usuarios.appId,
+            app_nome: aplicativos.nome, app_status: aplicativos.status, app_usa_login_hub: aplicativos.usaLoginHub,
+            app_liberacao_aparelho: aplicativos.liberacaoAparelho, status: usuarios.status, role_nome: niveisAcesso.nome,
+        })
+            .from(usuarios)
+            .innerJoin(aplicativos, eq(usuarios.appId, aplicativos.id))
+            .innerJoin(niveisAcesso, eq(usuarios.nivelAcessoId, niveisAcesso.id))
+            .where(eq(usuarios.id, Number(usuarioId)))
+            .limit(1);
+        if (!user) throw new Error('USUARIO_INVALIDO');
+        if (user.app_status !== 'ativo') throw new Error('APP_BLOQUEADO');
+        if (user.status !== 'ativo') throw new Error('USUARIO_BLOQUEADO');
+        if (user.app_usa_login_hub === false) throw new Error('APP_NAO_AUTENTICA_NO_HUB');
+        const ehCelular = tipoDaLista(aparelho.tipo) === 'celular';
+        if (!user.app_liberacao_aparelho || !ehCelular || !(await liberacaoService.liberado(user, aparelho, chave))) {
+            await aparelhoService.registrar({ appId: user.app_id ?? 0, usuarioId: user.id, conta: user.email, evento: 'recusado', aparelho, detalhe: 'biometria em aparelho não liberado' });
+            throw new Error('APARELHO_NAO_LIBERADO');
+        }
+        void aparelhoService.registrar({ appId: user.app_id ?? 0, usuarioId: user.id, conta: user.email, evento: 'entrou', aparelho, detalhe: 'biometria do aparelho liberado' });
+        return this.emitirSessao(user, 86400, aparelho.id ?? undefined);
     }
 
     /**
@@ -725,7 +770,7 @@ export class AuthService {
         // `celular2` (30/11/2026): o `conferir` da senha já escolheu o segundo celular do motorista.
         // Liberação (db/032): o aparelho vai para a lista de liberados, fora das vagas.
         if (decoded.met === 'liberacao') {
-            const ap = aparelhoService.normalizar(decoded.apa, decoded.apn, ip, decoded.apt === 'computador' ? 'computador' : 'celular');
+            const ap = aparelhoService.normalizar(decoded.apa, decoded.apn, ip, tipoDaLista(decoded.apt ?? 'celular'));
             return this.sessaoDeAparelhoRecemLiberado(user, ap, porLiberacao);
         }
 

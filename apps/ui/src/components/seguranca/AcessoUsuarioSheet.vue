@@ -271,14 +271,14 @@ async function liberar() {
 
       <UiSection v-if="ehCpf && liberados.length" :titulo="`Aparelhos liberados (${liberados.length})`" lista>
         <div v-for="p in liberados" :key="p.liberadoId" class="flex flex-wrap items-center gap-3 px-4 py-3">
-          <component :is="p.tipo === 'computador' ? ComputerDesktopIcon : DevicePhoneMobileIcon" class="h-7 w-7 shrink-0 text-success" />
+          <component :is="p.tipo === 'computador' ? ComputerDesktopIcon : p.tipo === 'telegram' ? ChatBubbleLeftRightIcon : DevicePhoneMobileIcon" class="h-7 w-7 shrink-0 text-success" />
           <div class="min-w-0 flex-1">
             <p class="flex flex-wrap items-center gap-2 text-subhead font-medium">
               {{ p.aparelhoNome || 'aparelho sem nome' }}
               <UiBadge tom="success">Liberado</UiBadge>
             </p>
             <p class="text-footnote text-label-2">
-              {{ p.tipo === 'computador' ? 'Computador' : 'Celular' }}<template v-if="p.ip"> · IP <span class="font-mono">{{ p.ip }}</span></template>
+              {{ p.tipo === 'computador' ? 'Computador' : p.tipo === 'telegram' ? 'Telegram' : 'Celular' }}<template v-if="p.ip"> · IP <span class="font-mono">{{ p.ip }}</span></template>
               · liberado {{ dataHora(p.desde) }}<template v-if="p.liberadoPor"> por {{ p.liberadoPor }}</template> · último acesso {{ quando(p.ultimoAcesso) }}
             </p>
           </div>
@@ -288,7 +288,7 @@ async function liberar() {
           </UiButton>
         </div>
         <p class="px-4 py-3 text-footnote text-label-2">
-          Cada aparelho liberado entra com CPF + senha, sem código. Sair do app não tira o aparelho daqui; Remover tira e a sessão dele cai em até 1 minuto.
+          O celular liberado entra pela biometria; o computador, pelo aplicativo instalado; o Telegram, com CPF + senha. Nenhum pede código. Sair do app não tira o aparelho daqui; Remover tira e a sessão dele cai em até 1 minuto.
         </p>
       </UiSection>
 

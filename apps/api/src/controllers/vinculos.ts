@@ -41,7 +41,7 @@ const responder = (res: Response, err: unknown, acao: string) => {
         case 'SEM_VINCULO':
             return res.status(403).json({ error: e.message, message: 'Esta conta ainda não tem celular vinculado. Peça o link ao escritório.' });
         case 'LIBERACAO_RECUSADA':
-            return res.status(403).json({ error: e.message, message: 'O escritório recusou a liberação deste celular.' });
+            return res.status(403).json({ error: e.message, message: 'O escritório recusou a liberação deste aparelho.' });
         case 'LIBERACAO_NAO_ENCONTRADA':
             return res.status(404).json({ error: e.message, message: 'Pedido de liberação não encontrado.' });
         case 'FOTO_NAO_SUPORTADA':
@@ -73,6 +73,15 @@ const responder = (res: Response, err: unknown, acao: string) => {
 const quemFez = (req: Request): string => {
     const esc = escopoDe(req);
     return (esc?.nome || esc?.email || (esc?.master ? 'master' : 'admin')).slice(0, 200);
+};
+
+/**
+ * Quem decidiu a liberação. O chamador servidor-a-servidor (`x-api-key` master) diz em `por` quem foi a pessoa: é o bot
+ * do Telegram da Sul, que já conferiu que ela é admin (db/033). Sessão de admin do painel nunca usa o corpo.
+ */
+const quemDecidiu = (req: Request): string => {
+    const por = typeof req.body?.por === 'string' ? req.body.por.replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 200) : '';
+    return escopoDe(req)?.master && por ? por : quemFez(req);
 };
 
 const idDoParam = (req: Request<{ id: string }>): number | null => {
@@ -269,7 +278,7 @@ export class VinculoController {
     /** POST /admin/liberacoes/:lid/liberar `{ app_id }` */
     static async liberarAparelho(req: Request<{ lid: string }>, res: Response) {
         try {
-            await liberacaoService.liberar(req.params.lid, Number(req.body?.app_id), quemFez(req as unknown as Request));
+            await liberacaoService.liberar(req.params.lid, Number(req.body?.app_id), quemDecidiu(req as unknown as Request));
             return res.status(200).json({ ok: true });
         } catch (err) {
             return responder(res, err, 'liberarAparelho');
@@ -279,7 +288,7 @@ export class VinculoController {
     /** POST /admin/liberacoes/:lid/recusar `{ app_id }` */
     static async recusarAparelho(req: Request<{ lid: string }>, res: Response) {
         try {
-            await liberacaoService.recusar(req.params.lid, Number(req.body?.app_id), quemFez(req as unknown as Request));
+            await liberacaoService.recusar(req.params.lid, Number(req.body?.app_id), quemDecidiu(req as unknown as Request));
             return res.status(200).json({ ok: true });
         } catch (err) {
             return responder(res, err, 'recusarAparelho');

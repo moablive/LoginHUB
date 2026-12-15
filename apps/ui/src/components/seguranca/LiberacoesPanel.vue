@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { ArrowPathIcon, CheckIcon, DevicePhoneMobileIcon, XMarkIcon } from '@heroicons/vue/24/outline';
+import { ArrowPathIcon, ChatBubbleLeftRightIcon, CheckIcon, ComputerDesktopIcon, DevicePhoneMobileIcon, XMarkIcon } from '@heroicons/vue/24/outline';
 import { liberacaoApi } from '@loginhub/api-client';
 import type { LiberacaoDeAparelho } from '@loginhub/schema';
 import UiSection from '@/components/ui/UiSection.vue';
@@ -33,6 +33,11 @@ function quando(iso: string | null): string {
   if (min < 1440) return `há ${Math.round(min / 60)} h`;
   return d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 }
+
+/** O que está sendo liberado: celular, computador (só o app instalado) ou o Telegram do bot (db/033). */
+const TIPO: Record<string, string> = { celular: 'celular', celular2: 'celular', computador: 'computador', telegram: 'Telegram' };
+const oQue = (tipo: string) => TIPO[tipo] ?? 'aparelho';
+const iconeDe = (tipo: string) => (tipo === 'computador' ? ComputerDesktopIcon : tipo === 'telegram' ? ChatBubbleLeftRightIcon : DevicePhoneMobileIcon);
 
 const cpf = (login: string) => (/^\d{11}$/.test(login) ? login.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4') : login);
 
@@ -96,11 +101,11 @@ async function decidir() {
       <DevicePhoneMobileIcon class="mt-0.5 h-6 w-6 shrink-0 text-accent" />
       <div class="min-w-0 flex-1">
         <div class="flex flex-wrap items-center gap-2">
-          <p class="text-headline font-semibold">Liberação de celular</p>
+          <p class="text-headline font-semibold">Liberação de aparelho</p>
           <UiBadge :tom="pendentes.length ? 'warning' : 'neutro'">{{ pendentes.length }} esperando</UiBadge>
         </div>
         <p class="mt-0.5 text-footnote text-label-2">
-          Quem entra num celular novo com CPF + senha fica esperando aqui. Liberado, o celular entra e não pede de novo; recusado, não entra.
+          Quem entra com CPF + senha num celular, no aplicativo do computador ou no bot do Telegram fica esperando aqui. O celular liberado cadastra a biometria e passa a entrar por ela; recusado, não entra.
         </p>
       </div>
     </div>
@@ -108,11 +113,11 @@ async function decidir() {
     <p v-if="erro" role="alert" class="bg-danger/10 px-4 py-2.5 text-subhead text-danger">{{ erro }}</p>
 
     <div v-for="i in pendentes" :key="i.id" class="flex flex-wrap items-center gap-3 px-4 py-3">
-      <DevicePhoneMobileIcon class="h-5 w-5 shrink-0 text-label-2" />
+      <component :is="iconeDe(i.tipo)" class="h-5 w-5 shrink-0 text-label-2" />
       <div class="min-w-0 flex-1">
         <p class="truncate text-subhead font-medium">{{ i.nome }} <span class="font-mono text-label-2">· {{ cpf(i.login) }}</span></p>
         <p class="text-footnote text-label-2">
-          {{ i.aparelho_nome || 'celular sem nome' }}{{ i.tipo === 'celular2' ? ' (segundo celular)' : '' }} · pediu {{ quando(i.criado_em) }}
+          {{ i.aparelho_nome || `${oQue(i.tipo)} sem nome` }} · pediu {{ quando(i.criado_em) }}
           <template v-if="i.ip"> · IP <span class="font-mono">{{ i.ip }}</span></template>
         </p>
       </div>
@@ -133,7 +138,7 @@ async function decidir() {
       <div v-for="i in decididos" :key="i.id" class="flex min-h-toque items-center gap-3 px-4 py-2 text-label-2">
         <CheckIcon v-if="i.estado === 'liberado'" class="h-5 w-5 shrink-0 text-success" />
         <XMarkIcon v-else class="h-5 w-5 shrink-0 text-danger" />
-        <p class="min-w-0 flex-1 truncate text-subhead text-label">{{ i.nome }} · {{ i.aparelho_nome || 'celular' }}</p>
+        <p class="min-w-0 flex-1 truncate text-subhead text-label">{{ i.nome }} · {{ i.aparelho_nome || oQue(i.tipo) }}</p>
         <p class="shrink-0 text-footnote">{{ i.estado === 'liberado' ? 'liberado' : 'recusado' }} {{ quando(i.decidido_em) }}{{ i.decidido_por ? ` por ${i.decidido_por}` : '' }}</p>
       </div>
     </template>
@@ -143,10 +148,10 @@ async function decidir() {
     :aberto="!!aDecidir"
     :tom="aDecidir?.acao === 'recusar' ? 'danger' : 'warning'"
     :icone="aDecidir?.acao === 'recusar' ? XMarkIcon : CheckIcon"
-    :titulo="aDecidir ? `${aDecidir.acao === 'liberar' ? 'Liberar' : 'Recusar'} o celular de ${aDecidir.item.nome}?` : ''"
+    :titulo="aDecidir ? `${aDecidir.acao === 'liberar' ? 'Liberar' : 'Recusar'} o ${oQue(aDecidir.item.tipo)} de ${aDecidir.item.nome}?` : ''"
     :mensagem="aDecidir?.acao === 'liberar'
-      ? `${aDecidir.item.aparelho_nome || 'Este celular'} passa a entrar só com CPF + senha. Libere só se a pessoa confirmou que é ela.`
-      : 'O celular não entra. Se for mesmo a pessoa, ela tenta de novo e um pedido novo aparece aqui.'"
+      ? `${aDecidir.item.aparelho_nome || 'Este aparelho'} passa a entrar no sistema sem pedir de novo. Libere só se a pessoa confirmou que é ela.`
+      : 'O aparelho não entra. Se for mesmo a pessoa, ela tenta de novo e um pedido novo aparece aqui.'"
     :confirmar="aDecidir?.acao === 'liberar' ? 'Liberar' : 'Recusar'"
     :carregando="ocupado !== null"
     :texto-carregando="aDecidir?.acao === 'liberar' ? 'Liberando…' : 'Recusando…'"
