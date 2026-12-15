@@ -871,7 +871,7 @@ dispositivo do celular deve logar com biometria, o do PC somente pelo executáve
 | `GET /admin/apps/:id/liberacoes[?usuario=]` | admin (escopo do app) | Pedidos abertos primeiro, depois os decididos (100 últimos) |
 | `POST /admin/liberacoes/:lid/liberar` `{ app_id }` | admin | Libera o aparelho (pedido aberto e do app) |
 | `POST /admin/liberacoes/:lid/recusar` `{ app_id }` | admin | Recusa o pedido |
-| `POST /admin/liberacoes/:lid/remover` `{ app_id }` | admin | Aparelho já liberado deixa de entrar (botão Remover dos Decididos): cancela a liberação sem uso, tira da lista, derruba a sessão e a biometria |
+| `POST /admin/liberacoes/:lid/remover` `{ app_id }` | admin | Aparelho já liberado deixa de entrar (botão Remover dos Decididos): cancela a liberação sem uso, tira da lista, derruba a sessão e a biometria; o aparelho sai da lista |
 | `POST /auth/aparelho/biometria/opcoes` e `/concluir` | sessão de celular liberado | Cadastra a biometria daquele aparelho |
 
 ### 💳 Venda por assinatura (`/venda/*` e `/admin/.../vendas`) — desde 10/11/2026

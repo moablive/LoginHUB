@@ -183,6 +183,8 @@ async function main(): Promise<void> {
     const rm3 = await admin('remover', pSemUso);
     const s2 = sql(`select (recusado_em is not null and consumido_em is null) from liberacoes_aparelho where id = '${pSemUso}'`);
     caso('remover cancela a liberação sem uso', rm3.status === 200 && s2 === 't', `${rm3.status} ${JSON.stringify(rm3.corpo)}`);
+    const semUso = await doPainel(pSemUso);
+    caso('lista: o cancelado aparece como removido, e não como recusado', semUso?.situacao === 'removido' && semUso.estado === 'liberado', JSON.stringify(semUso));
     const es = await estado(l8.corpo.challengeToken);
     caso('e o aparelho que esperava não entra', es.status === 403, `${es.status} ${JSON.stringify(es.corpo)}`);
 

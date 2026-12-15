@@ -40,7 +40,7 @@ const mensagem = computed(() => {
   return `${nome} deixa de entrar: a sessão cai em até 1 minuto${oQue(d.item.tipo) === 'celular' ? ' e a biometria dele não vale mais' : ''}. Para voltar, a pessoa pede liberação de novo.`;
 });
 /** O que aconteceu com o pedido decidido. */
-const desfecho = (i: LiberacaoDeAparelho) => (i.estado === 'recusado' ? 'recusado' : i.situacao === 'removido' ? 'removido · liberado' : i.situacao === 'sem_uso' ? 'ainda não entrou · liberado' : 'liberado');
+const desfecho = (i: LiberacaoDeAparelho) => (i.estado === 'recusado' ? 'recusado' : i.situacao === 'sem_uso' ? 'ainda não entrou · liberado' : 'liberado');
 
 function quando(iso: string | null): string {
   if (!iso) return '';
@@ -81,10 +81,10 @@ onBeforeUnmount(() => clearInterval(timer));
 watch(() => props.appId, () => void carregar());
 
 const pendentes = computed(() => itens.value.filter((i) => i.estado === 'pendente'));
-// Decididos dos últimos 7 dias, para o admin ver o que já fez; vencidos sem decisão ficam fora.
+// Decididos dos últimos 7 dias, para o admin ver o que já fez; aparelho removido sai da lista (15/12/2026); vencidos sem decisão ficam fora.
 const decididos = computed(() =>
   itens.value
-    .filter((i) => (i.estado === 'liberado' || i.estado === 'recusado') && i.decidido_em && Date.now() - new Date(i.decidido_em).getTime() < 7 * 86400000)
+    .filter((i) => i.situacao !== 'removido' && (i.estado === 'liberado' || i.estado === 'recusado') && i.decidido_em && Date.now() - new Date(i.decidido_em).getTime() < 7 * 86400000)
     .slice(0, 10),
 );
 
@@ -156,8 +156,7 @@ async function decidir() {
     <template v-if="decididos.length">
       <p class="bg-fill-2 px-4 pb-1 pt-3 text-caption-1 font-medium uppercase tracking-wide text-label-2">Decididos (7 dias)</p>
       <div v-for="i in decididos" :key="i.id" class="flex min-h-toque items-center gap-3 px-4 py-2 text-label-2">
-        <TrashIcon v-if="i.situacao === 'removido'" class="h-5 w-5 shrink-0" />
-        <CheckIcon v-else-if="i.estado === 'liberado'" class="h-5 w-5 shrink-0 text-success" />
+        <CheckIcon v-if="i.estado === 'liberado'" class="h-5 w-5 shrink-0 text-success" />
         <XMarkIcon v-else class="h-5 w-5 shrink-0 text-danger" />
         <div class="min-w-0 flex-1 sm:flex sm:items-center sm:gap-3">
           <p class="min-w-0 text-subhead text-label sm:flex-1 sm:truncate">{{ i.nome }} · {{ i.aparelho_nome || oQue(i.tipo) }}</p>

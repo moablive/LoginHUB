@@ -93,8 +93,9 @@ export interface LiberacaoDeAparelho {
     decidido_por: string | null;
     decidido_em: string | null;
     /**
-     * Só no liberado: `ativo` (entra hoje), `sem_uso` (liberado e ainda não entrou) ou `removido`. O painel mostra o
-     * Remover nos dois primeiros (15/12/2026).
+     * Só no liberado: `ativo` (entra hoje), `sem_uso` (liberado e ainda não entrou) ou `removido` (tirado pelo
+     * admin, ou trocado por liberação mais nova do mesmo aparelho). O painel mostra o Remover nos dois primeiros e
+     * esconde o removido (15/12/2026).
      */
     situacao?: 'ativo' | 'sem_uso' | 'removido';
 }

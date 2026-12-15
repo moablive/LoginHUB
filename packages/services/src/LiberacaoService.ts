@@ -239,20 +239,28 @@ export class LiberacaoService {
                 .where(and(eq(aparelhosLiberados.appId, appId), inArray(aparelhosLiberados.usuarioId, contas), isNull(aparelhosLiberados.removidoEm)))
             : [];
         const chaves = new Set(ativos.map((x: { u: number; a: string }) => `${x.u}|${x.a}`));
+        const vistos = new Set<string>();
         const situacaoDe = (l: Linha): LiberacaoDeAparelho['situacao'] => {
+            // Liberado e depois cancelado pelo Remover (sem ter sido usado): é remoção, não recusa.
+            if (l.aprovadoEm && l.recusadoEm) return 'removido';
             if (estadoDe(l) !== 'liberado') return undefined;
-            if (chaves.has(`${l.usuarioId}|${l.aparelhoId}`)) return 'ativo';
+            // A lista vem da mais nova para a mais velha: só a última liberação de cada aparelho vale.
+            const chave = `${l.usuarioId}|${l.aparelhoId}`;
+            if (vistos.has(chave)) return 'removido';
+            vistos.add(chave);
+            if (chaves.has(chave)) return 'ativo';
             return !l.consumidoEm && l.expiraEm.getTime() > Date.now() ? 'sem_uso' : 'removido';
         };
         const lista = linhas.map(({ l, nome, login }: { l: Linha; nome: string; login: string }): LiberacaoDeAparelho => {
-            const estado = estadoDe(l);
+            const situacao = situacaoDe(l);
+            const estado = situacao === 'removido' ? 'liberado' : estadoDe(l);
             return {
                 id: l.id, usuario_id: l.usuarioId, nome, login,
                 aparelho_nome: l.aparelhoNome, tipo: l.tipo, ip: l.ip,
                 criado_em: l.criadoEm.toISOString(), expira_em: l.expiraEm.toISOString(), estado,
                 decidido_por: l.recusadoPor ?? l.aprovadoPor ?? null,
                 decidido_em: (l.recusadoEm ?? l.aprovadoEm)?.toISOString() ?? null,
-                situacao: situacaoDe(l),
+                situacao,
             };
         });
         return [...lista.filter((x: LiberacaoDeAparelho) => x.estado === 'pendente'), ...lista.filter((x: LiberacaoDeAparelho) => x.estado !== 'pendente')];
