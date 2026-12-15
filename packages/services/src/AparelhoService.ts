@@ -388,8 +388,14 @@ export class AparelhoService {
     /**
      * Botão "Liberar" do app, por vaga (`tipo`) ou as duas (sem `tipo`).
      * `appId` amarra: um app não solta conta de outro.
+     *
+     * Um aparelho só (15/12/2026): o mesmo aparelho pode ter DOIS registros, a vaga antiga e o liberado (a db/032 copiou
+     * as vagas). Com `liberadoId` a vaga do mesmo aparelho sai junto — sozinha ela mantinha a sessão viva. Com
+     * `soVaga`, sai a vaga daquele `tipo` e só o liberado do MESMO aparelho; os outros liberados do tipo ficam.
      */
-    async liberar(usuarioId: number, appId: number, por: string, tipo?: TipoAparelho, liberadoId?: number): Promise<void> {
+    async liberar(usuarioId: number, appId: number, por: string, tipo?: TipoAparelho, liberadoId?: number, soVaga = false): Promise<void> {
+        const daVaga = soVaga && tipo && !liberadoId ? await this.preso(usuarioId, tipo) : null;
+        if (soVaga && !liberadoId && (!daVaga || daVaga.appId !== appId)) throw new Error('APARELHO_NAO_ENCONTRADO');
         // Aparelho liberado (db/032): com `liberadoId`, remove só aquele; sem, os do tipo pedido (celular cobre o
         // segundo celular). É o Remover do painel do hub e o Liberar/Remover da tela do app.
         const tipoLib = tipo ? (tipo === 'cofre' ? null : tipo === 'computador' || tipo === 'telegram' ? tipo : 'celular') : undefined;
@@ -397,7 +403,7 @@ export class AparelhoService {
             .set({ removidoEm: new Date(), removidoPor: por.slice(0, 255) })
             .where(and(
                 eq(aparelhosLiberados.usuarioId, usuarioId), eq(aparelhosLiberados.appId, appId), isNull(aparelhosLiberados.removidoEm),
-                ...(liberadoId ? [eq(aparelhosLiberados.id, liberadoId)] : tipoLib ? [eq(aparelhosLiberados.tipo, tipoLib)] : []),
+                ...(liberadoId ? [eq(aparelhosLiberados.id, liberadoId)] : daVaga ? [eq(aparelhosLiberados.aparelhoId, daVaga.aparelhoId)] : tipoLib ? [eq(aparelhosLiberados.tipo, tipoLib)] : []),
             ))
             .returning();
         for (const r of removidos as Array<typeof aparelhosLiberados.$inferSelect>) {
@@ -411,16 +417,15 @@ export class AparelhoService {
                 aparelho: { id: r.aparelhoId, nome: r.aparelhoNome, ip: r.ip, tipo: r.tipo as TipoAparelho }, detalhe: `aparelho liberado removido por ${por}`,
             });
         }
-        if (liberadoId) {
-            if (!removidos.length) throw new Error('APARELHO_NAO_ENCONTRADO');
-            return;
-        }
+        if (liberadoId && !removidos.length) throw new Error('APARELHO_NAO_ENCONTRADO');
 
         const soltos = await db.delete(usuariosAparelho)
             .where(and(
                 eq(usuariosAparelho.usuarioId, usuarioId),
                 eq(usuariosAparelho.appId, appId),
-                ...(tipo ? [eq(usuariosAparelho.tipo, tipo)] : []),
+                ...(liberadoId ? [eq(usuariosAparelho.aparelhoId, removidos[0]!.aparelhoId)]
+                    : daVaga ? [eq(usuariosAparelho.aparelhoId, daVaga.aparelhoId)]
+                    : tipo ? [eq(usuariosAparelho.tipo, tipo)] : []),
             ))
             .returning();
         if (!soltos.length && !removidos.length) throw new Error('APARELHO_NAO_ENCONTRADO');
@@ -434,8 +439,13 @@ export class AparelhoService {
             ));
         }
         const [resta] = await db.select({ u: usuariosAparelho.usuarioId }).from(usuariosAparelho).where(eq(usuariosAparelho.usuarioId, usuarioId)).limit(1);
-        if (!resta) await this.derrubarSessoes(usuarioId);
+        // O piso derruba a conta inteira: só quando também não resta aparelho liberado.
+        const [restaLiberado] = await db.select({ id: aparelhosLiberados.id }).from(aparelhosLiberados)
+            .where(and(eq(aparelhosLiberados.usuarioId, usuarioId), isNull(aparelhosLiberados.removidoEm))).limit(1);
+        if (!resta && !restaLiberado) await this.derrubarSessoes(usuarioId);
+        const jaRegistrados = new Set(removidos.map((r: typeof aparelhosLiberados.$inferSelect) => r.aparelhoId));
         for (const v of soltos as Vinculo[]) {
+            if (jaRegistrados.has(v.aparelhoId)) continue;
             await this.registrar({
                 appId, usuarioId, conta: null, evento: 'liberado',
                 aparelho: { id: v.aparelhoId, nome: v.aparelhoNome, ip: v.ip, tipo: v.tipo as TipoAparelho }, detalhe: `liberado por ${por}`,
@@ -447,7 +457,7 @@ export class AparelhoService {
     async listar(appId: number, limite = 200, usuarioId?: number): Promise<AparelhosDoApp> {
         const presos = await db.select({
             usuarioId: usuariosAparelho.usuarioId, nome: usuarios.nome, conta: usuarios.email, tipo: usuariosAparelho.tipo,
-            aparelhoNome: usuariosAparelho.aparelhoNome, ip: usuariosAparelho.ip,
+            aparelhoId: usuariosAparelho.aparelhoId, aparelhoNome: usuariosAparelho.aparelhoNome, ip: usuariosAparelho.ip,
             desde: usuariosAparelho.desde, ultimoAcesso: usuariosAparelho.ultimoAcesso,
             confiancaHash: usuariosAparelho.confiancaHash,
         }).from(usuariosAparelho)
@@ -468,7 +478,7 @@ export class AparelhoService {
         // Aparelhos liberados por admin (db/032): entram na mesma lista, um por aparelho, com o id para Remover.
         const liberados = await db.select({
             liberadoId: aparelhosLiberados.id, usuarioId: aparelhosLiberados.usuarioId, nome: usuarios.nome, conta: usuarios.email,
-            tipo: aparelhosLiberados.tipo, aparelhoNome: aparelhosLiberados.aparelhoNome, ip: aparelhosLiberados.ip,
+            tipo: aparelhosLiberados.tipo, aparelhoId: aparelhosLiberados.aparelhoId, aparelhoNome: aparelhosLiberados.aparelhoNome, ip: aparelhosLiberados.ip,
             liberadoEm: aparelhosLiberados.liberadoEm, ultimoAcesso: aparelhosLiberados.ultimoAcesso, liberadoPor: aparelhosLiberados.liberadoPor,
         }).from(aparelhosLiberados)
           .innerJoin(usuarios, eq(usuarios.id, aparelhosLiberados.usuarioId))
@@ -478,9 +488,14 @@ export class AparelhoService {
           ))
           .orderBy(usuarios.nome, desc(aparelhosLiberados.liberadoEm));
 
+        // O mesmo aparelho com vaga antiga e liberado aparece uma vez só, como liberado (15/12/2026), com o acesso mais novo.
+        const chave = (x: { usuarioId: number; aparelhoId: string }) => `${x.usuarioId}|${x.aparelhoId}`;
+        const ehLiberado = new Set(liberados.map(chave));
+        const acessoDaVaga = new Map<string, number>(presos.map((p: typeof presos[number]) => [chave(p), p.ultimoAcesso.getTime()]));
+
         return {
             presos: [
-                ...presos.map(({ confiancaHash, ...p }: typeof presos[number]) => ({
+                ...presos.filter((p: typeof presos[number]) => !ehLiberado.has(chave(p))).map(({ confiancaHash, aparelhoId: _id, ...p }: typeof presos[number]) => ({
                     ...p, tipo: p.tipo as TipoAparelho, desde: p.desde.toISOString(), ultimoAcesso: p.ultimoAcesso.toISOString(),
                     expirado: this.expirado({ tipo: p.tipo, ultimoAcesso: p.ultimoAcesso }),
                     // O hash nunca sai daqui: o painel só fica sabendo se o aparelho é registrado.
@@ -489,7 +504,7 @@ export class AparelhoService {
                 ...liberados.map((l: typeof liberados[number]) => ({
                     usuarioId: l.usuarioId, nome: l.nome, conta: l.conta, tipo: l.tipo as TipoAparelho,
                     aparelhoNome: l.aparelhoNome, ip: l.ip, desde: l.liberadoEm.toISOString(),
-                    ultimoAcesso: (l.ultimoAcesso ?? l.liberadoEm).toISOString(),
+                    ultimoAcesso: new Date(Math.max((l.ultimoAcesso ?? l.liberadoEm).getTime(), acessoDaVaga.get(chave(l)) ?? 0)).toISOString(),
                     expirado: false, confiavel: true, liberadoId: l.liberadoId, liberadoPor: l.liberadoPor,
                 })),
             ],

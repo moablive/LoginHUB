@@ -188,6 +188,28 @@ async function main(): Promise<void> {
     const es = await estado(l8.corpo.challengeToken);
     caso('e o aparelho que esperava não entra', es.status === 403, `${es.status} ${JSON.stringify(es.corpo)}`);
 
+    // 13c. Dois registros do mesmo aparelho (vaga antiga + liberado, 15/12/2026): aparece uma vez e sai inteiro.
+    // Reativados direto no banco: o teste já está perto do limite de tentativas de login.
+    sql(`update aparelhos_liberados set removido_em = null, removido_por = null where usuario_id = ${id} and aparelho_id in ('${CEL_A}', '${CEL_B}')`);
+    const porVaga = (cel: string) => sql(`insert into usuarios_aparelho (usuario_id, tipo, app_id, aparelho_id, aparelho_nome) values (${id}, 'celular', ${APP}, '${cel}', 'vaga antiga')`);
+    const daFicha = async () => ((await pedir('GET', `/admin/apps/${APP}/aparelhos?usuario=${id}`, undefined, { 'x-api-key': masterKey() })).corpo.presos ?? []) as Array<{ liberadoId?: number; tipo?: string }>;
+    const renova = async (token: string) => (await pedir('POST', '/auth/refresh', {}, { Authorization: 'Bearer ' + token })).status;
+    porVaga(CEL_A);
+    const l13 = await daFicha();
+    caso('vaga e liberado do mesmo aparelho aparecem uma vez só', l13.length === 2 && l13.every((x) => x.liberadoId), JSON.stringify(l13));
+    const libA = Number(sql(`select id from aparelhos_liberados where usuario_id = ${id} and aparelho_id = '${CEL_A}' and removido_em is null`));
+    await pedir('POST', `/admin/aparelhos/${id}/liberar`, { por: 'teste', app_id: APP, liberado_id: libA }, { 'x-api-key': masterKey() });
+    caso('remover o liberado leva a vaga antiga junto', sql(`select count(*) from usuarios_aparelho where usuario_id = ${id}`) === '0');
+    caso('e a sessão dele não renova mais', (await renova(tokenA)) === 401);
+    caso('a sessão do outro celular continua', (await renova(tokenB)) === 200);
+    porVaga('aparelho-antigo-sem-liberacao-1');
+    caso('vaga sem liberação aparece na lista', (await daFicha()).filter((x) => !x.liberadoId).length === 1);
+    const sv = await pedir('POST', `/admin/aparelhos/${id}/liberar`, { por: 'teste', app_id: APP, tipo: 'celular', so_vaga: true }, { 'x-api-key': masterKey() });
+    const restam = await daFicha();
+    caso('so_vaga remove só o aparelho antigo', sv.status === 200 && restam.length === 1 && !!restam[0]?.liberadoId && (await renova(tokenB)) === 200, `${sv.status} ${JSON.stringify(restam)}`);
+    const sv2 = await pedir('POST', `/admin/aparelhos/${id}/liberar`, { por: 'teste', app_id: APP, tipo: 'celular', so_vaga: true }, { 'x-api-key': masterKey() });
+    caso('so_vaga sem vaga não mexe no liberado', sv2.status === 404 && (await daFicha()).length === 1, String(sv2.status));
+
     // 14. Recusa (segunda conta).
     const r1 = await login(CEL_A, undefined, true, CPF2);
     const p8 = idDoPedido(r1);

@@ -1090,9 +1090,10 @@ export class AparelhoController {
             if (tipoBruto !== undefined && tipoBruto !== null && tipoBruto !== 'celular' && tipoBruto !== 'celular2' && tipoBruto !== 'computador' && tipoBruto !== 'telegram' && tipoBruto !== 'cofre') {
                 return res.status(400).json({ error: 'tipo deve ser celular, celular2, computador, telegram ou cofre.' });
             }
-            // Aparelho liberado (db/032): `liberado_id` remove só aquele aparelho.
+            // Aparelho liberado (db/032): `liberado_id` remove só aquele aparelho. `so_vaga` (15/12/2026): com `tipo`,
+            // remove só o aparelho daquela vaga, sem levar os outros liberados do tipo.
             const liberadoId = Number(req.body?.liberado_id);
-            await aparelhoService.liberar(usuarioId, appId, por, tipoBruto ?? undefined, Number.isInteger(liberadoId) && liberadoId > 0 ? liberadoId : undefined);
+            await aparelhoService.liberar(usuarioId, appId, por, tipoBruto ?? undefined, Number.isInteger(liberadoId) && liberadoId > 0 ? liberadoId : undefined, req.body?.so_vaga === true);
             return res.status(200).json({ ok: true });
         } catch (err) {
             if ((err as Error).message === 'APARELHO_NAO_ENCONTRADO') {

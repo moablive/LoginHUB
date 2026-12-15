@@ -697,7 +697,8 @@ Pedido do dono da Sul: a regra de 04/11 (abaixo) passa a ter **duas vagas por co
 - O `authMiddleware` do hub também recusa (`401 SESSAO_REVOGADA`) o token de CPF cujo `apa` perdeu a vaga.
 - PC compartilhado só solta vaga do **mesmo app e mesma vaga** (o id do aparelho vem do cliente). Ao prender, a linha do mesmo aparelho na OUTRA vaga da própria conta sai. Sair na **última** vaga carimba o piso da conta (tokens sem `apa` da transição não voltam a renovar).
 - Id do aparelho: 16 a 64 caracteres `[A-Za-z0-9_-]` (o app manda UUID). iPad: o Safari do iPadOS se anuncia como Mac; o nome mandado pelo app (`iPad · …`) só pode puxar para celular, nunca dar um computador.
-- `POST /admin/aparelhos/:usuarioId/liberar` aceita `tipo` (`celular`/`computador`); sem ele, solta as duas.
+- `POST /admin/aparelhos/:usuarioId/liberar` aceita `tipo` (`celular`/`computador`); sem ele, solta as duas. Com `so_vaga: true`, sai só o aparelho
+  daquela vaga, sem levar os outros liberados do tipo. Remover um liberado leva junto a vaga antiga do mesmo aparelho (15/12/2026).
 - `GET /admin/apps/:id/aparelhos`: cada preso traz `tipo` e `expirado`; cada evento do registro traz `tipo`.
 - Painel: a ficha do funcionário mostra as duas vagas, cada uma com o próprio Liberar; a lista mostra 📱/💻.
 - No Sistema Sul, o computador sai sozinho depois de 30 min parado (só conta de CPF; celular e Rastreador ficam de fora).
