@@ -557,6 +557,8 @@ export const aplicativos = pgTable('aplicativos', {
     liberacaoAparelho: boolean('liberacao_aparelho').notNull().default(false),
     // TRUE = no computador, a conta de CPF só entra pelo app instalado, não pelo navegador (db/033, Sul, 15/12/2026).
     computadorSoApp: boolean('computador_so_app').notNull().default(false),
+    // TRUE = a conta do app entra com o código de acesso + liberação do aparelho (db/034, Astral Wave, 16/12/2026).
+    loginPorCodigo: boolean('login_por_codigo').notNull().default(false),
     // Grupo do painel. NULL = "Sem categoria". Apagar a categoria devolve os
     // apps para NULL (ON DELETE SET NULL), nunca apaga app.
     categoriaId: integer('categoria_id').references(() => categorias.id, { onDelete: 'set null' }),
@@ -765,3 +767,6 @@ export * from './codigoEmail';
 
 // Vincular dispositivo por convite + aprovação do computador por QR (db/030).
 export * from './vinculo';
+
+// Código de acesso do artista (db/034).
+export * from './codigoArtista';

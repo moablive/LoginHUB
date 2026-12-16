@@ -1,6 +1,6 @@
 import { Request, Response } from 'express';
 import { createHash, timingSafeEqual } from 'crypto';
-import { operadorService, codigoEmailService, AuthService, AppService, UserService, CategoriaService, twoFactorService, bloqueioService, aparelhoService, organizacaoService } from '@loginhub/services';
+import { operadorService, codigoEmailService, codigoArtistaService, normalizarCodigo, AuthService, AppService, UserService, CategoriaService, twoFactorService, bloqueioService, aparelhoService, organizacaoService } from '@loginhub/services';
 import { ipDoCliente, escopoDe } from '@loginhub/middlewares';
 import { LoginInputDTO, CreateAppDTO, UpdateAppDTO, CreateUserDTO, UpdateUserDTO, DbError, DirecaoMovimento, CreateCategoriaDTO, UpdateCategoriaDTO } from '@loginhub/schema';
 
@@ -132,6 +132,53 @@ export class AuthController {
                     });
                 default:
                     return res.status(500).json({ error: 'Erro Interno', message: 'Erro ao processar login.' });
+            }
+        }
+    }
+
+    /**
+     * POST /auth/codigo-artista — login pelo código de acesso do artista (db/034). O código sozinho não abre sessão:
+     * aparelho novo abre o pedido de liberação (mesma resposta `requires2FA` + `liberacao` da Sul) e o app pergunta em
+     * /auth/qr/estado até o admin liberar. Código inexistente, revogado ou vencido: 401 CODIGO_INVALIDO.
+     */
+    static async codigoArtista(req: Request, res: Response) {
+        const { codigo, aparelho_id, aparelho_nome, aparelho_confianca, aparelho_app, refazer_biometria } = req.body ?? {};
+        const corpo = normalizarCodigo(codigo);
+        if (!corpo) return res.status(400).json({ error: 'Dados incompletos', message: 'Informe o código de artista.' });
+        const ip = ipDoCliente(req);
+        const appIdNum = Number(req.body?.app_id) || 0;
+        const ident = `codigo:${corpo.slice(0, 4)}`;
+        try {
+            if (await bloqueioService.estaBloqueado(appIdNum, ip, ident)) return responderBloqueado(res);
+            const ua = req.get('user-agent');
+            const mobile = req.get('sec-ch-ua-mobile');
+            const navegador: { userAgent?: string; mobile?: string } = { ...(ua ? { userAgent: ua } : {}), ...(mobile ? { mobile } : {}) };
+            const result = await authService.loginPorCodigoArtista(codigo, { aparelho_id, aparelho_nome, aparelho_confianca, aparelho_app, refazer_biometria: refazer_biometria === true }, ip, navegador);
+            return res.status(200).json(result);
+        } catch (error: unknown) {
+            const err = error as Error;
+            console.error('[AuthController] codigoArtista:', err.message);
+            switch (err.message) {
+                case 'CODIGO_INVALIDO': {
+                    const novos = await bloqueioService.registrarFalha(appIdNum, ip, ident, 'senha').catch(() => []);
+                    if (novos.length) return responderBloqueado(res);
+                    return res.status(401).json({ error: 'CODIGO_INVALIDO', message: 'Código de artista incorreto ou vencido. Peça um novo à Astral Wave.' });
+                }
+                case 'APP_BLOQUEADO':
+                    return res.status(403).json({ error: 'Acesso Suspenso', message: 'Sua app está inativa. Contate o suporte.' });
+                case 'USUARIO_BLOQUEADO':
+                    return res.status(403).json({ error: 'Conta Inativa', message: 'Seu usuário foi desativado.' });
+                case 'USE_O_APP_DO_COMPUTADOR':
+                    return res.status(403).json({ error: 'USE_O_APP_DO_COMPUTADOR', message: 'No computador, o sistema só abre pelo aplicativo instalado.' });
+                case 'USE_BIOMETRIA':
+                    return res.status(403).json({ error: 'USE_BIOMETRIA', message: 'Neste celular você entra pela biometria. Toque em "Entrar com biometria".' });
+                case 'LIBERACAO_LIMITE':
+                    return res.status(429).json({ error: 'LIBERACAO_LIMITE', message: 'Já há pedidos de liberação demais para esta conta. Aguarde a Astral Wave liberar ou recusar.' });
+                case 'APARELHO_EM_USO':
+                case 'APARELHO_DESCONHECIDO':
+                    return responderAparelho(res, err);
+                default:
+                    return res.status(500).json({ error: 'Erro Interno', message: 'Erro ao processar o código.' });
             }
         }
     }
@@ -976,6 +1023,74 @@ export class UserController {
      * escaneia um QR novo. As sessões em curso caem junto — o aparelho perdido
      * não pode continuar dentro da conta.
      */
+    /** GET /admin/users/:id/codigo — o código de artista ativo do usuário, para a ficha do admin (db/034). */
+    static async verCodigo(req: Request<{ id: string }>, res: Response) {
+        try {
+            const c = await codigoArtistaService.doUsuario(Number(req.params.id));
+            return res.status(200).json({ codigo: c });
+        } catch (err) {
+            console.error('[UserController] verCodigo:', err);
+            return res.status(500).json({ error: 'Erro Interno', message: 'Falha ao ler o código.' });
+        }
+    }
+
+    /** GET /admin/apps/:id/codigos — os códigos ativos do app, por usuário (lista do painel). */
+    static async codigosDoApp(req: Request<{ id: string }>, res: Response) {
+        try {
+            const appId = Number(req.params.id);
+            return res.status(200).json({ usaCodigo: await codigoArtistaService.appUsaCodigo(appId), codigos: await codigoArtistaService.doApp(appId) });
+        } catch (err) {
+            console.error('[UserController] codigosDoApp:', err);
+            return res.status(500).json({ error: 'Erro Interno', message: 'Falha ao ler os códigos.' });
+        }
+    }
+
+    /**
+     * POST /admin/users/:id/codigo — gera um código NOVO (o antigo deixa de valer). Com `{ enviar: true }` manda por
+     * e-mail ao artista. Também é como se cria o código de quem já tinha conta (migração dos artistas).
+     */
+    static async gerarCodigo(req: Request<{ id: string }, unknown, { enviar?: boolean }>, res: Response) {
+        try {
+            const id = Number(req.params.id);
+            const u = await codigoArtistaService.appDoUsuario(id);
+            if (!u) return res.status(404).json({ message: 'Usuário não encontrado.' });
+            if (!u.loginPorCodigo) return res.status(409).json({ error: 'APP_SEM_CODIGO', message: 'Este app não usa código de acesso.' });
+            const c = await codigoArtistaService.gerar(id, u.appId, 'admin');
+            const enviado = req.body?.enviar === true ? await codigoArtistaService.enviar(id, c.codigo) : false;
+            return res.status(200).json({ codigo: c, enviado });
+        } catch (err) {
+            console.error('[UserController] gerarCodigo:', err);
+            return res.status(500).json({ error: 'Erro Interno', message: 'Falha ao gerar o código.' });
+        }
+    }
+
+    /** POST /admin/users/:id/codigo/enviar — manda por e-mail o código ativo (gera um se não houver). */
+    static async enviarCodigo(req: Request<{ id: string }>, res: Response) {
+        try {
+            const id = Number(req.params.id);
+            let c = await codigoArtistaService.doUsuario(id);
+            if (!c) {
+                const u = await codigoArtistaService.appDoUsuario(id);
+                if (!u) return res.status(404).json({ message: 'Usuário não encontrado.' });
+                c = await codigoArtistaService.gerar(id, u.appId, 'admin');
+            }
+            return res.status(200).json({ enviado: await codigoArtistaService.enviar(id, c.codigo) });
+        } catch (err) {
+            console.error('[UserController] enviarCodigo:', err);
+            return res.status(500).json({ error: 'Erro Interno', message: 'Falha ao enviar o código.' });
+        }
+    }
+
+    /** DELETE /admin/users/:id/codigo — revoga o código: só um novo volta a abrir o login por código. */
+    static async revogarCodigo(req: Request<{ id: string }>, res: Response) {
+        try {
+            return res.status(200).json({ revogado: await codigoArtistaService.revogar(Number(req.params.id), 'admin') });
+        } catch (err) {
+            console.error('[UserController] revogarCodigo:', err);
+            return res.status(500).json({ error: 'Erro Interno', message: 'Falha ao revogar o código.' });
+        }
+    }
+
     static async resetTwoFactor(req: Request<{ id: string }>, res: Response) {
         const { id } = req.params;
         try {

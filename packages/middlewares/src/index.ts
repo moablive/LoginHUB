@@ -473,7 +473,7 @@ export const criarAuthMiddleware = (acoesPermitidas: readonly string[] = []): Re
 
         // As duas checagens são independentes — uma ida só ao banco.
         // Conta de CPF com aparelho no token: a vaga também é conferida (05/11/2026).
-        const confereVaga = !!decoded.apa && /^\d{11}$/.test(String(decoded.email ?? ''));
+        const confereVaga = !!decoded.apa; // CPF (05/11/2026) e artista do código (db/034): toda sessão presa a aparelho
         const [appRows, doisFatoresRows, vagaRows] = await Promise.all([
             db.select({ status: aplicativos.status })
               .from(aplicativos)
@@ -706,6 +706,17 @@ export const rateLimitLogin = criarRateLimit({
     janelaMs: 15 * 60 * 1000,
     max: 10,
     chave: chaveDoLogin,
+});
+
+/**
+ * Login pelo código de artista (db/034): sem e-mail no corpo, a chave é o IP REAL do cliente (não o do proxy). O
+ * código tem 60 bits, então o freio de verdade é este mais a lista negra do hub; o resto é a liberação do aparelho.
+ */
+export const rateLimitCodigoArtista = criarRateLimit({
+    nome: 'codigo-artista',
+    janelaMs: 15 * 60 * 1000,
+    max: 30,
+    chave: (req) => ipDoCliente(req as any),
 });
 
 /**

@@ -1174,3 +1174,41 @@ export const cofreApi = {
     await api.delete(`/cofre/entradas/${id}`);
   },
 };
+
+// ==========================================
+// CÓDIGO DE ACESSO DO ARTISTA (db/034) — ver, gerar/trocar, enviar por e-mail e revogar
+// ==========================================
+export interface CodigoDeAcesso {
+  id: string;
+  usuarioId?: number;
+  codigo: string;
+  final: string;
+  criadoEm: string;
+  expiraEm: string;
+  enviadoEm: string | null;
+  primeiroUsoEm: string | null;
+}
+
+export const codigoApi = {
+  doApp: async (appId: string): Promise<{ usaCodigo: boolean; codigos: CodigoDeAcesso[] }> => {
+    const { data } = await api.get<{ usaCodigo: boolean; codigos: CodigoDeAcesso[] }>(`/admin/apps/${appId}/codigos`);
+    return data;
+  },
+  doUsuario: async (usuarioId: string): Promise<CodigoDeAcesso | null> => {
+    const { data } = await api.get<{ codigo: CodigoDeAcesso | null }>(`${USERS_BASE_URL}/${usuarioId}/codigo`);
+    return data.codigo;
+  },
+  /** Gera um código NOVO (o antigo deixa de valer); `enviar` manda por e-mail ao artista. */
+  gerar: async (usuarioId: string, enviar = false): Promise<{ codigo: CodigoDeAcesso; enviado: boolean }> => {
+    const { data } = await api.post<{ codigo: CodigoDeAcesso; enviado: boolean }>(`${USERS_BASE_URL}/${usuarioId}/codigo`, { enviar });
+    return data;
+  },
+  enviar: async (usuarioId: string): Promise<boolean> => {
+    const { data } = await api.post<{ enviado: boolean }>(`${USERS_BASE_URL}/${usuarioId}/codigo/enviar`);
+    return data.enviado;
+  },
+  revogar: async (usuarioId: string): Promise<boolean> => {
+    const { data } = await api.delete<{ revogado: boolean }>(`${USERS_BASE_URL}/${usuarioId}/codigo`);
+    return data.revogado;
+  },
+};

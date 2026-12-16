@@ -340,7 +340,8 @@ export class AparelhoService {
      * vaga ocupada — transição, para ninguém cair no dia da mudança.
      */
     async sessaoValida(user: { id: number; email: string }, apa: string | undefined, ip: string | null): Promise<boolean> {
-        if (!ehContaDeCpf(user.email)) return true;
+        // Conta de e-mail só tem `apa` no token quando entrou pelo código do artista (db/034): aí o aparelho vale como na de CPF.
+        if (!ehContaDeCpf(user.email) && !apa) return true;
         if (!apa) {
             const [algum] = await db.select({ u: usuariosAparelho.usuarioId }).from(usuariosAparelho).where(eq(usuariosAparelho.usuarioId, user.id)).limit(1);
             const [liberado] = await db.select({ id: aparelhosLiberados.id }).from(aparelhosLiberados)

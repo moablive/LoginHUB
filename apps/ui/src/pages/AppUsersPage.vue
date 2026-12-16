@@ -21,7 +21,8 @@ import {
   UserIcon,
   UserPlusIcon,
 } from '@heroicons/vue/24/outline';
-import { appApi, userApi, aparelhoApi, categoriaApi, organizacaoApi, fotoApi } from '@loginhub/api-client';
+import { appApi, userApi, aparelhoApi, categoriaApi, organizacaoApi, fotoApi, codigoApi } from '@loginhub/api-client';
+import type { CodigoDeAcesso } from '@loginhub/api-client';
 import type { App, User, AparelhosDoApp } from '@loginhub/schema';
 import { ResetPasswordEmail } from '@/templates/emails';
 import { getAppIntegration } from '@/config/integrations';
@@ -220,8 +221,25 @@ async function carregarOrganizacoesDosAdmins() {
 const organizacoesDoUsuario = (u: User): string[] => organizacoesDe.value.get(String(u.id)) ?? [];
 
 // --- carregamento ---
+// --- código de acesso do artista (db/034): coluna só em app com login por código
+const codigos = ref<Map<string, CodigoDeAcesso>>(new Map());
+const usaCodigo = ref(false);
+async function carregarCodigos() {
+  if (!props.id) return;
+  try {
+    const r = await codigoApi.doApp(props.id);
+    usaCodigo.value = r.usaCodigo;
+    codigos.value = new Map(r.codigos.map((c) => [String(c.usuarioId), c]));
+  } catch {
+    /* o código é reforço da lista: sem ele a tela segue */
+  }
+}
+const codigoDe = (u: User): CodigoDeAcesso | null => codigos.value.get(String(u.id)) ?? null;
+const copiarCodigo = (c: CodigoDeAcesso) => void navigator.clipboard?.writeText(c.codigo).catch(() => undefined);
+
 async function fetchData() {
   void carregarAparelhos();
+  void carregarCodigos();
   void carregarFotos();
   if (!props.id) return;
   try {
@@ -609,6 +627,7 @@ function acao(fn: (u: User) => void) {
                 <DevicePhoneMobileIcon class="inline h-3.5 w-3.5" /> {{ ondeEsta(user)!.texto }}
               </span>
               <span v-else class="block truncate text-footnote text-label-3">sem login no registro</span>
+              <span v-if="usaCodigo && codigoDe(user)" class="block truncate font-mono text-footnote text-label-2">{{ codigoDe(user)!.codigo }}</span>
             </button>
             <div class="mt-1.5 flex flex-wrap gap-1.5">
               <UiBadge v-if="user.status === 'ativo'" tom="success">Ativo</UiBadge>
@@ -661,6 +680,7 @@ function acao(fn: (u: User) => void) {
                     <ChevronUpDownIcon v-else class="h-3.5 w-3.5 opacity-40" />
                   </button>
                 </th>
+                <th v-if="usaCodigo" class="whitespace-nowrap px-3 py-1 font-medium">Código de artista</th>
                 <th class="px-4 py-2.5 text-right font-medium"><span class="sr-only">Ações</span></th>
               </tr>
             </thead>
@@ -692,6 +712,10 @@ function acao(fn: (u: User) => void) {
                     <UiBadge v-for="org in organizacoesDoUsuario(user)" :key="org" tom="accent" title="Organização e apps que ele administra">{{ org }}</UiBadge>
                     <UiBadge v-if="ehDoRoster(user)" tom="accent">{{ rosterCfg?.label }}</UiBadge>
                   </div>
+                </td>
+                <td v-if="usaCodigo" class="whitespace-nowrap px-3 py-3">
+                  <button v-if="codigoDe(user)" type="button" class="font-mono text-footnote hover:text-accent" title="Copiar o código" @click="copiarCodigo(codigoDe(user)!)">{{ codigoDe(user)!.codigo }}</button>
+                  <span v-else class="text-footnote text-label-3">—</span>
                 </td>
                 <td class="whitespace-nowrap px-3 py-3 text-subhead text-label-2">{{ user.telefone || '—' }}</td>
                 <td class="whitespace-nowrap px-3 py-3">
@@ -876,8 +900,9 @@ function acao(fn: (u: User) => void) {
       :user="userAcesso"
       :app-id="id"
       :app2fa="app?.usaLoginHub !== false"
+      :usa-codigo="usaCodigo"
       @fechar="userAcesso = null"
-      @recarregar="carregarAparelhos"
+      @recarregar="() => { void carregarAparelhos(); void carregarCodigos(); }"
     />
 
     <EditUserSheet :aberto="!!userToEdit" :user="userToEdit" :app-id="id" @fechar="userToEdit = null" @sucesso="aoEditar" />

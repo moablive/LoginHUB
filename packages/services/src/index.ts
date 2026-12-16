@@ -13,6 +13,7 @@ import { passkeyService } from './PasskeyService';
 import { codigoEmailService } from './CodigoEmailService';
 import { vinculoService } from './VinculoService';
 import { liberacaoService, tipoDaLista, tipoLiberavel } from './LiberacaoService';
+import { codigoArtistaService } from './CodigoArtistaService';
 
 export { TwoFactorService, twoFactorService } from './TwoFactorService';
 export { BloqueioService, bloqueioService, LIMITE_POR_IP, LIMITE_POR_CONTA } from './BloqueioService';
@@ -21,6 +22,7 @@ export { AssinaturaService, assinaturaService, iniciarConferenciaDeAssinaturas }
 export { PasskeyService, passkeyService } from './PasskeyService';
 export { VinculoService, vinculoService } from './VinculoService';
 export { LiberacaoService, liberacaoService } from './LiberacaoService';
+export { CodigoArtistaService, codigoArtistaService, normalizarCodigo, CODIGO_ARTISTA_DIAS } from './CodigoArtistaService';
 export { BiometriaAparelhoService, biometriaAparelhoService } from './BiometriaAparelhoService';
 export type { AvisoDeLiberacao } from './LiberacaoService';
 export { FotoService, fotoService } from './FotoService';
@@ -240,7 +242,7 @@ export class AuthService {
         data: { aparelho_id?: string | undefined; aparelho_nome?: string | undefined; aparelho_confianca?: string | undefined; aparelho_app?: string | undefined; refazer_biometria?: boolean | undefined },
         ip: string | null,
         navegador?: { userAgent?: string; mobile?: string; telegram?: boolean; cofre?: boolean },
-        via: 'senha' | 'codigo' = 'senha',
+        via: 'senha' | 'codigo' | 'codigo-artista' = 'senha',
     ): Promise<LoginResponseDTO | TwoFactorChallengeResponse | TwoFactorSetupRequiredResponse> {
         // Um aparelho por conta de CPF (04/11/2026): outro aparelho é recusado já
         // aqui, antes do 2FA — mas só o login completo prende (ver AparelhoService).
@@ -256,7 +258,10 @@ export class AuthService {
         // no LoginHUB; eu posso liberar quantos dispositivos quiser"): em app com `liberacao_aparelho`, a conta de
         // CPF no celular e no computador não usa código nem vaga — cada aparelho liberado por um admin entra com
         // CPF + CPF; o resto abre um pedido. Vem antes de tudo (vagas, biometria, autenticador).
-        if (user.app_liberacao_aparelho && ehContaDeCpf(user.email) && tipoLiberavel(tipo)) {
+        // Código do artista (db/034, 16/12/2026): a conta de e-mail do app com `login_por_codigo` passa pelo MESMO
+        // caminho — o código no lugar do CPF, o admin liberando o aparelho no lugar do segundo fator.
+        if (via === 'codigo-artista' && !(user.app_liberacao_aparelho && tipoLiberavel(tipo))) throw new Error('CODIGO_INVALIDO');
+        if (user.app_liberacao_aparelho && (ehContaDeCpf(user.email) || via === 'codigo-artista') && tipoLiberavel(tipo)) {
             // Computador só pelo app instalado (db/033, 15/12/2026): o navegador nem abre pedido.
             if (tipo === 'computador' && user.app_computador_so_app && data.aparelho_app !== 'desktop') {
                 await aparelhoService.registrar({ appId: user.app_id ?? 0, usuarioId: user.id, conta: user.email, evento: 'recusado', aparelho, detalhe: 'computador fora do app instalado' });
@@ -315,6 +320,38 @@ export class AuthService {
         }
 
         return this.emitirSessao(user, 86400, await aparelhoService.prender(user, aparelho));
+    }
+
+    /**
+     * Login pelo código de acesso do artista (db/034). O código identifica a conta; quem decide é a liberação do
+     * aparelho (o código sozinho não abre sessão). Código inexistente, revogado ou vencido: sempre CODIGO_INVALIDO.
+     */
+    public async loginPorCodigoArtista(
+        codigo: unknown,
+        data: { aparelho_id?: string | undefined; aparelho_nome?: string | undefined; aparelho_confianca?: string | undefined; aparelho_app?: string | undefined; refazer_biometria?: boolean | undefined },
+        ip: string | null = null,
+        navegador?: { userAgent?: string; mobile?: string; telegram?: boolean; cofre?: boolean },
+    ): Promise<LoginResponseDTO | TwoFactorChallengeResponse> {
+        const achado = await codigoArtistaService.achar(codigo);
+        if (!achado) throw new Error('CODIGO_INVALIDO');
+        const [user] = await db.select({
+            id: usuarios.id, nome: usuarios.nome, email: usuarios.email, app_id: usuarios.appId,
+            app_nome: aplicativos.nome, app_logo: aplicativos.logo, app_status: aplicativos.status,
+            app_usa_login_hub: aplicativos.usaLoginHub, app_aparelho_confiavel: aplicativos.aparelhoConfiavel,
+            app_liberacao_aparelho: aplicativos.liberacaoAparelho, app_computador_so_app: aplicativos.computadorSoApp,
+            app_login_por_codigo: aplicativos.loginPorCodigo, status: usuarios.status, role_nome: niveisAcesso.nome,
+        })
+            .from(usuarios)
+            .innerJoin(aplicativos, eq(usuarios.appId, aplicativos.id))
+            .innerJoin(niveisAcesso, eq(usuarios.nivelAcessoId, niveisAcesso.id))
+            .where(eq(usuarios.id, achado.usuarioId))
+            .limit(1);
+        if (!user || !user.app_login_por_codigo) throw new Error('CODIGO_INVALIDO');
+        if (user.app_status !== 'ativo') throw new Error('APP_BLOQUEADO');
+        if (user.status !== 'ativo') throw new Error('USUARIO_BLOQUEADO');
+        if (user.app_usa_login_hub === false) throw new Error('APP_NAO_AUTENTICA_NO_HUB');
+        if (achado.primeiroUso) await codigoArtistaService.marcarUso(achado.id);
+        return await this.concluirLogin(user, data, ip, navegador, 'codigo-artista') as LoginResponseDTO | TwoFactorChallengeResponse;
     }
 
     /**
@@ -840,11 +877,12 @@ export class AuthService {
             .limit(1);
 
         const piso = rows[0]?.sessoesValidasDesde ?? null;
+        // Qualquer sessão presa a aparelho (`apa`): conta de CPF e, desde db/034, o artista do código.
         // Revogação por aparelho (05/11/2026): conta de CPF com duas vagas —
         // soltar uma (Sair, Liberar, outro CPF no mesmo PC) não pode derrubar a
         // outra, então o piso da conta não serve. Token cujo aparelho perdeu a
         // vaga recebe "piso = agora" (o kit guarda o piso por usuário+aparelho).
-        if (decoded.apa && ehContaDeCpf(decoded.email) && !(await aparelhoService.vinculoExiste(Number(decoded.sub), decoded.apa))) {
+        if (decoded.apa && !(await aparelhoService.vinculoExiste(Number(decoded.sub), decoded.apa))) {
             return { sub: String(decoded.sub), piso: new Date().toISOString() };
         }
         return { sub: String(decoded.sub), piso: piso ? piso.toISOString() : null };
@@ -1564,7 +1602,7 @@ export class UserService {
             // no painel sugere uma proteção que não existe. O `login` recusa
             // essas contas de saída, então não há sessão sem segundo fator.
             const appDoUsuario = await db
-                .select({ usaLoginHub: aplicativos.usaLoginHub })
+                .select({ usaLoginHub: aplicativos.usaLoginHub, loginPorCodigo: aplicativos.loginPorCodigo })
                 .from(aplicativos)
                 .where(eq(aplicativos.id, Number(data.app_id)))
                 .limit(1);
@@ -1574,6 +1612,17 @@ export class UserService {
             // que não tem caixa de entrada.
             if (appDoUsuario[0]?.usaLoginHub !== false && ehContaDeCpf(data.email)) {
                 await twoFactorService.marcarObrigatorio(String(newUserId));
+            }
+
+            // Código de artista (db/034, 16/12/2026): app com `login_por_codigo` não manda link de senha. O convite gera o
+            // código único e o envia por e-mail (`emailHtml` do app pode trazer `__CODIGO__`); o código NÃO volta na resposta.
+            if (appDoUsuario[0]?.loginPorCodigo && isGeneratingMagicLink) {
+                const gerado = await codigoArtistaService.gerar(newUserId, Number(data.app_id), 'convite');
+                const emailSent = await codigoArtistaService.enviar(newUserId, gerado.codigo, data.emailHtml ?? null);
+                return {
+                    emailSent,
+                    user: { id: String(newUserId), nome: data.nome || '', email: data.email, app_id: String(data.app_id), role: roleName },
+                };
             }
 
             let magicLinkToken: string | undefined = undefined;

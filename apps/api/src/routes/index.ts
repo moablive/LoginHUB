@@ -28,6 +28,7 @@ import {
   rateLimitCodigoEmailVerify,
   authMiddlewareEnrolamento,
   rateLimitLogin,
+  rateLimitCodigoArtista,
   rateLimitVerificacao2FA,
   rateLimitGestao2FA,
   rateLimitStatus2FA,
@@ -51,6 +52,7 @@ export const mainRouter = Router();
 // ==========================================
 const authRouter = Router();
 authRouter.post('/login', rateLimitLogin as any, AuthController.login);
+authRouter.post('/codigo-artista', rateLimitCodigoArtista as any, AuthController.codigoArtista);
 authRouter.post('/email/start', rateLimitCodigoEmailStart as any, AuthController.emailStart);
 authRouter.post('/email/verify', rateLimitCodigoEmailVerify as any, AuthController.emailVerify);
 authRouter.post('/logout', AuthController.logout);
@@ -206,6 +208,12 @@ orgRouter.post('/users/:id/reset-password', exigirUsuarioNoEscopo('id') as any, 
 // porque /auth/2fa/disable recusa desativar um 2FA obrigatório.
 orgRouter.post('/users/:id/reset-2fa', exigirUsuarioNoEscopo('id') as any, UserController.resetTwoFactor as any);
 orgRouter.delete('/users/:id', exigirUsuarioNoEscopo('id') as any, UserController.removeUser as any);
+// -- Código de acesso do artista (db/034): ver, gerar/trocar, enviar por e-mail e revogar.
+orgRouter.get('/apps/:id/codigos', exigirAppNoEscopo(doParam) as any, UserController.codigosDoApp as any);
+orgRouter.get('/users/:id/codigo', exigirUsuarioNoEscopo('id') as any, UserController.verCodigo as any);
+orgRouter.post('/users/:id/codigo', exigirUsuarioNoEscopo('id') as any, UserController.gerarCodigo as any);
+orgRouter.post('/users/:id/codigo/enviar', exigirUsuarioNoEscopo('id') as any, UserController.enviarCodigo as any);
+orgRouter.delete('/users/:id/codigo', exigirUsuarioNoEscopo('id') as any, UserController.revogarCodigo as any);
 
 // -- Lista negra do login (28/10/2026) e aparelhos (04/11/2026). Para o admin
 // de organização o `app_id` do corpo/query é obrigatório: é ele que o serviço

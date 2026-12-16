@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { ChatBubbleLeftRightIcon, ComputerDesktopIcon, DevicePhoneMobileIcon, FingerPrintIcon, LinkIcon, LockClosedIcon, LockOpenIcon, ShieldCheckIcon } from '@heroicons/vue/24/outline';
-import { aparelhoApi, vinculoApi } from '@loginhub/api-client';
+import { aparelhoApi, vinculoApi, codigoApi } from '@loginhub/api-client';
+import type { CodigoDeAcesso } from '@loginhub/api-client';
 import type { AparelhosDoApp, ConviteCriado, TipoAparelho, User, VinculoDaConta } from '@loginhub/schema';
 import UiSheet from '@/components/ui/UiSheet.vue';
 import UiSection from '@/components/ui/UiSection.vue';
@@ -21,7 +22,7 @@ import UiAlert from '@/components/ui/UiAlert.vue';
  * A ficha busca o registro SÓ desta pessoa (`?usuario=`), para o histórico
  * não depender do corte dos últimos eventos do app inteiro (parecer do Conselho).
  */
-const props = defineProps<{ user: User | null; appId: string | undefined; app2fa: boolean }>();
+const props = defineProps<{ user: User | null; appId: string | undefined; app2fa: boolean; usaCodigo?: boolean }>();
 const emit = defineEmits<{ fechar: []; recarregar: [] }>();
 
 type Preso = AparelhosDoApp['presos'][number];
@@ -44,6 +45,30 @@ async function carregar() {
     carregando.value = false;
   }
 }
+
+// Código de artista (db/034): o admin vê, copia, reenvia por e-mail, troca e revoga.
+const codigo = ref<CodigoDeAcesso | null>(null);
+const codigoOcupado = ref(false);
+const codigoMsg = ref('');
+async function carregarCodigo() {
+  const u = props.user;
+  codigo.value = null;
+  codigoMsg.value = '';
+  if (!u || !props.usaCodigo) return;
+  try { codigo.value = await codigoApi.doUsuario(u.id); } catch { codigoMsg.value = 'Não foi possível ler o código.'; }
+}
+async function acaoCodigo(fn: () => Promise<string>) {
+  codigoOcupado.value = true;
+  codigoMsg.value = '';
+  try { codigoMsg.value = await fn(); await carregarCodigo(); emit('recarregar'); } catch { codigoMsg.value = 'Não foi possível concluir.'; } finally { codigoOcupado.value = false; }
+}
+const gerarCodigo = (enviar: boolean) => acaoCodigo(async () => {
+  const r = await codigoApi.gerar(props.user!.id, enviar);
+  return enviar ? (r.enviado ? 'Código novo gerado e enviado por e-mail.' : 'Código novo gerado, mas o e-mail não saiu.') : 'Código novo gerado.';
+});
+const enviarCodigo = () => acaoCodigo(async () => ((await codigoApi.enviar(props.user!.id)) ? 'Código enviado por e-mail.' : 'O e-mail não saiu.'));
+const revogarCodigo = () => acaoCodigo(async () => ((await codigoApi.revogar(props.user!.id)) ? 'Código revogado.' : 'Não havia código ativo.'));
+const copiarCodigo = () => { if (codigo.value) void navigator.clipboard?.writeText(codigo.value.codigo).then(() => { codigoMsg.value = 'Código copiado.'; }).catch(() => undefined); };
 
 const VAGAS: { tipo: TipoAparelho; rotulo: string; icone: typeof DevicePhoneMobileIcon }[] = [
   { tipo: 'celular', rotulo: 'Celular', icone: DevicePhoneMobileIcon },
@@ -186,6 +211,7 @@ watch(
     copiado.value = false;
     void carregar();
     void carregarVinculo();
+    void carregarCodigo();
   },
   { immediate: true },
 );
@@ -212,6 +238,32 @@ async function liberar() {
   <UiSheet :aberto="!!user" :titulo="user?.nome || ''" :subtitulo="user?.email" largura="lg" @fechar="emit('fechar')">
     <div v-if="user" class="space-y-6">
       <p v-if="erro" role="alert" class="rounded-celula bg-danger/10 p-3 text-subhead text-danger">{{ erro }}</p>
+
+      <UiSection v-if="usaCodigo && !ehCpf" titulo="Código de artista" lista>
+        <div class="space-y-3 px-4 py-3">
+          <template v-if="codigo">
+            <p class="select-all break-all rounded-celula bg-fill-2 p-3 text-center font-mono text-title-3 font-semibold tracking-wider">{{ codigo.codigo }}</p>
+            <p class="text-footnote text-label-2">
+              {{ codigo.enviadoEm ? `Enviado por e-mail ${dataHora(codigo.enviadoEm)}` : 'Ainda não enviado por e-mail' }}
+              · {{ codigo.primeiroUsoEm ? `usado pela 1ª vez ${dataHora(codigo.primeiroUsoEm)}` : `vale para o 1º uso até ${dataHora(codigo.expiraEm)}` }}
+            </p>
+            <div class="flex flex-wrap gap-2">
+              <UiButton variante="filled" tamanho="small" @click="copiarCodigo">Copiar</UiButton>
+              <UiButton variante="tinted" tamanho="small" :disabled="codigoOcupado" @click="enviarCodigo">Enviar por e-mail</UiButton>
+              <UiButton variante="tinted" tamanho="small" :disabled="codigoOcupado" @click="gerarCodigo(true)">Gerar novo e enviar</UiButton>
+              <UiButton variante="plain" tamanho="small" :disabled="codigoOcupado" @click="revogarCodigo">Revogar</UiButton>
+            </div>
+          </template>
+          <template v-else>
+            <p class="text-subhead text-label-2">Esta conta ainda não tem código de artista.</p>
+            <div class="flex flex-wrap gap-2">
+              <UiButton variante="filled" tamanho="small" :disabled="codigoOcupado" @click="gerarCodigo(false)">Gerar código</UiButton>
+              <UiButton variante="tinted" tamanho="small" :disabled="codigoOcupado" @click="gerarCodigo(true)">Gerar e enviar por e-mail</UiButton>
+            </div>
+          </template>
+          <p v-if="codigoMsg" class="text-footnote text-label-2" role="status">{{ codigoMsg }}</p>
+        </div>
+      </UiSection>
 
       <UiSection v-if="ehCpf && vinculo" titulo="Celular vinculado (biometria)" lista>
         <div v-for="a in vinculo.aparelhos" :key="a.id" class="flex flex-wrap items-center gap-3 px-4 py-3">
