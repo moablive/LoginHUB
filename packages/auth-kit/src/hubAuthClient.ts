@@ -347,6 +347,44 @@ export function createHubAuth(config: HubAuthConfig) {
         },
 
         /**
+         * Entrada pelo código de artista (LoginHUB db/034, 16/12/2026): o código no lugar de e-mail + senha. O hub
+         * nunca abre sessão só com o código: aparelho novo volta `desafio` com `methods: ['liberacao']` e o app
+         * pergunta em `qr.estado` até o admin liberar; aparelho já liberado (com a chave guardada) entra direto.
+         * Exige `aparelho` na configuração (é o aparelho que o admin libera).
+         */
+        async loginPorCodigo(codigo: string, opcoes: OpcoesDoLogin = {}): Promise<LoginResult> {
+            if (!config.aparelho) throw new HubApiError(500, 'CONFIG_AUSENTE', 'O login por código precisa do aparelho configurado.');
+            const body: Record<string, unknown> = { codigo };
+            if (opcoes.refazerBiometria) body.refazer_biometria = true;
+            if (config.appId !== undefined && config.appId !== null && config.appId !== '') body.app_id = String(config.appId);
+            const a = await config.aparelho();
+            body.aparelho_id = a.id;
+            body.aparelho_nome = a.nome;
+            if (textoUtil(a.app)) body.aparelho_app = a.app;
+            const confianca = store.get(CONFIANCA_KEY);
+            if (textoUtil(confianca)) body.aparelho_confianca = confianca;
+
+            const data = await chamar<Record<string, unknown>>('/auth/codigo-artista', { body });
+
+            if (data.requires2FA === true && textoUtil(data.challengeToken)) {
+                const lib = data.liberacao as LiberacaoDoCelular | undefined;
+                return {
+                    status: 'desafio',
+                    challengeToken: data.challengeToken,
+                    expiresIn: Number(data.expiresIn ?? 300),
+                    methods: (data.methods as MetodoSegundoFator[]) ?? ['liberacao'],
+                    ...(lib && typeof lib.id === 'string' ? { liberacao: { id: lib.id, expiresIn: Number(lib.expiresIn ?? 86400) } } : {}),
+                };
+            }
+            if (!textoUtil(data.token)) {
+                throw new HubApiError(500, 'RESPOSTA_INESPERADA', 'O servidor de login devolveu uma resposta que este app não reconhece.');
+            }
+            const session = data as unknown as HubSessionData;
+            salvarSessao(session);
+            return { status: 'sessao', session };
+        },
+
+        /**
          * Entrada pelo código de e-mail (27/11/2026): `emailStart` manda 6 dígitos para o e-mail (a resposta é
          * igual exista a conta ou não) e `emailVerify` os confere. O desfecho é o mesmo do `login`: sessão,
          * desafio (conta com app autenticador ativo ainda pede o código do app) ou enrolar.

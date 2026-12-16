@@ -9,6 +9,7 @@ import UiSection from '@/components/ui/UiSection.vue';
 import UiButton from '@/components/ui/UiButton.vue';
 import UiBadge from '@/components/ui/UiBadge.vue';
 import UiAlert from '@/components/ui/UiAlert.vue';
+import LiberacoesPanel from '@/components/seguranca/LiberacoesPanel.vue';
 
 /**
  * Ficha de acesso de um membro (04/11/2026, pedido do dono): tocar no nome na
@@ -265,6 +266,9 @@ async function liberar() {
         </div>
       </UiSection>
 
+      <!-- Pedidos de liberação desta pessoa (código de artista): Liberar e Recusar, e Remover nos decididos. -->
+      <LiberacoesPanel v-if="usaCodigo && !ehCpf" :app-id="appId" :usuario-id="user.id" />
+
       <UiSection v-if="ehCpf && vinculo" titulo="Celular vinculado (biometria)" lista>
         <div v-for="a in vinculo.aparelhos" :key="a.id" class="flex flex-wrap items-center gap-3 px-4 py-3">
           <FingerPrintIcon class="h-7 w-7 shrink-0 text-success" />
@@ -321,7 +325,7 @@ async function liberar() {
         </p>
       </UiSection>
 
-      <UiSection v-if="ehCpf && liberados.length" :titulo="`Aparelhos liberados (${liberados.length})`" lista>
+      <UiSection v-if="(ehCpf || usaCodigo) && liberados.length" :titulo="`Aparelhos liberados (${liberados.length})`" lista>
         <div v-for="p in liberados" :key="p.liberadoId" class="flex flex-wrap items-center gap-3 px-4 py-3">
           <component :is="p.tipo === 'computador' ? ComputerDesktopIcon : p.tipo === 'telegram' ? ChatBubbleLeftRightIcon : DevicePhoneMobileIcon" class="h-7 w-7 shrink-0 text-success" />
           <div class="min-w-0 flex-1">

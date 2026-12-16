@@ -16,7 +16,7 @@ import UiAlert from '@/components/ui/UiAlert.vue';
  * sessão ao celular e o torna confiável (os próximos logins dele são só CPF + CPF);
  * Recusar derruba o pedido. Nos decididos, Remover (15/12/2026) tira o acesso do aparelho liberado. O painel só aparece quando há pedido aberto ou decidido.
  */
-const props = defineProps<{ appId: string | undefined }>();
+const props = defineProps<{ appId: string | undefined; usuarioId?: string | number }>();
 
 const itens = ref<LiberacaoDeAparelho[]>([]);
 const carregando = ref(true);
@@ -62,7 +62,7 @@ const cpf = (login: string) => (/^\d{11}$/.test(login) ? login.replace(/^(\d{3})
 async function carregar() {
   if (!props.appId) return;
   try {
-    itens.value = await liberacaoApi.getByAppId(props.appId);
+    itens.value = await liberacaoApi.getByAppId(props.appId, props.usuarioId);
     erro.value = '';
   } catch {
     erro.value = 'Não foi possível carregar os pedidos de liberação.';
@@ -78,7 +78,7 @@ onMounted(() => {
   timer = setInterval(() => void carregar(), 15000);
 });
 onBeforeUnmount(() => clearInterval(timer));
-watch(() => props.appId, () => void carregar());
+watch(() => [props.appId, props.usuarioId], () => void carregar());
 
 const pendentes = computed(() => itens.value.filter((i) => i.estado === 'pendente'));
 // Decididos dos últimos 7 dias, para o admin ver o que já fez; aparelho removido sai da lista (15/12/2026); vencidos sem decisão ficam fora.
