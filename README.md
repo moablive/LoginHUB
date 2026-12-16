@@ -898,6 +898,9 @@ CPF: o código só **identifica a conta**, quem abre a sessão é a liberação 
   UI: coluna "Código de artista" na lista de usuários do app e seção na ficha (copiar, enviar por e-mail, gerar novo, revogar).
 - **Aviso**: `LOGIN_LIBERACAO_WEBHOOKS="2=…;8=https://astralwavelabel.com/api/hub/aviso-liberacao"` (mesma chave `LOGIN_BLOQUEIO_WEBHOOK_KEY`);
   a API da label avisa os admins no @astralwavelabel_bot.
+- **Só o código (17/12/2026, pedido do dono)**: em app com `login_por_codigo` o hub recusa `/auth/login` (403 `USE_O_CODIGO`), o código de e-mail (nem envia), o link de
+  senha e o login por assinatura do cofre; sessão antiga sem aparelho cai no refresh e no session-floor. Só vale a sessão aberta pelo código (presa a aparelho
+  liberado) e a master. Admins da label também entram pelo código.
 - **Não há biometria no artista ainda**: passkey exige `webauthn_rp_id` do app 8 (hoje só MoneyAPP); celular liberado entra só com o código.
 - Troca do código **não derruba** as sessões abertas (só a remoção do aparelho derruba); código vazado = trocar e remover os aparelhos suspeitos.
 - Teste: `npx tsx scripts/teste-codigo-artista.ts` (API no ar; conta de teste própria; liga e restaura as opções do app 8).
