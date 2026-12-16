@@ -875,6 +875,33 @@ dispositivo do celular deve logar com biometria, o do PC somente pelo executáve
 | `POST /admin/liberacoes/:lid/remover` `{ app_id }` | admin | Aparelho já liberado deixa de entrar (botão Remover dos Decididos): cancela a liberação sem uso, tira da lista, derruba a sessão e a biometria; o aparelho sai da lista |
 | `POST /auth/aparelho/biometria/opcoes` e `/concluir` | sessão de celular liberado | Cadastra a biometria daquele aparelho |
 
+### 🎫 Código de artista (`/auth/codigo-artista`) — desde 16/12/2026
+
+Pedido do dono da Astral Wave: "o artista será logado com o seu código de artista único, enviado por e-mail; daí vem o
+pedido de liberação pro LoginHUB; mostre o código de cada artista no hub". Vale só em app com **`aplicativos.login_por_codigo = TRUE`**
+(hoje o app 8, Astral Wave; liga junto com `liberacao_aparelho`). É a Sul (CPF + CPF + liberação, db/031-033) com o código no lugar do
+CPF: o código só **identifica a conta**, quem abre a sessão é a liberação do aparelho pelo admin. Arquivos: `db/034_codigo_artista.sql`,
+`packages/services/src/CodigoArtistaService.ts`, `AuthService.loginPorCodigoArtista`, `scripts/teste-codigo-artista.ts`.
+
+- **Código**: `AW-XXXX-XXXX-XXXX`, 12 caracteres Crockford (sem I, L, O, U) do CSPRNG (60 bits). Tabela `codigos_acesso`: o HMAC
+  (`codigo_hash`) acha a conta; o texto vai **cifrado** (AES-256-GCM, chave derivada do `JWT_SECRET`) para o admin **ver** na ficha e na lista
+  do app (pedido do dono) e reenviar. Um código ativo por usuário; gerar outro revoga o antigo. O 1º uso vale 7 dias (`CODIGO_ARTISTA_DIAS`);
+  depois de usado não vence (o aparelho liberado é quem manda).
+- **Convite**: `POST /admin/users` num app com a opção gera o código e o envia por e-mail (o `emailHtml` do app traz `__CODIGO__`, como
+  traz `__MAGIC_LINK__`); não há link de senha e o código **não volta** na resposta. Sem `emailHtml`, vale o modelo do hub.
+- **Login**: `POST /auth/codigo-artista` `{ codigo, app_id, aparelho_id, aparelho_nome, aparelho_app? }` → o mesmo `requires2FA` + `liberacao`
+  da Sul (aparelho novo), perguntado em `/auth/qr/estado`; aparelho liberado com a chave entra direto. Código errado/revogado/vencido: 401
+  `CODIGO_INVALIDO` (soma na lista negra); limite de 30 por IP real em 15 min (`rateLimitCodigoArtista`).
+- **Sessão presa ao aparelho** (`apa`) vale também para conta de e-mail: `sessaoValida`, o session-floor e o `authMiddleware` conferem o
+  aparelho; remover o liberado derruba a sessão dele em até 1 minuto.
+- **Admin** (`orgRouter`): `GET /admin/apps/:id/codigos`, `GET|POST|DELETE /admin/users/:id/codigo`, `POST /admin/users/:id/codigo/enviar`.
+  UI: coluna "Código de artista" na lista de usuários do app e seção na ficha (copiar, enviar por e-mail, gerar novo, revogar).
+- **Aviso**: `LOGIN_LIBERACAO_WEBHOOKS="2=…;8=https://astralwavelabel.com/api/hub/aviso-liberacao"` (mesma chave `LOGIN_BLOQUEIO_WEBHOOK_KEY`);
+  a API da label avisa os admins no @astralwavelabel_bot.
+- **Não há biometria no artista ainda**: passkey exige `webauthn_rp_id` do app 8 (hoje só MoneyAPP); celular liberado entra só com o código.
+- Troca do código **não derruba** as sessões abertas (só a remoção do aparelho derruba); código vazado = trocar e remover os aparelhos suspeitos.
+- Teste: `npx tsx scripts/teste-codigo-artista.ts` (API no ar; conta de teste própria; liga e restaura as opções do app 8).
+
 ### 💳 Venda por assinatura (`/venda/*` e `/admin/.../vendas`) — desde 10/11/2026
 
 O hub vende app por **assinatura mensal** (hoje o MoneyAPP, app 3): cartão automático no Mercado Pago, na conta
