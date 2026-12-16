@@ -228,6 +228,7 @@ export class AuthService {
         // entrariam SEM segundo fator se alguém lhes desse uma senha (um reset
         // administrativo basta). Ver db/004_apps_sem_login_hub.sql.
         if (user.app_usa_login_hub === false) throw new Error('APP_NAO_AUTENTICA_NO_HUB');
+        if (await this.exigeCodigo(user.app_id)) throw new Error('USE_O_CODIGO');
 
         return this.concluirLogin(user, data, ip, navegador);
     }
@@ -323,6 +324,18 @@ export class AuthService {
     }
 
     /**
+     * App com `login_por_codigo` aceita SÓ o código de artista (16/12/2026, pedido do dono: "somente o código de artista
+     * será permitido logar; não será mais permitido e-mail e senha"). Valem para ele só a sessão aberta pelo código
+     * (presa a aparelho liberado, `apa`) e a master; senha, código de e-mail, link de senha e sessão antiga sem aparelho não.
+     */
+    private async exigeCodigo(appId: unknown): Promise<boolean> {
+        const id = Number(appId);
+        if (!Number.isInteger(id) || id <= 0) return false;
+        const [a] = await db.select({ v: aplicativos.loginPorCodigo }).from(aplicativos).where(eq(aplicativos.id, id)).limit(1);
+        return !!a?.v;
+    }
+
+    /**
      * Login pelo código de acesso do artista (db/034). O código identifica a conta; quem decide é a liberação do
      * aparelho (o código sozinho não abre sessão). Código inexistente, revogado ou vencido: sempre CODIGO_INVALIDO.
      */
@@ -389,6 +402,7 @@ export class AuthService {
         if (user.status !== 'ativo') throw new Error('USUARIO_BLOQUEADO');
         if (user.app_usa_login_hub === false) throw new Error('APP_NAO_AUTENTICA_NO_HUB');
         if (ehContaDeCpf(user.email)) throw new Error('CODIGO_INVALIDO');
+        if (await this.exigeCodigo(user.app_id)) throw new Error('USE_O_CODIGO');
         return this.concluirLogin(user, data, ip, navegador, 'codigo');
     }
 
@@ -669,6 +683,7 @@ export class AuthService {
         if (!user) throw new Error('USUARIO_INVALIDO');
         if (user.app_status !== 'ativo') throw new Error('APP_BLOQUEADO');
         if (user.status !== 'ativo') throw new Error('USUARIO_BLOQUEADO');
+        if (await this.exigeCodigo(user.app_id)) throw new Error('USE_O_CODIGO');
         // Mesma recusa do login: este caminho tambem emite sessao.
         if (user.app_usa_login_hub === false) throw new Error('APP_NAO_AUTENTICA_NO_HUB');
 
@@ -877,6 +892,8 @@ export class AuthService {
             .limit(1);
 
         const piso = rows[0]?.sessoesValidasDesde ?? null;
+        // App só-código: sessão sem aparelho (de senha, anterior à mudança) cai já — os apps clientes enxergam o piso.
+        if (!decoded.apa && (await this.exigeCodigo(decoded.app_id))) return { sub: String(decoded.sub), piso: new Date().toISOString() };
         // Qualquer sessão presa a aparelho (`apa`): conta de CPF e, desde db/034, o artista do código.
         // Revogação por aparelho (05/11/2026): conta de CPF com duas vagas —
         // soltar uma (Sair, Liberar, outro CPF no mesmo PC) não pode derrubar a
@@ -973,6 +990,8 @@ export class AuthService {
         if (!user) throw new Error('USUARIO_INVALIDO');
         if (user.app_status !== 'ativo') throw new Error('APP_BLOQUEADO');
         if (user.status !== 'ativo') throw new Error('USUARIO_BLOQUEADO');
+        // Sessão antiga de senha (sem aparelho) não renova em app que só aceita o código.
+        if (!decoded.apa && (await this.exigeCodigo(user.app_id))) throw new Error('SESSAO_REVOGADA');
 
         // Conta de CPF: só renova a sessão do aparelho preso. Liberado pelo app,
         // solto por logout ou token de antes desta regra (sem `apa`) → login de novo.
@@ -1064,6 +1083,7 @@ export class AuthService {
 
         const conta = linhas[0];
         if (!conta) throw new Error('USUARIO_NAO_ENCONTRADO');
+        if (await this.exigeCodigo(conta.app_id)) throw new Error('TOKEN_INVALIDO');
 
         if (!decoded.pwf || decoded.pwf !== passwordFingerprint(conta.senha_hash)) {
             throw new Error('LINK_JA_UTILIZADO');

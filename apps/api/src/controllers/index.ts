@@ -95,6 +95,9 @@ export class AuthController {
                     if (novos.length) return responderBloqueado(res);
                     return res.status(401).json({ error: 'Acesso Negado', message: 'E-mail ou senha incorretos.' });
                 }
+                // App só-código (db/034): nada de e-mail e senha.
+                case 'USE_O_CODIGO':
+                    return res.status(403).json({ error: 'USE_O_CODIGO', message: 'Este aplicativo só aceita o código de artista. Digite o código que enviamos para o seu e-mail.' });
                 case 'CODIGO_LIMITE':
                     return res.status(429).json({ error: 'MUITAS_TENTATIVAS', message: 'Muitos códigos pedidos. Tente novamente em alguns minutos.' });
                 case 'APP_BLOQUEADO':

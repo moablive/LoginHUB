@@ -75,11 +75,13 @@ export class CodigoEmailService {
             appNome: aplicativos.nome,
             appLogo: aplicativos.logo,
             usaLoginHub: aplicativos.usaLoginHub,
+            soCodigo: aplicativos.loginPorCodigo,
         })
             .from(usuarios)
             .innerJoin(aplicativos, eq(usuarios.appId, aplicativos.id))
             .where(appId ? and(base, eq(usuarios.appId, appId)) : base);
-        return linhas.filter((l: { usaLoginHub: boolean | null }) => l.usaLoginHub !== false);
+        // App só-código (db/034) não entra por código de e-mail: nem envia.
+        return linhas.filter((l: { usaLoginHub: boolean | null; soCodigo: boolean }) => l.usaLoginHub !== false && !l.soCodigo);
     }
 
     /**

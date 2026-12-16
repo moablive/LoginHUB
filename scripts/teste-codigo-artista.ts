@@ -19,6 +19,7 @@ const DB = process.env.TESTE_DB || 'server_db_postgres';
 const APP = 8;
 const NIVEL_USER = 3;
 const EMAIL = 'teste-codigo-artista@invalid.test';
+const SENHA = 'Teste-' + randomBytes(8).toString('hex');
 const UA_CEL = 'Mozilla/5.0 (Linux; Android 14; SM-A146M) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Mobile Safari/537.36 teste-codigo';
 const CEL_A = 'teste-codigo-A-' + randomBytes(8).toString('hex');
 const CEL_B = 'teste-codigo-B-' + randomBytes(8).toString('hex');
@@ -65,7 +66,7 @@ const desbloquear = (): string => sql(`delete from login_bloqueios where app_id 
 async function main(): Promise<void> {
   limpar();
   antes = sql(`select login_por_codigo || '|' || liberacao_aparelho from aplicativos where id = ${APP}`);
-  const id = sql(`insert into usuarios (app_id, nivel_acesso_id, nome, email, senha_hash, status) values (${APP}, ${NIVEL_USER}, 'TESTE código de artista (apagar)', '${EMAIL}', '${bcrypt.hashSync(randomBytes(12).toString('hex'), 10)}', 'ativo') returning id`).split('\n')[0]!;
+  const id = sql(`insert into usuarios (app_id, nivel_acesso_id, nome, email, senha_hash, status) values (${APP}, ${NIVEL_USER}, 'TESTE código de artista (apagar)', '${EMAIL}', '${bcrypt.hashSync(SENHA, 10)}', 'ativo') returning id`).split('\n')[0]!;
   try {
     // 0. App sem a opção: o admin não gera e o login recusa.
     sql(`update aplicativos set login_por_codigo = false where id = ${APP}`);
@@ -73,6 +74,12 @@ async function main(): Promise<void> {
     caso('app sem a opção: gerar código é recusado', semOpcao.status === 409, `${semOpcao.status}`);
 
     sql(`update aplicativos set login_por_codigo = true, liberacao_aparelho = true where id = ${APP}`);
+
+    // 0b. App só-código: e-mail e senha corretos NÃO entram (403 USE_O_CODIGO); o código de e-mail também não.
+    const porSenha = await pedir('POST', '/auth/login', { email: EMAIL, password: SENHA, app_id: String(APP), aparelho_id: CEL_A, aparelho_nome: 'x' });
+    caso('e-mail e senha certos não entram mais (USE_O_CODIGO)', porSenha.status === 403 && porSenha.corpo.error === 'USE_O_CODIGO', `${porSenha.status} ${JSON.stringify(porSenha.corpo)}`);
+    const porEmail = await pedir('POST', '/auth/email/start', { email: EMAIL, app_id: String(APP) });
+    caso('código por e-mail não é emitido para o app', porEmail.status === 200 && sql(`select count(*) from login_codigos_email where usuario_ids @> ARRAY[${id}]::integer[]`) === '0', `${porEmail.status}`);
 
     // 1. Gerar.
     const g = await pedir('POST', `/admin/users/${id}/codigo`, { enviar: false }, adm);
