@@ -170,7 +170,7 @@ async function main(): Promise<void> {
     caso('app sem a opção: o login por código é recusado', off.status === 401, String(off.status));
   } finally {
     const [codigo, liberacao] = antes.split('|');
-    sql(`update aplicativos set login_por_codigo = ${codigo === 't'}, liberacao_aparelho = ${liberacao === 't'} where id = ${APP}`);
+    sql(`update aplicativos set login_por_codigo = ${codigo === 'true'}, liberacao_aparelho = ${liberacao === 'true'} where id = ${APP}`);
     limpar();
   }
   console.log(falhas === 0 ? '\nTUDO OK' : `\n${falhas} FALHA(S)`);
