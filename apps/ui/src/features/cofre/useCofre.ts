@@ -7,7 +7,7 @@ import { criarDigital, digitalLocal, esquecerDigitalLocal, lembrarDigitalLocal, 
 import { apagarSessao, codigoFixadoDoDono, fixarCodigoDoDono, guardarCopia, guardarSessao, lerCopia, lerSessao, pedirPersistencia, tocarSessao, ultimoDono } from './local';
 import { adSelo, codigoDoPedido, limparCodigo, provaDoAparelho, selar, type ParDoAparelho } from './pareamento';
 import { abrirCofreSelado, abrirPar, codigoDaChave, novoParDaPessoa, prepararGiro, protegerPar, provaDoMembro, selarCofre } from './compartilhar';
-import type { DadosCartao, DadosDocumento, TipoItem } from './tipos';
+import type { DadosCartao, DadosDocumento, TipoCampo, TipoItem } from './tipos';
 import { assinarEntrada, desafioDoPasse, mensagemDaEntrada, novaChaveDeEntrada, type EntradaDoItem } from './entrada';
 import {
   adCofre,
@@ -79,6 +79,8 @@ export interface CampoExtraItem {
   rotulo: string;
   valor: string;
   secreto: boolean;
+  /** Tipo do campo (17/12/2026); ausente = texto. Itens antigos continuam abrindo como texto. */
+  tipo?: TipoCampo;
 }
 
 export interface ItemCofre {

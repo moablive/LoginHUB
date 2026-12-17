@@ -20,6 +20,37 @@ export interface DadosCartao {
   pin?: string;
 }
 
+/** Tipo de um campo livre do item (o "+" do formulário): define o teclado, a máscara de exibição e a cor do seletor. */
+export type TipoCampo = 'texto' | 'senha' | 'url' | 'email' | 'telefone' | 'data' | 'numero' | 'nota';
+
+export interface InfoTipoCampo {
+  id: TipoCampo;
+  rotulo: string;
+  texto: string;
+  /** Cor do seletor (tokens do tailwind.config). */
+  cor: 'bg-accent' | 'bg-success' | 'bg-warning' | 'bg-danger' | 'bg-indigo';
+  /** `type` do <input>; a nota usa <textarea>. */
+  entrada: 'text' | 'url' | 'email' | 'tel' | 'date' | 'text';
+  inputmode?: 'numeric' | 'tel' | 'email' | 'url';
+  /** Já nasce escondido (senha). */
+  secreto: boolean;
+  multilinha: boolean;
+  exemplo: string;
+}
+
+export const TIPOS_CAMPO: InfoTipoCampo[] = [
+  { id: 'texto', rotulo: 'Texto', texto: 'Uma linha livre', cor: 'bg-accent', entrada: 'text', secreto: false, multilinha: false, exemplo: 'Nome do servidor' },
+  { id: 'senha', rotulo: 'Senha', texto: 'Valor escondido', cor: 'bg-danger', entrada: 'text', secreto: true, multilinha: false, exemplo: 'PIN, token, chave' },
+  { id: 'url', rotulo: 'Link', texto: 'Endereço que abre no navegador', cor: 'bg-indigo', entrada: 'url', inputmode: 'url', secreto: false, multilinha: false, exemplo: 'https://…' },
+  { id: 'email', rotulo: 'E-mail', texto: 'Endereço de e-mail', cor: 'bg-warning', entrada: 'email', inputmode: 'email', secreto: false, multilinha: false, exemplo: 'nome@dominio.com' },
+  { id: 'telefone', rotulo: 'Telefone', texto: 'Número com DDD', cor: 'bg-success', entrada: 'tel', inputmode: 'tel', secreto: false, multilinha: false, exemplo: '(11) 99999-0000' },
+  { id: 'data', rotulo: 'Data', texto: 'Dia, mês e ano', cor: 'bg-accent', entrada: 'date', secreto: false, multilinha: false, exemplo: '' },
+  { id: 'numero', rotulo: 'Número', texto: 'Só dígitos (porta, código)', cor: 'bg-indigo', entrada: 'text', inputmode: 'numeric', secreto: false, multilinha: false, exemplo: '5432' },
+  { id: 'nota', rotulo: 'Nota longa', texto: 'Várias linhas de texto', cor: 'bg-warning', entrada: 'text', secreto: false, multilinha: true, exemplo: 'Passo a passo, observações' },
+];
+
+export const infoDoTipoCampo = (t: TipoCampo | undefined): InfoTipoCampo => TIPOS_CAMPO.find((x) => x.id === t) ?? TIPOS_CAMPO[0]!;
+
 export type TipoDocumento = 'cnh' | 'rg' | 'cpf' | 'passaporte' | 'outro';
 
 /** Arquivo cifrado de um documento: o servidor guarda só os bytes; chave, nome e tipo ficam aqui, no item cifrado. */

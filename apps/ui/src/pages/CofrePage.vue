@@ -30,7 +30,6 @@ import {
   LinkIcon,
   PhotoIcon,
   XMarkIcon,
-  PlusIcon,
   ShieldCheckIcon,
   Squares2X2Icon,
   TrashIcon,
@@ -63,9 +62,10 @@ import DocumentoForm from '@/components/cofre/DocumentoForm.vue';
 import ItemSensivelDetalhe from '@/components/cofre/ItemSensivelDetalhe.vue';
 import CofreTipoIcone from '@/components/cofre/CofreTipoIcone.vue';
 import NovoItemMenu from '@/components/cofre/NovoItemMenu.vue';
+import CampoTipoSeletor from '@/components/cofre/CampoTipoSeletor.vue';
 import PresencaSheet from '@/components/cofre/PresencaSheet.vue';
 import { descartarAnexos, enviarAnexos, type AnexoPendente } from '@/features/cofre/anexos';
-import { cartaoValido, cartaoVazio, documentoValido, documentoVazio, finalDe, mascaraDocumento, nomeDoTipoDocumento, type TipoItem } from '@/features/cofre/tipos';
+import { cartaoValido, cartaoVazio, documentoValido, documentoVazio, finalDe, infoDoTipoCampo, mascaraDocumento, nomeDoTipoDocumento, type TipoCampo, type TipoItem } from '@/features/cofre/tipos';
 import { digitalLocal, digitalSuportada, ErroDigital } from '@/features/cofre/digital';
 import { logarNoApp, podeLogarNoApp } from '@/features/cofre/logarNoApp';
 
@@ -468,8 +468,11 @@ const temCampo = (c: CampoExtra) => camposAdicionados.value.has(c) || !!form.val
 const camposFaltando = computed(() => CAMPOS_EXTRA.filter((c) => !temCampo(c.id)));
 // Campos personalizados (rótulo + valor, com opção de esconder): o "+" sempre oferece, mesmo com tudo preenchido.
 const camposVistos = ref<Set<number>>(new Set());
-function novoCampoPersonalizado() {
-  form.value = { ...form.value, campos: [...(form.value.campos ?? []), { rotulo: '', valor: '', secreto: false }] };
+const dataBr = (v: string): string => (/^\d{4}-\d{2}-\d{2}$/.test(v) ? v.split('-').reverse().join('/') : v);
+// Campo livre do tipo escolhido no seletor; o menu fecha e dá para adicionar outro em seguida.
+function novoCampoPersonalizado(tipo: TipoCampo = 'texto') {
+  const info = infoDoTipoCampo(tipo);
+  form.value = { ...form.value, campos: [...(form.value.campos ?? []), { rotulo: tipo === 'texto' ? '' : info.rotulo, valor: '', secreto: info.secreto, tipo }] };
   menuCampos.value = false;
 }
 function tirarCampoPersonalizado(i: number) {
@@ -1202,7 +1205,11 @@ async function confirmarTrocaSenha() {
                 <TagIcon class="h-5 w-5 shrink-0 text-label-2" aria-hidden="true" />
                 <div class="min-w-0 flex-1">
                   <p class="truncate text-footnote text-label-2">{{ c.rotulo || 'Campo' }}</p>
-                  <p class="truncate font-mono text-body">{{ c.secreto && !revelados.has(item.id + ':c' + i) ? '••••••••••••' : c.valor }}</p>
+                  <p v-if="c.secreto && !revelados.has(item.id + ':c' + i)" class="truncate font-mono text-body">••••••••••••</p>
+                  <a v-else-if="c.tipo === 'url' && /^https?:\/\//i.test(c.valor)" :href="c.valor" target="_blank" rel="noopener noreferrer" class="block truncate text-body text-accent">{{ c.valor }}</a>
+                  <p v-else-if="c.tipo === 'data'" class="truncate text-body">{{ dataBr(c.valor) }}</p>
+                  <p v-else-if="c.tipo === 'nota'" class="whitespace-pre-wrap break-words text-body">{{ c.valor }}</p>
+                  <p v-else class="truncate font-mono text-body">{{ c.valor }}</p>
                 </div>
                 <span v-if="copiado === item.id + ':c' + i" class="text-caption-1 text-success">copiado</span>
                 <button v-if="c.secreto" type="button" class="text-label-2" :title="revelados.has(item.id + ':c' + i) ? 'Esconder' : 'Mostrar'" :aria-label="revelados.has(item.id + ':c' + i) ? 'Esconder o valor' : 'Mostrar o valor'" @click="alternarRevelar(item.id + ':c' + i)">
@@ -1296,20 +1303,25 @@ async function confirmarTrocaSenha() {
         <div v-for="(c, i) in form.campos ?? []" :key="i" class="space-y-1 rounded-controle bg-fill-2 p-2">
           <div class="flex items-center gap-2">
             <input v-model="c.rotulo" type="text" placeholder="Nome do campo" autocomplete="off" class="min-w-0 flex-1 rounded-lg bg-transparent px-2 py-1 text-footnote text-label-2 outline-none focus:ring-2 focus:ring-accent/40" />
-            <UiButton variante="plain" icone title="Esconder ou mostrar o valor" aria-label="Esconder ou mostrar o valor" @click="c.secreto = !c.secreto">
+            <UiBadge>{{ infoDoTipoCampo(c.tipo).rotulo }}</UiBadge>
+            <UiButton v-if="!infoDoTipoCampo(c.tipo).multilinha" variante="plain" icone title="Esconder ou mostrar o valor" aria-label="Esconder ou mostrar o valor" @click="c.secreto = !c.secreto">
               <EyeSlashIcon v-if="c.secreto" class="h-5 w-5" /><EyeIcon v-else class="h-5 w-5" />
             </UiButton>
             <UiButton variante="plain" icone class="!text-danger" title="Remover o campo" aria-label="Remover o campo" @click="tirarCampoPersonalizado(i)"><TrashIcon class="h-5 w-5" /></UiButton>
           </div>
-          <input v-model="c.valor" :type="c.secreto && !camposVistos.has(i) ? 'password' : 'text'" placeholder="Valor" autocomplete="off" class="w-full rounded-lg bg-surface p-2 text-body text-label outline-none focus:ring-2 focus:ring-accent/40" @dblclick="alternarCampoVisto(i)" />
+          <textarea v-if="infoDoTipoCampo(c.tipo).multilinha" v-model="c.valor" rows="4" :placeholder="infoDoTipoCampo(c.tipo).exemplo" class="w-full rounded-lg bg-surface p-2 text-body text-label outline-none focus:ring-2 focus:ring-accent/40" />
+          <input
+            v-else
+            v-model="c.valor"
+            :type="c.secreto && !camposVistos.has(i) ? 'password' : infoDoTipoCampo(c.tipo).entrada"
+            :inputmode="infoDoTipoCampo(c.tipo).inputmode"
+            :placeholder="infoDoTipoCampo(c.tipo).exemplo || 'Valor'"
+            autocomplete="off"
+            class="w-full rounded-lg bg-surface p-2 text-body text-label outline-none focus:ring-2 focus:ring-accent/40"
+            @dblclick="alternarCampoVisto(i)"
+          />
         </div>
-        <div class="pt-1">
-          <UiButton variante="plain" tamanho="small" :aria-expanded="menuCampos" @click="menuCampos = !menuCampos"><PlusIcon class="h-4 w-4" />Adicionar campo</UiButton>
-          <div v-if="menuCampos" class="mt-2 flex flex-wrap gap-2">
-            <UiButton v-for="c in camposFaltando" :key="c.id" variante="gray" tamanho="small" @click="adicionarCampo(c.id)"><PlusIcon class="h-4 w-4" />{{ c.rotulo }}</UiButton>
-            <UiButton variante="gray" tamanho="small" @click="novoCampoPersonalizado"><PlusIcon class="h-4 w-4" />Campo personalizado</UiButton>
-          </div>
-        </div>
+        <CampoTipoSeletor v-model:aberto="menuCampos" :fixos-faltando="camposFaltando" @fixo="adicionarCampo" @livre="novoCampoPersonalizado" />
         </template>
       </form>
       <template #acoes>
