@@ -35,6 +35,7 @@ const props = defineProps<{
   appBotUrl?: string | null;
   appPlatformUrl?: string | null;
   appLogo?: string | null;
+  usaCodigo?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -609,8 +610,12 @@ const descricaoPapel = computed(() =>
       <div class="flex items-start gap-3 rounded-celula bg-fill-2 p-3">
         <ShieldCheckIcon class="mt-0.5 h-5 w-5 shrink-0 text-accent" />
         <div>
-          <p class="text-subhead font-semibold">Verificação em duas etapas</p>
-          <p v-if="cpfMode" class="mt-0.5 text-footnote text-label-2">
+          <p class="text-subhead font-semibold">{{ usaCodigo ? 'Entra só com o código de artista' : 'Verificação em duas etapas' }}</p>
+          <p v-if="usaCodigo" class="mt-0.5 text-footnote text-label-2">
+            O convite gera o código AW-XXXX-XXXX-XXXX e o envia a esse e-mail. Em cada aparelho novo, o pedido de liberação
+            chega aqui no LoginHUB para você aprovar. Não há senha nem código por e-mail.
+          </p>
+          <p v-else-if="cpfMode" class="mt-0.5 text-footnote text-label-2">
             O servidor gera o código do Google Authenticator do operador agora e o guarda na pasta
             <code>2fa-operador</code> (fora do git). Depois é só cadastrar esse segredo no celular dele.
           </p>

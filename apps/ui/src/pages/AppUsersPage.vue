@@ -892,6 +892,7 @@ function acao(fn: (u: User) => void) {
       :app-bot-url="app?.bot_url"
       :app-platform-url="app?.platform_url"
       :app-logo="app?.logo"
+      :usa-codigo="usaCodigo"
       @fechar="showFormModal = false"
       @sucesso="aoConvidar"
     />
