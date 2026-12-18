@@ -61,7 +61,18 @@ function mensagemDe(e: unknown, padrao: string): string {
   return padrao;
 }
 
-const entradas = computed<ItemAberto[]>(() => (pedido.value && aberto.value ? cofre.entradasDoApp(pedido.value.app.id) : []));
+// Uma conta por botão: itens de entrada em dobro (mesma conta, mesmo app) mostram só o mais recente.
+const entradas = computed<ItemAberto[]>(() => {
+  if (!pedido.value || !aberto.value) return [];
+  const porConta = new Map<number, ItemAberto>();
+  for (const i of cofre.entradasDoApp(pedido.value.app.id)) {
+    const conta = i.entrada?.usuario_id;
+    if (conta === undefined) continue;
+    const atual = porConta.get(conta);
+    if (!atual || i.atualizado_em > atual.atualizado_em) porConta.set(conta, i);
+  }
+  return [...porConta.values()];
+});
 // Sem chave de entrada ainda, mas com o login do app guardado no cofre: o cofre faz o login e guarda a chave.
 // Com mais de um item do mesmo endereço, o que tem o 2FA guardado vem primeiro: sem o código o hub recusa o login.
 const itensDeLogin = computed<ItemAberto[]>(() =>
