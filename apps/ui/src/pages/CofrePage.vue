@@ -113,7 +113,7 @@ const MENSAGEM_DIGITAL: Record<ErroDigital['codigo'], string> = {
 // cadastrada com defeito (antes de 24/11/2026) ou tirada.
 const DIGITAL_NAO_ABRE = 'Esta digital não abre o cofre neste aparelho. Abra com a palavra-passe, toque no ícone da digital, tire a digital deste aparelho (se estiver na lista) e ative de novo.';
 const mensagemDe = (e: unknown, padrao: string): string => {
-  if (e instanceof ErroDigital) return MENSAGEM_DIGITAL[e.codigo];
+  if (e instanceof ErroDigital) return `${MENSAGEM_DIGITAL[e.codigo]}${e.detalhe ? ` [${e.detalhe}]` : ''}`;
   if (e instanceof Error && e.message === 'DIGITAL_NAO_ABRE') return DIGITAL_NAO_ABRE;
   if (e instanceof Error && e.message === 'SEM_DIGITAL') return 'Nenhuma digital abre este cofre ainda.';
   if (e instanceof Error && e.message === 'OFFLINE_SEM_SENHA') return 'Sem internet: abra o cofre pela digital (Face ID). A palavra-passe só funciona com rede.';

@@ -18,7 +18,11 @@ import { randomBytes } from '@noble/ciphers/utils.js';
 
 /** Códigos: SEM_SUPORTE, SEM_PRF, CANCELADO, NAO_RECONHECIDA. */
 export class ErroDigital extends Error {
-  constructor(public codigo: 'SEM_SUPORTE' | 'SEM_PRF' | 'CANCELADO' | 'NAO_RECONHECIDA') {
+  /** Erro cru do navegador e a duração da janela (ex.: "NotAllowedError, 0,3 s"): separa "fechei o leitor" de "a extensão tomou a digital". */
+  constructor(
+    public codigo: 'SEM_SUPORTE' | 'SEM_PRF' | 'CANCELADO' | 'NAO_RECONHECIDA',
+    public detalhe?: string,
+  ) {
     super(codigo);
   }
 }
@@ -46,11 +50,12 @@ export const deB64url = (s: string): Uint8Array => {
 export const digitalSuportada = (): boolean =>
   typeof window !== 'undefined' && window.isSecureContext === true && typeof window.PublicKeyCredential !== 'undefined' && !!navigator.credentials;
 
-const traduz = (e: unknown): ErroDigital => {
+const traduz = (e: unknown, inicio: number): ErroDigital => {
   if (e instanceof ErroDigital) return e;
-  const nome = (e as { name?: string } | null)?.name;
-  if (nome === 'NotAllowedError' || nome === 'AbortError') return new ErroDigital('CANCELADO');
-  return new ErroDigital('SEM_SUPORTE');
+  const nome = (e as { name?: string } | null)?.name ?? 'erro';
+  const detalhe = `${nome}, ${((Date.now() - inicio) / 1000).toFixed(1).replace('.', ',')} s`;
+  if (nome === 'NotAllowedError' || nome === 'AbortError') return new ErroDigital('CANCELADO', detalhe);
+  return new ErroDigital('SEM_SUPORTE', detalhe);
 };
 
 /**
@@ -96,6 +101,7 @@ export async function pedirSegredo(credenciais: { credencial_id: string; prf_sal
   const unica = credenciais.length === 1 ? credenciais[0] : undefined;
   const prf: PrfEntrada = unica ? { eval: { first: unica.prf_sal as BufferSource } } : { evalByCredential: porCredencial };
   let c: PublicKeyCredential | null;
+  const inicio = Date.now();
   try {
     c = (await navigator.credentials.get({
       publicKey: {
@@ -110,7 +116,7 @@ export async function pedirSegredo(credenciais: { credencial_id: string; prf_sal
       },
     })) as PublicKeyCredential | null;
   } catch (e) {
-    throw traduz(e);
+    throw traduz(e, inicio);
   }
   if (!c) throw new ErroDigital('CANCELADO');
   const primeiro = prfDe(c)?.results?.first;
@@ -128,6 +134,7 @@ export async function pedirSegredo(credenciais: { credencial_id: string; prf_sal
 export async function criarDigital(dono: string, nome: string, sal: Uint8Array): Promise<{ credencialId: string }> {
   if (!digitalSuportada()) throw new ErroDigital('SEM_SUPORTE');
   let c: PublicKeyCredential | null;
+  const inicio = Date.now();
   try {
     c = (await navigator.credentials.create({
       publicKey: {
@@ -149,7 +156,7 @@ export async function criarDigital(dono: string, nome: string, sal: Uint8Array):
       },
     })) as PublicKeyCredential | null;
   } catch (e) {
-    throw traduz(e);
+    throw traduz(e, inicio);
   }
   if (!c) throw new ErroDigital('CANCELADO');
   if (prfDe(c)?.enabled === false) throw new ErroDigital('SEM_PRF');
