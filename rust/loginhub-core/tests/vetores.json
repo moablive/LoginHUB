@@ -1,0 +1,213 @@
+{
+ "base": [
+  {
+   "hex": "",
+   "b64": "",
+   "b32": ""
+  },
+  {
+   "hex": "03",
+   "b64": "Aw==",
+   "b32": "AM"
+  },
+  {
+   "hex": "030a",
+   "b64": "Awo=",
+   "b32": "AMFA"
+  },
+  {
+   "hex": "030a11",
+   "b64": "AwoR",
+   "b32": "AMFBC"
+  },
+  {
+   "hex": "030a11181f",
+   "b64": "AwoRGB8=",
+   "b32": "AMFBCGA7"
+  },
+  {
+   "hex": "030a11181f262d343b42",
+   "b64": "AwoRGB8mLTQ7Qg==",
+   "b32": "AMFBCGA7EYWTIO2C"
+  },
+  {
+   "hex": "030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dc",
+   "b64": "AwoRGB8mLTQ7QklQV15lbHN6gYiPlp2kq7K5wMfO1dw=",
+   "b32": "AMFBCGA7EYWTIO2CJFIFOXTFNRZXVAMIR6LJ3JFLWK44BR6O2XOA"
+  }
+ ],
+ "envelope": [
+  {
+   "chave": "0104070a0d101316191c1f2225282b2e3134373a3d404346494c4f5255585b5e",
+   "nonce": "02070c11161b20252a2f34393e43484d52575c61666b7075",
+   "ad": "cofre-item:c1:i1",
+   "texto": "7b22746974756c6f223a2261c3a7c3a36f20c3b1222c2273656e6861223a2278227d",
+   "envelope": "v1.AgcMERYbICUqLzQ5PkNITVJXXGFma3B1.xeFuhEy4A/38NqTlQ2zQpCZQA2ENoz+AuQvCww7QCLfWZ/41W6rTAwuCy03yD7qmjM8="
+  },
+  {
+   "chave": "0104070a0d101316191c1f2225282b2e3134373a3d404346494c4f5255585b5e",
+   "nonce": "02070c11161b20252a2f34393e43484d52575c61666b7075",
+   "ad": "",
+   "texto": "",
+   "envelope": "v1.AgcMERYbICUqLzQ5PkNITVJXXGFma3B1.l+TYar4SQsDdMFCg7JQUFw=="
+  }
+ ],
+ "abrir": [
+  {
+   "chave": "0104070a0d101316191c1f2225282b2e3134373a3d404346494c4f5255585b5e",
+   "ad": "cofre:dono:1",
+   "texto": "7365677265646f20646520636f6672653a646f6e6f3a31",
+   "envelope": "v1.U5GfmeItQGz9cKRIND/iaztY+EkUMwQY.V4XT586eEznwdZhSchuuISlowlYYlYHA/mH5wxogaNfApniwA7nd"
+  },
+  {
+   "chave": "0104070a0d101316191c1f2225282b2e3134373a3d404346494c4f5255585b5e",
+   "ad": "cofre-aparelho:dono:ap1",
+   "texto": "7365677265646f20646520636f6672652d61706172656c686f3a646f6e6f3a617031",
+   "envelope": "v1.vfAP7e58sNBhux9r2EkYyYx+7jHmdrGh.oq7eX4HHSAwwtiQzSwCdMNXoPWf6scbXTvWgBwIWt2XIsmvWPHBej1rBE94KL9xVe0g="
+  }
+ ],
+ "argon": [
+  {
+   "senha": "correct horse battery staple",
+   "t": 1,
+   "m": 64,
+   "p_": 1,
+   "salt": "BA0WHygxOkNMVV5ncHmCiw==",
+   "chave_b64": "G9eatrV9jk8SizS+BPYQSYB0XxIuBrkXvspaM0ObysU="
+  },
+  {
+   "senha": "café çã ñ ①",
+   "t": 2,
+   "m": 256,
+   "p_": 1,
+   "salt": "BA0WHygxOkNMVV5ncHmCiw==",
+   "chave_b64": "Bqfi4JtM7uIpOpZXhsvAPYQvAEhuTeneIK/P9PBES5Q="
+  },
+  {
+   "senha": "café çã ñ ①",
+   "t": 3,
+   "m": 65536,
+   "p_": 1,
+   "salt": "BA0WHygxOkNMVV5ncHmCiw==",
+   "chave_b64": "NVrCvxhLvlHLs/sNmwl4CVb7FvVIScwvNtv5puGFKcc="
+  }
+ ],
+ "kit": {
+  "bytes": "05101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a",
+  "texto": "AUIB-WJRR-HRDV-EXLI-ON7I-TFE7-VK24-BS6W-4HWP-OAQN-DARS-4OKE-J5NA",
+  "chave": "5e80de3cf3e14b68539ead033a63d027f62de1133b04fc5c156f208ecb294714",
+  "lido": "05101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a"
+ },
+ "prf": {
+  "prf": "0714212e3b4855626f7c8996a3b0bdcad7e4f1fe0b1825323f4c596673808d9a",
+  "chave": "5ed4589c80dc96715a3fb3c531ada02e5de5bda5828ef28899ae678cbb45c7c9"
+ },
+ "ad": {
+  "conta_senha": "cofre-conta:d:senha",
+  "conta_kit": "cofre-conta:d:kit",
+  "cofre": "cofre:d:x",
+  "item": "cofre-item:c:i",
+  "aparelho": "cofre-aparelho:d:a",
+  "prf": "cofre-conta:d:prf:k"
+ },
+ "totp": [
+  {
+   "entrada": "otpauth://totp/x?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&digits=6&period=30",
+   "agora_ms": 59000,
+   "codigo": "287082"
+  },
+  {
+   "entrada": "otpauth://totp/x?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&digits=8&period=30",
+   "agora_ms": 59000,
+   "codigo": "94287082"
+  },
+  {
+   "entrada": "otpauth://totp/x?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&digits=6&period=30",
+   "agora_ms": 1111111109000,
+   "codigo": "081804"
+  },
+  {
+   "entrada": "otpauth://totp/x?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&digits=8&period=30",
+   "agora_ms": 1111111109000,
+   "codigo": "07081804"
+  },
+  {
+   "entrada": "otpauth://totp/x?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&digits=6&period=30",
+   "agora_ms": 1234567890000,
+   "codigo": "005924"
+  },
+  {
+   "entrada": "otpauth://totp/x?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&digits=8&period=30",
+   "agora_ms": 1234567890000,
+   "codigo": "89005924"
+  },
+  {
+   "entrada": "otpauth://totp/x?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&digits=6&period=30",
+   "agora_ms": 2000000000000,
+   "codigo": "279037"
+  },
+  {
+   "entrada": "otpauth://totp/x?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&digits=8&period=30",
+   "agora_ms": 2000000000000,
+   "codigo": "69279037"
+  }
+ ],
+ "totp_entradas": [
+  {
+   "entrada": "JBSW Y3DP-EHPK 3PXP",
+   "valido": true,
+   "segredo": "48656c6c6f21deadbeef",
+   "digitos": 6,
+   "periodo": 30,
+   "codigo": "324550"
+  },
+  {
+   "entrada": "jbswy3dpehpk3pxp",
+   "valido": true,
+   "segredo": "48656c6c6f21deadbeef",
+   "digitos": 6,
+   "periodo": 30,
+   "codigo": "324550"
+  },
+  {
+   "entrada": "otpauth://totp/a?secret=JBSWY3DPEHPK3PXP&period=60&digits=8",
+   "valido": true,
+   "segredo": "48656c6c6f21deadbeef",
+   "digitos": 8,
+   "periodo": 60,
+   "codigo": "19508648"
+  },
+  {
+   "entrada": "otpauth://totp/a?secret=JBSWY3DPEHPK3PXP&period=999&digits=7",
+   "valido": true,
+   "segredo": "48656c6c6f21deadbeef",
+   "digitos": 6,
+   "periodo": 30,
+   "codigo": "324550"
+  },
+  {
+   "entrada": "curta",
+   "valido": false,
+   "segredo": null,
+   "digitos": null,
+   "periodo": null,
+   "codigo": null
+  },
+  {
+   "entrada": "otpauth://totp/a?issuer=x",
+   "valido": false,
+   "segredo": null,
+   "digitos": null,
+   "periodo": null,
+   "codigo": null
+  },
+  {
+   "entrada": "",
+   "valido": false,
+   "segredo": null,
+   "digitos": null,
+   "periodo": null,
+   "codigo": null
+  }
+ ]
+}

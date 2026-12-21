@@ -1,0 +1,68 @@
+// Gera rust/loginhub-core/tests/vetores.json com o cripto.ts ATUAL (a referência): a versão Rust tem de reproduzir
+// cada saída byte a byte. Roda uma vez (empacotado com esbuild); sai do repositório junto com o TypeScript.
+import { xchacha20poly1305 } from '@noble/ciphers/chacha.js';
+import { writeFileSync } from 'node:fs';
+import {
+  adAparelho, adCofre, adContaKit, adContaPrf, adContaSenha, adItem, b64, chaveDoKit, chaveDoPrf, chaveMestraDe,
+  cifrar, codigoTotp, deB64, kitDeTexto, lerTotp, paraBase32,
+} from '../../apps/ui/src/features/cofre/cripto';
+
+const te = new TextEncoder();
+const bytes = (n: number, passo = 1, ini = 0) => Uint8Array.from({ length: n }, (_, i) => (ini + i * passo) & 255);
+const hex = (u: Uint8Array) => Array.from(u, (b) => b.toString(16).padStart(2, '0')).join('');
+
+const saida: Record<string, unknown> = {};
+
+// base64 / base32
+saida.base = [0, 1, 2, 3, 5, 10, 32].map((n) => ({ hex: hex(bytes(n, 7, 3)), b64: b64(bytes(n, 7, 3)), b32: paraBase32(bytes(n, 7, 3)) }));
+
+// envelope com nonce fixo (mesmo formato do cifrar): a Rust tem de gerar a MESMA string
+const chave = bytes(32, 3, 1);
+const nonce = bytes(24, 5, 2);
+saida.envelope = [
+  { chave: hex(chave), nonce: hex(nonce), ad: 'cofre-item:c1:i1', texto: hex(te.encode('{"titulo":"ação ñ","senha":"x"}')) },
+  { chave: hex(chave), nonce: hex(nonce), ad: '', texto: '' },
+].map((v) => {
+  const cifra = xchacha20poly1305(chave, nonce, te.encode(v.ad)).encrypt(Uint8Array.from(Buffer.from(v.texto, 'hex')));
+  return { ...v, envelope: `v1.${b64(nonce)}.${b64(cifra)}` };
+});
+
+// envelope produzido pelo cifrar() de verdade (nonce sorteado): a Rust tem de abrir
+saida.abrir = ['cofre:dono:1', 'cofre-aparelho:dono:ap1'].map((ad) => ({
+  chave: hex(chave), ad, texto: hex(te.encode(`segredo de ${ad}`)), envelope: cifrar(chave, te.encode(`segredo de ${ad}`), ad),
+}));
+
+// argon2id (NFKC: "e" + acento combinante tem de virar "é")
+const salt = b64(bytes(16, 9, 4));
+const senhas = ['correct horse battery staple', 'café çã ñ ①'];
+saida.argon = [];
+for (const [p, t, m] of [[senhas[0]!, 1, 64], [senhas[1]!, 2, 256], [senhas[1]!, 3, 65536]] as const) {
+  (saida.argon as unknown[]).push({ senha: p, t, m, p_: 1, salt, chave_b64: b64(await chaveMestraDe(p, { alg: 'argon2id', t, m, p: 1, salt })) });
+}
+
+// kit e PRF
+const kit = bytes(32, 11, 5);
+const kitTexto = paraBase32(kit).match(/.{1,4}/g)!.join('-');
+saida.kit = { bytes: hex(kit), texto: kitTexto, chave: hex(chaveDoKit(kit)), lido: hex(kitDeTexto(kitTexto.toLowerCase().replace(/-/g, ' '))) };
+saida.prf = { prf: hex(bytes(32, 13, 7)), chave: hex(chaveDoPrf(bytes(32, 13, 7))) };
+
+// dados associados
+saida.ad = { conta_senha: adContaSenha('d'), conta_kit: adContaKit('d'), cofre: adCofre('d', 'x'), item: adItem('c', 'i'), aparelho: adAparelho('d', 'a'), prf: adContaPrf('d', 'k') };
+
+// TOTP (RFC 6238 e URIs)
+const segredoRfc = te.encode('12345678901234567890');
+const base32Rfc = paraBase32(segredoRfc);
+saida.totp = [59_000, 1_111_111_109_000, 1_234_567_890_000, 2_000_000_000_000].flatMap((agora) =>
+  [6, 8].map((digitos) => ({
+    entrada: `otpauth://totp/x?secret=${base32Rfc}&digits=${digitos}&period=30`, agora_ms: agora,
+    codigo: codigoTotp(lerTotp(`otpauth://totp/x?secret=${base32Rfc}&digits=${digitos}&period=30`)!, agora),
+  })),
+);
+saida.totp_entradas = ['JBSW Y3DP-EHPK 3PXP', 'jbswy3dpehpk3pxp', 'otpauth://totp/a?secret=JBSWY3DPEHPK3PXP&period=60&digits=8', 'otpauth://totp/a?secret=JBSWY3DPEHPK3PXP&period=999&digits=7', 'curta', 'otpauth://totp/a?issuer=x', '']
+  .map((e) => {
+    const t = lerTotp(e);
+    return { entrada: e, valido: t !== null, segredo: t ? hex(t.segredo) : null, digitos: t?.digitos ?? null, periodo: t?.periodo ?? null, codigo: t ? codigoTotp(t, 1_700_000_000_000) : null };
+  });
+
+writeFileSync(process.argv[2]!, JSON.stringify(saida, null, 1));
+console.log('ok');

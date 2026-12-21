@@ -1,0 +1,10 @@
+[workspace]
+resolver = "2"
+members = ["loginhub-core"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+authors = ["Guilherme Bonato"]
+repository = "https://github.com/moablive/LoginHUB"
