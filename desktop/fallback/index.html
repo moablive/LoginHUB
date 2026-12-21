@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>LoginHUB</title>
+  <style>
+    html, body { height: 100%; margin: 0; }
+    body { display: grid; place-items: center; background: #0a0a0a; color: #e5e7eb; font: 15px/1.5 system-ui, sans-serif; text-align: center; }
+    img { width: 96px; height: 96px; margin-bottom: 16px; }
+    button { margin-top: 12px; padding: 10px 20px; border: 0; border-radius: 8px; background: #fff; color: #0a0a0a; font-weight: 600; cursor: pointer; }
+    .spin { width: 22px; height: 22px; margin: 14px auto 0; border: 3px solid #333; border-top-color: #fff; border-radius: 50%; animation: g 0.8s linear infinite; }
+    @keyframes g { to { transform: rotate(360deg); } }
+    [hidden] { display: none; }
+  </style>
+</head>
+<body>
+  <main>
+    <img src="logo.png" alt="LoginHUB" />
+    <div id="ok"><p>Abrindo o LoginHUB…</p><div class="spin"></div></div>
+    <div id="sem" hidden><p>Sem conexão com o LoginHUB.<br />Confira a internet; tentamos de novo sozinhos.</p><button id="de-novo" type="button">Tentar agora</button></div>
+  </main>
+  <script>
+    // Só espera a rede e entra no cofre; o app em si é o próprio site (loginhub.astralwavelabel.com).
+    const SITE = 'https://loginhub.astralwavelabel.com/cofre';
+    const ok = document.getElementById('ok');
+    const sem = document.getElementById('sem');
+    async function tentar() {
+      try {
+        await fetch(SITE, { mode: 'no-cors', cache: 'no-store' });
+        try { localStorage.setItem('esc.jaAbriu', '1'); } catch { /* sem storage */ }
+        location.replace(SITE);
+      } catch {
+        // Já abriu antes: o service worker do site serve a casca guardada e os dados vêm da cópia local do aparelho.
+        let jaAbriu = false;
+        try { jaAbriu = localStorage.getItem('esc.jaAbriu') === '1'; } catch { /* sem storage */ }
+        if (jaAbriu) { location.replace(SITE); return; }
+        ok.hidden = true;
+        sem.hidden = false;
+        setTimeout(tentar, 5000);
+      }
+    }
+    document.getElementById('de-novo').addEventListener('click', () => { sem.hidden = true; ok.hidden = false; void tentar(); });
+    void tentar();
+  </script>
+</body>
+</html>

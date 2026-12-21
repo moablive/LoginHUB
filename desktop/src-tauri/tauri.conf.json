@@ -1,0 +1,41 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "LoginHUB",
+  "version": "0.1.0",
+  "identifier": "com.astralwave.loginhub",
+  "build": {
+    "frontendDist": "../fallback"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "dmg",
+      "app"
+    ],
+    "publisher": "Astral Wave",
+    "copyright": "Copyright (c) 2026 Guilherme Bonato",
+    "category": "Utility",
+    "shortDescription": "Cofre de senhas do LoginHUB no Mac e no Android",
+    "longDescription": "Janela própria do LoginHUB (loginhub.astralwavelabel.com): o cofre de senhas cifrado de ponta a ponta, no Mac e no Android.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns"
+    ],
+    "android": {
+      "minSdkVersion": 24
+    },
+    "macOS": {
+      "minimumSystemVersion": "11.0",
+      "signingIdentity": "-"
+    }
+  }
+}
