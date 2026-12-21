@@ -4,7 +4,12 @@
 //! responde `GET /api` (saúde, no mesmo caminho da API Node); os endpoints do cofre entram um a um e cada um é
 //! comparado com o da API Node antes de qualquer tráfego real passar por aqui.
 
-use axum::{extract::State, routing::get, Json, Router};
+mod auth;
+mod cofre;
+mod erro;
+mod validar;
+
+use axum::{extract::State, routing::{delete, get, post, put}, Json, Router};
 use serde_json::{json, Value};
 use sqlx::{
     postgres::{PgConnectOptions, PgPoolOptions},
@@ -13,10 +18,13 @@ use sqlx::{
 use std::{env, net::SocketAddr};
 
 #[derive(Clone)]
-struct Estado {
-    pg: PgPool,
-    versao: String,
-    build: String,
+pub struct Estado {
+    pub pg: PgPool,
+    pub versao: String,
+    pub build: String,
+    /// `cofre_cofres.geracao` (db/023) e `versao` por item/cofre (db/035): conferidos na subida.
+    pub tem_geracao: bool,
+    pub tem_versao: bool,
 }
 
 fn var(nome: &str, padrao: &str) -> String {
@@ -66,9 +74,28 @@ async fn main() {
         .password(&var("DB_PASSWORD", ""));
     // Conexão preguiçosa: o serviço sobe mesmo com o banco fora e a saúde diz "banco fora do ar".
     let pg = PgPoolOptions::new().max_connections(5).connect_lazy_with(opcoes);
-    let estado = Estado { pg, versao: var("APP_VERSION", "0.0.0"), build: var("APP_BUILD_DATE", "") };
+    let coluna = |t: &'static str, c: &'static str| {
+        let pg = pg.clone();
+        async move {
+            sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = $1 AND column_name = $2)")
+                .bind(t)
+                .bind(c)
+                .fetch_one(&pg)
+                .await
+                .unwrap_or(false)
+        }
+    };
+    let (tem_geracao, tem_versao) = (coluna("cofre_cofres", "geracao").await, coluna("cofre_itens", "versao").await);
+    let estado = Estado { pg, versao: var("APP_VERSION", "0.0.0"), build: var("APP_BUILD_DATE", ""), tem_geracao, tem_versao };
 
-    let app = Router::new().route("/api", get(saude)).with_state(estado);
+    let app = Router::new()
+        .route("/api", get(saude))
+        .route("/api/cofre", get(cofre::estado))
+        .route("/api/cofre/itens/{id}", put(cofre::salvar_item).delete(cofre::apagar_item))
+        .route("/api/cofre/cofres/{id}", put(cofre::salvar_cofre))
+        .route("/api/cofre/aparelhos/pedidos", post(cofre::pedir_aparelho))
+        .route("/api/cofre/aparelhos/{id}", delete(cofre::revogar_aparelho))
+        .with_state(estado);
     let porta: u16 = var("PORT", "3000").parse().unwrap_or(3000);
     let ouvinte = tokio::net::TcpListener::bind(SocketAddr::from(([0, 0, 0, 0], porta))).await.expect("porta ocupada");
     println!("loginhub-api (rust) ouvindo em :{porta}");

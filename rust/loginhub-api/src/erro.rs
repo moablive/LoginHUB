@@ -1,0 +1,43 @@
+//! Erros da API com os MESMOS códigos HTTP e corpos da API Node (`responder` do `controllers/cofre.ts`).
+
+use axum::{http::StatusCode, response::{IntoResponse, Response}, Json};
+use serde_json::json;
+
+#[derive(Debug)]
+pub enum ApiErro {
+    Validacao(String),
+    NaoEncontrado(String),
+    SemAlcance(String),
+    Duplicado(String),
+    SemPermissao(String),
+    SemCredencial,
+    AparelhoRevogado,
+    NaoRevogaOutro,
+    Interno,
+}
+
+impl IntoResponse for ApiErro {
+    fn into_response(self) -> Response {
+        let (status, corpo) = match self {
+            ApiErro::Validacao(m) => (StatusCode::BAD_REQUEST, json!({ "error": "Dados Inválidos", "message": m })),
+            ApiErro::NaoEncontrado(m) => (StatusCode::NOT_FOUND, json!({ "message": m })),
+            ApiErro::SemAlcance(m) => (StatusCode::FORBIDDEN, json!({ "error": "APARELHO_SEM_ALCANCE", "message": m })),
+            ApiErro::Duplicado(m) => (StatusCode::CONFLICT, json!({ "message": m })),
+            ApiErro::SemPermissao(m) => (StatusCode::FORBIDDEN, json!({ "error": "SEM_PERMISSAO", "message": m })),
+            ApiErro::SemCredencial => (StatusCode::UNAUTHORIZED, json!({ "error": "COFRE_SEM_CREDENCIAL", "message": "Entre de novo para usar o cofre." })),
+            ApiErro::AparelhoRevogado => (StatusCode::UNAUTHORIZED, json!({ "error": "APARELHO_REVOGADO", "message": "Este aparelho não está mais aprovado. Rode hub-pass login." })),
+            ApiErro::NaoRevogaOutro => (StatusCode::FORBIDDEN, json!({ "error": "APARELHO_NAO_REVOGA_OUTRO", "message": "Revogue outras máquinas pelo navegador." })),
+            ApiErro::Interno => (StatusCode::INTERNAL_SERVER_ERROR, json!({ "error": "Erro Interno" })),
+        };
+        (status, Json(corpo)).into_response()
+    }
+}
+
+/// Erro do banco: só o código vai para o log (a mensagem do driver pode trazer parâmetros, inclusive um blob cifrado).
+impl From<sqlx::Error> for ApiErro {
+    fn from(e: sqlx::Error) -> Self {
+        let codigo = e.as_database_error().and_then(|d| d.code().map(|c| c.to_string())).unwrap_or_else(|| "sem código".into());
+        eprintln!("[api] erro do banco {codigo}");
+        ApiErro::Interno
+    }
+}
