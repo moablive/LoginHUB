@@ -469,7 +469,8 @@ export function createHubAuth(config: HubAuthConfig) {
          * @param tokenExplicito para quem guarda a credencial fora do storage
          *        (interceptors que já têm o token em mãos). Se uma renovação já
          *        estiver em voo, ela é reaproveitada e este argumento é ignorado.
-         * @returns o token novo, ou `null` — e aí quem chama deve deslogar.
+         * @returns o token novo, ou `null` — e aí quem chama deve deslogar. Sem rede
+         *          ou hub fora do ar a promessa é rejeitada (`HubApiError` 0/5xx): manter a sessão.
          */
         refresh(tokenExplicito?: string): Promise<string | null> {
             if (refreshEmVoo) return refreshEmVoo;
@@ -486,9 +487,13 @@ export function createHubAuth(config: HubAuthConfig) {
                     // perceber, por exemplo, uma troca de role.
                     salvarSessao(data);
                     return data.token;
-                } catch {
-                    // Inclui SESSAO_REVOGADA (2FA ativado ou reset administrativo
-                    // cortou as sessões anteriores). Não há o que renovar.
+                } catch (e) {
+                    // Sem rede ou hub fora do ar (0, 5xx — o 502 do redeploy) NÃO é sessão
+                    // encerrada (21/12/2026, pedido do dono: "depois de logado não deve ser
+                    // deslogado"): a falha sobe como erro e quem chama mantém a sessão para
+                    // tentar de novo. `null` só quando o hub recusou de verdade
+                    // (SESSAO_REVOGADA, TOKEN_EXPIRADO, conta bloqueada, aparelho removido).
+                    if (e instanceof HubApiError && (e.status === 0 || e.status >= 500)) throw e;
                     return null;
                 } finally {
                     refreshEmVoo = null;

@@ -118,8 +118,11 @@ export class AparelhoService {
         return !!linha || this.liberadoAtivo(usuarioId, aparelhoId);
     }
 
-    /** Aparelho liberado por admin e ainda não removido (db/032): vale como vaga para a sessão. */
-    private async liberadoAtivo(usuarioId: number, aparelhoId: string): Promise<boolean> {
+    /**
+     * Aparelho liberado por admin e ainda não removido (db/032): vale como vaga para a sessão. Público desde
+     * 21/12/2026: o refresh usa para renovar sem prazo a sessão desse aparelho.
+     */
+    async liberadoAtivo(usuarioId: number, aparelhoId: string): Promise<boolean> {
         const [l] = await db.select({ id: aparelhosLiberados.id }).from(aparelhosLiberados).where(and(
             eq(aparelhosLiberados.usuarioId, usuarioId), eq(aparelhosLiberados.aparelhoId, aparelhoId), isNull(aparelhosLiberados.removidoEm),
         )).limit(1);

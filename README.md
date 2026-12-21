@@ -1026,6 +1026,11 @@ Authorization: Bearer <token-jwt>
 ```
 
 - Valida o token atual (aceita tokens expirados há **até 7 dias** — Grace Period).
+- **Aparelho liberado não vence por tempo** (21/12/2026, pedido do dono: "depois de logado um usuário não deve ser
+  deslogado"): sessão com a claim `apa` de um aparelho em `aparelhos_liberados` (db/032, hoje só a Sul) renova mesmo
+  depois dos 7 dias, enquanto o aparelho não for removido. Piso de sessão, conta/app bloqueados, Sair e Remover
+  continuam encerrando. O auth-kit (`refresh`) passou a rejeitar com `HubApiError` 0/5xx quando falta rede ou o hub
+  está fora (o app mantém a sessão) e a devolver `null` só na recusa de verdade.
 - **Recusa qualquer token com a claim `action`** — magic link (`setup-password`),
   desafio de 2FA (`2fa-challenge`) e passe de enrolamento (`2fa-setup`) são
   passes de etapa única. Trocá-los por sessão aqui anularia a etapa que eles

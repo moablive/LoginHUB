@@ -931,7 +931,11 @@ export class AuthService {
 
         const GRACE_SECONDS = 7 * 24 * 60 * 60;
         const now = Math.floor(Date.now() / 1000);
-        if (decoded.exp && now - decoded.exp > GRACE_SECONDS) {
+        // Sessão de aparelho liberado (db/032) não vence por tempo (21/12/2026, pedido do dono: "depois de logado
+        // um usuário não deve ser deslogado"): passado o grace, ela ainda renova se o aparelho continua liberado —
+        // a checagem é lá embaixo, depois do piso e do status da conta. Remover, Sair e bloqueio seguem encerrando.
+        const alemDoGrace = !!decoded.exp && now - decoded.exp > GRACE_SECONDS;
+        if (alemDoGrace && !decoded.apa) {
             throw new Error('TOKEN_EXPIRADO');
         }
 
@@ -997,6 +1001,9 @@ export class AuthService {
         // solto por logout ou token de antes desta regra (sem `apa`) → login de novo.
         if (!(await aparelhoService.sessaoValida(user, decoded.apa, ip))) {
             throw new Error('SESSAO_REVOGADA');
+        }
+        if (alemDoGrace && !(decoded.apa && (await aparelhoService.liberadoAtivo(user.id, decoded.apa)))) {
+            throw new Error('TOKEN_EXPIRADO');
         }
 
         const payload: JWTPayload = {
