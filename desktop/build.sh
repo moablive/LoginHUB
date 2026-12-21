@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Gera os instaladores do app do LoginHUB (Tauri 2) em INSTALADORES (padrão /mnt/nvme2tb/instaladores/loginhub, fora do git).
+# Gera os instaladores do app do LoginHUB (Tauri 2) em INSTALADORES (padrão desktop/instaladores, fora do git).
 #
 #   desktop/build.sh --testar   # gera os ícones (1ª vez) e roda os testes do Rust no Mac
 #   desktop/build.sh --mac      # testa e gera o .dmg universal (Intel + Apple), compilado no Mac por ssh
@@ -12,7 +12,7 @@
 set -euo pipefail
 AQUI=$(cd "$(dirname "$0")" && pwd)
 MAC=${MAC_SSH:-mac}
-DESTINO=${DESTINO:-/mnt/nvme2tb/instaladores/loginhub}
+DESTINO=${DESTINO:-$AQUI/instaladores}
 REMOTO='~/loginhub-desktop-build'
 VERSAO=$(sed -n 's/^version = "\(.*\)"/\1/p' "$AQUI/src-tauri/Cargo.toml" | head -1)
 NOME="loginhub-$VERSAO"
