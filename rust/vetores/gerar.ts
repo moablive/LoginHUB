@@ -6,6 +6,7 @@ import {
   adAparelho, adCofre, adContaKit, adContaPrf, adContaSenha, adItem, b64, chaveDoKit, chaveDoPrf, chaveMestraDe,
   cifrar, codigoTotp, deB64, kitDeTexto, lerTotp, paraBase32,
 } from '../../apps/ui/src/features/cofre/cripto';
+import { adSelo, codigoDoPedido, novoParDoAparelho, provaDoAparelho, selar } from '../../apps/ui/src/features/cofre/pareamento';
 
 const te = new TextEncoder();
 const bytes = (n: number, passo = 1, ini = 0) => Uint8Array.from({ length: n }, (_, i) => (ini + i * passo) & 255);
@@ -63,6 +64,18 @@ saida.totp_entradas = ['JBSW Y3DP-EHPK 3PXP', 'jbswy3dpehpk3pxp', 'otpauth://tot
     const t = lerTotp(e);
     return { entrada: e, valido: t !== null, segredo: t ? hex(t.segredo) : null, digitos: t?.digitos ?? null, periodo: t?.periodo ?? null, codigo: t ? codigoTotp(t, 1_700_000_000_000) : null };
   });
+
+// pareamento (selo X25519): a Rust tem de abrir o que o TypeScript selou, e reproduzir código e prova
+const par = await novoParDoAparelho();
+const idPedido = '7c1d2e3f-0000-4000-8000-000000000001';
+const chaveConta = bytes(32, 17, 9);
+saida.pareamento = {
+  publica: par.publica, privada: par.privada, ad: adSelo('master', 'ap1'),
+  conta: { chave_b64: b64(chaveConta), selo: await selar(par.publica, { tipo: 'conta', chave: b64(chaveConta) }, adSelo('master', 'ap1')) },
+  cofres: { selo: await selar(par.publica, { tipo: 'cofres', cofres: [{ id: 'c1', nome: 'Sul Alientos', chave: b64(bytes(32, 19, 3)) }] }, adSelo('master', 'ap1')) },
+  id_pedido: idPedido, codigo: codigoDoPedido(idPedido, par.publica),
+  prova: provaDoAparelho(chaveConta, 'master', 'ap1', par.publica),
+};
 
 writeFileSync(process.argv[2]!, JSON.stringify(saida, null, 1));
 console.log('ok');

@@ -122,6 +122,42 @@ services:
       # marcado unhealthy antes do express escutar.
       start_period: 60s
 
+  # --- Backend em Rust (21/12/2026) ------------------------------------------
+  # A API nova (axum + sqlx, pasta rust/) roda AO LADO da API Node, no mesmo banco e na mesma rede, até a troca:
+  # cada endpoint dela é comparado com o da Node antes de qualquer tráfego real passar por aqui. Porta do host só
+  # para teste direto (http://IP:3007/api); sem rota na Cloudflare por enquanto. Recebe só a senha do banco (nada de
+  # JWT_SECRET, SMTP etc. do .env), porque ainda não usa mais nada.
+  login-hub-api-rs:
+    build:
+      context: ./rust
+    image: loginhub-api-rs
+    container_name: server_loginhub_backend_rs
+    restart: always
+    # Regra 14 do Ômega: camada e tecnologia (tela Gocker do Escritórios 3D)
+    labels:
+      awl.camada: "back"
+      awl.tecnologia: "rust"
+    ports:
+      - "3007:3000"
+    environment:
+      - TZ=America/Sao_Paulo
+      - PORT=3000
+      - DB_HOST=server_db_postgres
+      - DB_PORT=5432
+      - DB_NAME=login_hub
+      - DB_USER=admin_root
+      - DB_PASSWORD=${DB_PASSWORD}
+      - APP_VERSION=${APP_VERSION:-0.0.0}
+      - APP_BUILD_DATE=${APP_BUILD_DATE:-}
+    networks:
+      - awl_network
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:3000/api"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+
   # --- Frontend --------------------------------------------------------------
   login-hub-ui:
     build: .

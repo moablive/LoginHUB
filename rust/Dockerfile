@@ -1,0 +1,16 @@
+# API do LoginHUB em Rust (loginhub-api). Contexto: a pasta rust/ (o compose da raiz aponta para cá).
+FROM rust:1-alpine AS construtor
+RUN apk add --no-cache musl-dev
+WORKDIR /src
+COPY Cargo.toml Cargo.lock ./
+COPY loginhub-core loginhub-core
+COPY loginhub-store loginhub-store
+COPY loginhub-api loginhub-api
+RUN cargo build --release -p loginhub-api
+
+FROM alpine:3.22
+RUN apk add --no-cache ca-certificates tzdata && adduser -D -u 10001 app
+COPY --from=construtor /src/target/release/loginhub-api /usr/local/bin/loginhub-api
+USER app
+EXPOSE 3000
+CMD ["loginhub-api"]

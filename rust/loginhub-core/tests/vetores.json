@@ -57,13 +57,13 @@
    "chave": "0104070a0d101316191c1f2225282b2e3134373a3d404346494c4f5255585b5e",
    "ad": "cofre:dono:1",
    "texto": "7365677265646f20646520636f6672653a646f6e6f3a31",
-   "envelope": "v1.U5GfmeItQGz9cKRIND/iaztY+EkUMwQY.V4XT586eEznwdZhSchuuISlowlYYlYHA/mH5wxogaNfApniwA7nd"
+   "envelope": "v1.tEeFE4PQMDTg0K2EZVrePLhEP0jmR+hs.CikDoa3GXyuw9VqY8djFHfYSjn7VFTgIYrivq49XtK+gf0Quv74D"
   },
   {
    "chave": "0104070a0d101316191c1f2225282b2e3134373a3d404346494c4f5255585b5e",
    "ad": "cofre-aparelho:dono:ap1",
    "texto": "7365677265646f20646520636f6672652d61706172656c686f3a646f6e6f3a617031",
-   "envelope": "v1.vfAP7e58sNBhux9r2EkYyYx+7jHmdrGh.oq7eX4HHSAwwtiQzSwCdMNXoPWf6scbXTvWgBwIWt2XIsmvWPHBej1rBE94KL9xVe0g="
+   "envelope": "v1.XnPg8IvQfD4OrfcuPfG3FG594LfPzwp8.ZYXC47hkWU5zSN7B5AjQmi789orhKisv3CMUges7KM341vR1/LaQo1FEz2r8Amf2d3c="
   }
  ],
  "argon": [
@@ -209,5 +209,20 @@
    "periodo": null,
    "codigo": null
   }
- ]
+ ],
+ "pareamento": {
+  "publica": "2+KkrBburpGo85aZQDXjeIaCKpb4D6tyZLY5g1oazEU=",
+  "privada": "MC4CAQAwBQYDK2VuBCIEIIDLh+4Wtc+eh9ERj4Y7pmUEgmEZ90Uf+mNNcIpLlSNx",
+  "ad": "cofre-aparelho-x1:master:ap1",
+  "conta": {
+   "chave_b64": "CRorPE1eb4CRorPE1eb3CBkqO0xdbn+QobLD1OX2Bxg=",
+   "selo": "x1.u9QeHpZ6JJpLWg+kP7DrS1beUtqXrW59HUuC+z4o1C0=.cYSMksmNzYoneZ+VCCce4P0++UFPFFbk.1SSAnwXGuqtvTeOAEBwAUNprfvhzkRH1R/YXRLryaxlgfQtEViHKuRLaYaE78ZQv2FOtD2Hm5E3EXDpV2/TItjysLE+Mirnso3qnOV6cutrFu12qs4zX"
+  },
+  "cofres": {
+   "selo": "x1.vj09eITK+KT7miZvWTABA3uLerTNY8Ig3msrEXAmeEE=.9kUNaW9edMR4K8d+ZwqlkxSVaEFPHoNp.0BEE6hO4WcxYH6ihOQAMXD7T10u8guByiDqXQU7khcRk9kGev/WsLGjz6O1ovu/Dsv6x6cUPiba/32657+0K3k/NEl5zxash54LQER7iwHVewgNAB8IRUQ0RbKLSOQ/2TT8CQVNTf++yZsgnicNRdqXvfAyd33LccJT2EF5NPYhwfdQf/A=="
+  },
+  "id_pedido": "7c1d2e3f-0000-4000-8000-000000000001",
+  "codigo": "Q7P6YFSIP2EO",
+  "prova": "7yMPgwAFgqCjMHM8LWRkp3PVsYanecIp+C0zY9aUTPY="
+ }
 }
