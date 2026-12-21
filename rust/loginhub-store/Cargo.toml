@@ -1,0 +1,15 @@
+[package]
+name = "loginhub-store"
+description = "Armazenamento local do app do LoginHUB (SQLite): cópia cifrada do cofre e fila de alterações offline"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+rusqlite = { version = "0.32", features = ["bundled"] }
+
+[dev-dependencies]
+tempfile = "3"
