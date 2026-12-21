@@ -5,6 +5,7 @@
 //! bater com ele, para os cofres que já existem continuarem abrindo.
 
 pub mod cripto;
+pub mod pareamento;
 pub mod totp;
 
 pub use cripto::Erro;

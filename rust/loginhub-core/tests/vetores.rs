@@ -124,3 +124,40 @@ fn gerador_de_senha_respeita_tamanho_e_alfabeto() {
     }
     assert_ne!(gerar_senha(24).unwrap(), gerar_senha(24).unwrap());
 }
+
+#[test]
+fn pareamento_abre_o_selo_do_typescript_e_reproduz_codigo_e_prova() {
+    use loginhub_core::pareamento::*;
+    let v = &vetores()["pareamento"];
+    let par = Par { publica: s(v, "publica").into(), privada: s(v, "privada").into() };
+    let chave_conta = b64(&de_b64(s(&v["conta"], "chave_b64")).unwrap());
+    // conta inteira
+    match abrir_selo(&par, s(&v["conta"], "selo"), s(v, "ad")).unwrap() {
+        Conteudo::Conta { chave } => assert_eq!(chave, chave_conta),
+        outro => panic!("esperava a conta: {outro:?}"),
+    }
+    // só alguns cofres
+    match abrir_selo(&par, s(&v["cofres"], "selo"), s(v, "ad")).unwrap() {
+        Conteudo::Cofres { cofres } => assert_eq!((cofres[0].id.as_str(), cofres[0].nome.as_str()), ("c1", "Sul Alientos")),
+        outro => panic!("esperava cofres: {outro:?}"),
+    }
+    // dado associado trocado e selo de outra máquina não abrem
+    assert_eq!(abrir_selo(&par, s(&v["conta"], "selo"), "outro"), Err(Erro::ChaveErrada));
+    let outra = novo_par().unwrap();
+    assert!(abrir_selo(&outra, s(&v["conta"], "selo"), s(v, "ad")).is_err());
+    // código e prova batem com o TypeScript
+    assert_eq!(codigo_do_pedido(s(v, "id_pedido"), s(v, "publica")), s(v, "codigo"));
+    assert_eq!(prova_do_aparelho(&de_b64(s(&v["conta"], "chave_b64")).unwrap(), "master", "ap1", s(v, "publica")), s(v, "prova"));
+}
+
+#[test]
+fn pareamento_sela_e_abre_entre_rust_e_rust() {
+    use loginhub_core::pareamento::*;
+    let par = novo_par().unwrap();
+    let conteudo = Conteudo::Conta { chave: b64(&[9u8; 32]) };
+    let selo = selar(&par.publica, &conteudo, &ad_selo("master", "ap1")).unwrap();
+    assert!(selo.starts_with("x1."));
+    assert_eq!(abrir_selo(&par, &selo, &ad_selo("master", "ap1")).unwrap(), conteudo);
+    assert_eq!(formatar_codigo("ABCDEFGHJKLM"), "ABCD-EFGH-JKLM");
+    assert_eq!(limpar_codigo("abcd-efgh 2345!"), "ABCDEFGH2345");
+}

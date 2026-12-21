@@ -152,7 +152,8 @@ services:
     networks:
       - awl_network
     healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://localhost:3000/api"]
+      # 127.0.0.1 e não localhost: no Alpine o nome resolve para ::1 e o servidor escuta só em IPv4.
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:3000/api"]
       interval: 30s
       timeout: 10s
       retries: 3
