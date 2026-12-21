@@ -13,10 +13,13 @@ import { authApi, masterDigitalApi, type DigitalDoMaster } from '@loginhub/api-c
 /** Códigos: SEM_SUPORTE, CANCELADO, JA_CADASTRADA. */
 export class ErroDigitalMaster extends Error {
   codigo: 'SEM_SUPORTE' | 'CANCELADO' | 'JA_CADASTRADA';
+  /** Erro cru do navegador e quanto a janela durou (ex.: "NotAllowedError, 0,3 s"): é o que separa "fechei o leitor" de "a extensão tomou a digital". */
+  detalhe?: string;
 
-  constructor(codigo: 'SEM_SUPORTE' | 'CANCELADO' | 'JA_CADASTRADA') {
+  constructor(codigo: 'SEM_SUPORTE' | 'CANCELADO' | 'JA_CADASTRADA', detalhe?: string) {
     super(codigo);
     this.codigo = codigo;
+    this.detalhe = detalhe;
   }
 }
 
@@ -39,12 +42,13 @@ const paraB64u = (buffer: ArrayBuffer | null | undefined): string | undefined =>
 export const digitalMasterSuportada = (): boolean =>
   typeof window !== 'undefined' && window.isSecureContext === true && typeof window.PublicKeyCredential !== 'undefined' && !!navigator.credentials;
 
-const traduz = (e: unknown): ErroDigitalMaster => {
+const traduz = (e: unknown, inicio: number): ErroDigitalMaster => {
   if (e instanceof ErroDigitalMaster) return e;
-  const nome = (e as { name?: string } | null)?.name;
-  if (nome === 'NotAllowedError' || nome === 'AbortError') return new ErroDigitalMaster('CANCELADO');
-  if (nome === 'InvalidStateError') return new ErroDigitalMaster('JA_CADASTRADA');
-  return new ErroDigitalMaster('SEM_SUPORTE');
+  const nome = (e as { name?: string } | null)?.name ?? 'erro';
+  const detalhe = `${nome}, ${((Date.now() - inicio) / 1000).toFixed(1).replace('.', ',')} s`;
+  if (nome === 'NotAllowedError' || nome === 'AbortError') return new ErroDigitalMaster('CANCELADO', detalhe);
+  if (nome === 'InvalidStateError') return new ErroDigitalMaster('JA_CADASTRADA', detalhe);
+  return new ErroDigitalMaster('SEM_SUPORTE', detalhe);
 };
 
 type Credencial = { id: string; transports?: AuthenticatorTransport[] };
@@ -56,6 +60,7 @@ export async function entrarComADigitalDoMaster(): Promise<string> {
   if (!digitalMasterSuportada()) throw new ErroDigitalMaster('SEM_SUPORTE');
   const { opcoes, challengeToken } = await masterDigitalApi.opcoesDeLogin();
   let c: PublicKeyCredential | null;
+  const inicio = Date.now();
   try {
     c = (await navigator.credentials.get({
       publicKey: {
@@ -68,7 +73,7 @@ export async function entrarComADigitalDoMaster(): Promise<string> {
       },
     })) as PublicKeyCredential | null;
   } catch (e) {
-    throw traduz(e);
+    throw traduz(e, inicio);
   }
   if (!c) throw new ErroDigitalMaster('CANCELADO');
   const r = c.response as AuthenticatorAssertionResponse;
@@ -92,6 +97,7 @@ export async function ativarDigitalDoMaster(nome: string): Promise<DigitalDoMast
   if (!digitalMasterSuportada()) throw new ErroDigitalMaster('SEM_SUPORTE');
   const { opcoes, challengeToken } = await masterDigitalApi.opcoesDeRegistro();
   let c: PublicKeyCredential | null;
+  const inicio = Date.now();
   try {
     c = (await navigator.credentials.create({
       publicKey: {
@@ -107,7 +113,7 @@ export async function ativarDigitalDoMaster(nome: string): Promise<DigitalDoMast
       },
     })) as PublicKeyCredential | null;
   } catch (e) {
-    throw traduz(e);
+    throw traduz(e, inicio);
   }
   if (!c) throw new ErroDigitalMaster('CANCELADO');
   const r = c.response as AuthenticatorAttestationResponse;

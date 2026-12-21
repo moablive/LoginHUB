@@ -68,8 +68,8 @@ async function entrarComDigital() {
     erro.value =
       e instanceof ErroDigitalMaster
         ? e.codigo === 'CANCELADO'
-          ? 'A digital não foi lida: o leitor foi fechado ou este aparelho não tem a digital do master. Tente de novo ou use a Master Key.'
-          : 'Este navegador não conseguiu usar a digital. Use a Master Key.'
+          ? 'A digital não foi lida: o leitor foi fechado ou este aparelho não tem a digital do master. Tente de novo ou use a Master Key.' + (e.detalhe ? ` [${e.detalhe}]` : '')
+          : 'Este navegador não conseguiu usar a digital. Use a Master Key.' + (e.detalhe ? ` [${e.detalhe}]` : '')
         : mensagemDoErro(e, 'Não foi possível confirmar a digital. Entre com a Master Key.');
   } finally {
     enviando.value = false;

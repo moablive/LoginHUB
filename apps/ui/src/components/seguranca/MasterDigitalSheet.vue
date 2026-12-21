@@ -30,7 +30,10 @@ const MENSAGEM: Record<ErroDigitalMaster['codigo'], string> = {
   JA_CADASTRADA: 'Este aparelho já está cadastrado.',
 };
 const mensagemDe = (e: unknown, padrao: string): string => {
-  if (e instanceof ErroDigitalMaster) return MENSAGEM[e.codigo];
+  if (e instanceof ErroDigitalMaster) {
+    const dica = e.codigo === 'CANCELADO' && e.detalhe ? ' Se a janela do Touch ID nem chegou a abrir, a extensão de senhas (Proton Pass, 1Password) pode ter tomado o pedido: desligue-a para este site ou use outro navegador.' : '';
+    return `${MENSAGEM[e.codigo]}${dica}${e.detalhe ? ` [${e.detalhe}]` : ''}`;
+  }
   if (axios.isAxiosError(e) && e.response?.data?.message) return String(e.response.data.message);
   return padrao;
 };
