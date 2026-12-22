@@ -124,7 +124,18 @@ fn com_cors(mut r: Response, cors: &dyn Fn(&mut HeaderMap)) -> Response {
 }
 
 /// A camada global: helmet, CORS, corpo JSON e as páginas de erro do Express.
-pub async fn borda(req: Request, next: Next) -> Response {
+pub async fn borda(mut req: Request, next: Next) -> Response {
+    // O Express não distingue `/x/` de `/x` (roteamento não estrito): a barra final sai antes de rotear.
+    if req.uri().path().len() > 1 && req.uri().path().ends_with('/') {
+        let limpo = req.uri().path().trim_end_matches('/').to_string();
+        let novo = match req.uri().query() {
+            Some(q) => format!("{limpo}?{q}"),
+            None => limpo,
+        };
+        if let Ok(uri) = novo.parse() {
+            *req.uri_mut() = uri;
+        }
+    }
     let origem = req.headers().get(header::ORIGIN).and_then(|o| o.to_str().ok()).map(str::to_string);
     let metodo = req.method().clone();
     let caminho = req.uri().path().to_string();

@@ -112,15 +112,21 @@ async fn saude(State(e): State<Estado>) -> Json<Value> {
     .fetch_one(&e.pg)
     .await
     .unwrap_or(false);
+    // Os mesmos campos da API Node (o painel e os apps leem `version` e `buildDate`), mais os do motor Rust.
+    let em_docker = var("DB_HOST", "") == "server_db_postgres";
     Json(json!({
         "status": if db_ok { "online" } else { "banco fora do ar" },
-        "service": "AWLSRV LoginHub (Rust)",
+        "service": "AWLSRV LoginHub",
+        "version": e.versao,
+        "buildDate": if e.build.is_empty() { Value::Null } else { json!(e.build) },
+        "environment": if em_docker { "🐳 Docker (Rede Cloudflare)" } else { "🍎 Mac / Local" },
+        "db_target": opcional("DB_HOST"),
+        "monitoring": "active 🟢",
+        "security": { "master_key": if e.master_key.is_some() { "ATIVADA" } else { "DESATIVADA" } },
+        "timestamp": agora,
         "motor": "rust",
         "nucleo": format!("loginhub-core {}", env!("CARGO_PKG_VERSION")),
-        "version": e.versao,
-        "buildDate": e.build,
         "banco": { "ok": db_ok, "alvo": var("DB_HOST", "?"), "versao_por_item": versao_por_item },
-        "timestamp": agora,
     }))
 }
 
