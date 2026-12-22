@@ -52,7 +52,7 @@ pub fn texto_se_verdade(v: Option<&Value>) -> Option<String> {
 }
 
 /// `Number(v)` do JavaScript para o que chega do cliente; `None` quando dá `NaN`.
-fn numero_js(v: &Value) -> Option<f64> {
+pub fn numero_js(v: &Value) -> Option<f64> {
     match v {
         Value::Number(n) => n.as_f64(),
         Value::String(s) if s.trim().is_empty() => Some(0.0),
@@ -194,7 +194,7 @@ fn resposta_da_sessao(u: &Usuario, token: String, ttl: i64) -> Value {
 }
 
 /// A sessão do master, emitida pelo login e renovada pelo refresh. Presa à chave vigente pela claim `mk`: trocar a chave derruba todas.
-fn emitir_sessao_master(e: &Estado, chave: &str) -> Result<Value, Dom> {
+pub fn emitir_sessao_master(e: &Estado, chave: &str) -> Result<Value, Dom> {
     let claims = mapa(vec![("sub", json!(MASTER_SUB)), ("email", json!(MASTER_LOGIN_EMAIL)), ("app_id", json!("0")), ("role", json!("admin")), ("mk", json!(impressao_da_chave(chave)))]);
     let token = jwt::assinar(segredo(e)?, claims, SESSAO_TTL_SEGUNDOS);
     Ok(json!({
@@ -237,6 +237,36 @@ pub async fn emitir_sessao_para_usuario(e: &Estado, usuario: &str) -> Result<Val
         return Err(Dom::novo("APP_NAO_AUTENTICA_NO_HUB"));
     }
     emitir_sessao(e, &u, SESSAO_TTL_SEGUNDOS, None).await
+}
+
+/// Sessão pela biometria de um aparelho vinculado: a vaga volta a ser deste aparelho (se saiu dela por logout) e o token sai preso a ele (`apa`).
+pub async fn emitir_sessao_com_aparelho(e: &Estado, usuario: &str, ap: &AparelhoDoLogin) -> Result<Value, Dom> {
+    let id: i32 = usuario.parse().map_err(|_| Dom::novo("ERRO_INTERNO"))?;
+    let u = usuario_por_id(e, id).await?.ok_or(Dom::novo("USUARIO_INVALIDO"))?;
+    checar_conta(&u)?;
+    if !u.usa_login_hub {
+        return Err(Dom::novo("APP_NAO_AUTENTICA_NO_HUB"));
+    }
+    let apa = aparelho::prender(&e.pg, &conta_de(&u), ap).await?;
+    emitir_sessao(e, &u, SESSAO_TTL_SEGUNDOS, apa.as_deref()).await
+}
+
+/// Entrada pela biometria num celular LIBERADO: a passkey já foi conferida; aqui o aparelho prova que é um dos liberados da conta com a
+/// chave dele. Sem isso, uma passkey sincronizada (conta Google/Apple) abriria o sistema num celular que ninguém liberou.
+pub async fn sessao_por_biometria_liberada(e: &Estado, usuario: &str, ap: &AparelhoDoLogin, chave: Option<&str>) -> Result<Value, Dom> {
+    let id: i32 = usuario.parse().map_err(|_| Dom::novo("ERRO_INTERNO"))?;
+    let u = usuario_por_id(e, id).await?.ok_or(Dom::novo("USUARIO_INVALIDO"))?;
+    checar_conta(&u)?;
+    if !u.usa_login_hub {
+        return Err(Dom::novo("APP_NAO_AUTENTICA_NO_HUB"));
+    }
+    let eh_celular = tipo_da_lista(&ap.tipo) == "celular";
+    if !u.liberacao_aparelho || !eh_celular || !liberacao::liberado(&e.pg, u.id, ap, chave).await? {
+        aparelho::registrar(&e.pg, aparelho::Evento { app_id: u.app_id.unwrap_or(0), usuario_id: Some(u.id), conta: Some(&u.email), evento: "recusado", aparelho: Some(ap), detalhe: Some("biometria em aparelho não liberado") }).await;
+        return Err(Dom::novo("APARELHO_NAO_LIBERADO"));
+    }
+    aparelho::registrar(&e.pg, aparelho::Evento { app_id: u.app_id.unwrap_or(0), usuario_id: Some(u.id), conta: Some(&u.email), evento: "entrou", aparelho: Some(ap), detalhe: Some("biometria do aparelho liberado") }).await;
+    emitir_sessao(e, &u, SESSAO_TTL_SEGUNDOS, ap.id.as_deref()).await
 }
 
 fn checar_conta(u: &Usuario) -> Result<(), Dom> {

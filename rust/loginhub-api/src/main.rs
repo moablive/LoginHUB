@@ -17,6 +17,8 @@ mod email;
 mod item;
 mod jwt;
 mod liberacao;
+mod passe;
+mod passkey;
 mod limite;
 mod login;
 mod envio;
@@ -25,6 +27,7 @@ mod principal;
 mod sessao;
 mod validar;
 mod vinculo;
+mod webauthn;
 mod webhook;
 
 use axum::{extract::State, routing::{delete, get, post, put}, Json, Router};
@@ -155,6 +158,13 @@ async fn main() {
         .route("/api/auth/email/verify", post(login::email_verify))
         .route("/api/auth/logout", post(login::logout))
         .route("/api/auth/qr/estado", post(login::qr_estado))
+        .route("/api/auth/qr/descrever", post(vinculo::rota_qr_descrever))
+        .route("/api/auth/qr/opcoes", post(vinculo::rota_qr_opcoes))
+        .route("/api/auth/qr/aprovar", post(vinculo::rota_qr_aprovar))
+        .route("/api/auth/qr/recusar", post(vinculo::rota_qr_recusar))
+        .route("/api/auth/vinculo/descrever", post(vinculo::rota_descrever))
+        .route("/api/auth/vinculo/opcoes", post(vinculo::rota_opcoes))
+        .route("/api/auth/vinculo/concluir", post(vinculo::rota_concluir))
         .route("/api/auth/refresh", post(login::refresh))
         .route("/api/auth/session-floor", get(login::piso_de_sessao))
         .route("/api/auth/setup-password", post(login::definir_senha))
@@ -167,6 +177,26 @@ async fn main() {
         .route("/api/auth/2fa/email-code", post(doisfatores::email_code))
         .route("/api/auth/2fa/disable", post(doisfatores::disable))
         .route("/api/auth/2fa/backup-codes", get(doisfatores::backup_codes).post(doisfatores::backup_codes))
+        .route("/api/auth/passkey/disponivel", get(passkey::disponivel))
+        .route("/api/auth/passkey/login/opcoes", post(passkey::login_opcoes))
+        .route("/api/auth/passkey/login/verificar", post(passkey::login_verificar))
+        .route("/api/auth/passkey/registro/opcoes", post(passkey::registro_opcoes))
+        .route("/api/auth/passkey/registro/verificar", post(passkey::registro_verificar))
+        .route("/api/auth/passkey", get(passkey::lista))
+        .route("/api/auth/passkey/{id}", delete(passkey::remover))
+        .route("/api/auth/aparelho/biometria/opcoes", post(passkey::aparelho_opcoes))
+        .route("/api/auth/aparelho/biometria/concluir", post(passkey::aparelho_concluir))
+        .route("/api/auth/master-passkey/disponivel", get(passkey::master_disponivel))
+        .route("/api/auth/master-passkey/login/opcoes", post(passkey::master_login_opcoes))
+        .route("/api/auth/master-passkey/login/verificar", post(passkey::master_login_verificar))
+        .route("/api/auth/cofre-entrada/login/opcoes", post(passkey::entrada_login_opcoes))
+        .route("/api/auth/cofre-entrada/login/verificar", post(passkey::entrada_login_verificar))
+        .route("/api/auth/cofre-entrada/registro/opcoes", post(passkey::entrada_registro_opcoes))
+        .route("/api/auth/cofre-entrada", get(passkey::entrada_lista))
+        .route("/api/auth/cofre-entrada/{id}", delete(passkey::entrada_remover))
+        .route("/api/cofre/entradas/pedido", post(passkey::cofre_pedido))
+        .route("/api/cofre/entradas", post(passkey::cofre_registrar))
+        .route("/api/cofre/entradas/{id}", delete(passkey::cofre_revogar))
         .route("/api/cofre/conta-do-app", get(doisfatores::conta_do_app_rota))
         .route("/api/cofre", get(cofre::estado))
         .route("/api/cofre/conta", post(conta::criar_conta).put(conta::trocar_senha))
