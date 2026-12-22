@@ -12,6 +12,7 @@ mod admin_usuarios;
 mod aparelho;
 mod auth;
 mod bloqueio;
+mod borda;
 mod codigoartista;
 mod codigoemail;
 mod cofre;
@@ -263,8 +264,13 @@ async fn main() {
         .route("/api/cofre/digitais", get(conta::listar_digitais).post(conta::registrar_digital))
         .route("/api/cofre/digitais/{id}", delete(conta::revogar_digital))
         .route("/api/cofre/digitais/{id}/uso", post(conta::usou_digital))
+        .route("/metrics", get(borda::metricas))
+        .fallback(borda::rota_inexistente)
         .layer(axum::extract::DefaultBodyLimit::max(5 * 1024 * 1024))
         .with_state(estado);
+    // A borda envolve TUDO, inclusive o 405 do roteador e as rotas que não existem (um `.layer` direto só cobriria as rotas que casam).
+    let app = Router::new().fallback_service(app).layer(axum::middleware::from_fn(borda::borda));
+    borda::marcar_inicio();
     let porta: u16 = var("PORT", "3000").parse().unwrap_or(3000);
     let ouvinte = tokio::net::TcpListener::bind(SocketAddr::from(([0, 0, 0, 0], porta))).await.expect("porta ocupada");
     println!("loginhub-api (rust) ouvindo em :{porta}");

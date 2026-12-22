@@ -148,6 +148,7 @@ services:
       - CODIGO_ARTISTA_DIAS=${CODIGO_ARTISTA_DIAS:-}
       # E-mail (23/12/2026): o mesmo SMTP da Node, com o remetente próprio do app 2 (SMTP_APP_<id>_*).
       - SMTP_HOST=${SMTP_HOST:-}
+      - SMTP_SERVER=${SMTP_SERVER:-}
       - SMTP_PORT=${SMTP_PORT:-}
       - SMTP_USER=${SMTP_USER:-}
       - SMTP_PASS=${SMTP_PASS:-}
@@ -168,7 +169,13 @@ services:
       - TWOFA_ENC_KEY=${TWOFA_ENC_KEY:-}
       - HUB_DELEGATION_KEY=${HUB_DELEGATION_KEY:-}
       - HUB_DELEGATION_ALLOWED_APPS=${HUB_DELEGATION_ALLOWED_APPS:-}
+      - HUB_DELEGATION_TTL=${HUB_DELEGATION_TTL:-}
+      - HUB_DELEGATION_REQUIRE_2FA=${HUB_DELEGATION_REQUIRE_2FA:-}
+      - TRUST_EDGE_DELEGATION=${TRUST_EDGE_DELEGATION:-}
       - HUB_TELEGRAM_KEY=${HUB_TELEGRAM_KEY:-}
+      # Origens extras do CORS (fora de astralwavelabel.com) e o app que guarda as fotos das contas.
+      - CORS_EXTRA_ORIGINS=${CORS_EXTRA_ORIGINS:-}
+      - LOGIN_FOTOS_URLS=${LOGIN_FOTOS_URLS:-}
       - UI_PUBLIC_URL=${UI_PUBLIC_URL:-}
       # Avisos do hub ao app dono (só o app 2 usa): bloqueio de login e pedido de liberação de aparelho.
       - LOGIN_BLOQUEIO_WEBHOOKS=${LOGIN_BLOQUEIO_WEBHOOKS:-}
