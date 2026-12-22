@@ -223,6 +223,38 @@ async fn regravar_backup_codes(e: &Estado, usuario: i32) -> Result<Vec<String>, 
     Ok(codigos)
 }
 
+/// A conta passa a exigir segundo fator (convite de conta de CPF): cria a linha ou marca a que já existe.
+pub async fn marcar_obrigatorio(e: &Estado, usuario: i32) -> Result<(), Dom> {
+    let r = sqlx::query("UPDATE usuarios_2fa SET obrigatorio = true WHERE usuario_id = $1").bind(usuario).execute(&e.pg).await?;
+    if r.rows_affected() == 0 {
+        sqlx::query("INSERT INTO usuarios_2fa (usuario_id, secret_cifrado, ativo, obrigatorio) VALUES ($1, NULL, false, true)").bind(usuario).execute(&e.pg).await?;
+    }
+    Ok(())
+}
+
+/// Operador por CPF: o segredo nasce já ATIVO (quem cadastra não tem o celular do operador). Recusa conta com 2FA em uso (`JA_ATIVO`).
+/// Devolve `(segredo, otpauthUri, códigos de recuperação)`; a API nunca devolve o segredo ao chamador.
+pub async fn provisionar_ativo(e: &Estado, usuario: i32) -> Result<(String, String, Vec<String>), Dom> {
+    let conta = carregar_conta(e, usuario).await?;
+    let atual = carregar_config(e, usuario).await?;
+    if atual.as_ref().map(|c| c.ativo).unwrap_or(false) {
+        return Err(Dom::novo("JA_ATIVO"));
+    }
+    let secret = base32_codificar(&aleatorio::<20>());
+    let cifrado = cifrar(&chave(e)?, &secret);
+    if atual.is_some() {
+        sqlx::query("UPDATE usuarios_2fa SET secret_cifrado = $2, ativo = true, obrigatorio = true, ultimo_step = NULL, confirmado_em = (now() AT TIME ZONE 'utc'), sessoes_validas_desde = (now() AT TIME ZONE 'utc') WHERE usuario_id = $1").bind(usuario).bind(&cifrado).execute(&e.pg).await?;
+    } else {
+        sqlx::query("INSERT INTO usuarios_2fa (usuario_id, secret_cifrado, ativo, obrigatorio, confirmado_em, sessoes_validas_desde) VALUES ($1, $2, true, true, (now() AT TIME ZONE 'utc'), (now() AT TIME ZONE 'utc'))").bind(usuario).bind(&cifrado).execute(&e.pg).await?;
+    }
+    let issuer = {
+        let n = conta.app_nome.trim();
+        if n.is_empty() { ISSUER_PADRAO.to_string() } else { n.to_string() }
+    };
+    let backup = regravar_backup_codes(e, usuario).await?;
+    Ok((secret.clone(), uri_otpauth(&issuer, &conta.email, &secret), backup))
+}
+
 /// Inicia (ou reinicia) o enrolamento: segredo novo cifrado e pendente, e a URI `otpauth://`. Ativo: recusa (`JA_ATIVO`).
 pub async fn iniciar_setup(e: &Estado, usuario: &str) -> Result<Value, Dom> {
     let uid = uid(usuario)?;

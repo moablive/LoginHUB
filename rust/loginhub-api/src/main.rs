@@ -6,6 +6,7 @@
 
 mod anexo;
 mod admin;
+mod admin_usuarios;
 mod aparelho;
 mod auth;
 mod bloqueio;
@@ -198,6 +199,11 @@ async fn main() {
         .route("/api/cofre/entradas/pedido", post(passkey::cofre_pedido))
         .route("/api/cofre/entradas", post(passkey::cofre_registrar))
         .route("/api/cofre/entradas/{id}", delete(passkey::cofre_revogar))
+        .route("/api/admin/users/operador", post(admin_usuarios::criar_operador))
+        .route("/api/admin/users/{id}/reset-password", post(admin_usuarios::reiniciar_senha))
+        .route("/api/admin/users/{id}/codigo", get(admin_usuarios::ver_codigo).post(admin_usuarios::gerar_codigo).delete(admin_usuarios::revogar_codigo))
+        .route("/api/admin/users/{id}/codigo/enviar", post(admin_usuarios::enviar_codigo))
+        .route("/api/admin/apps/{id}/codigos", get(admin_usuarios::codigos_do_app))
         .route("/api/admin/eu", get(admin::eu))
         .route("/api/admin/apps", get(admin::listar_apps).post(admin::criar_app))
         .route("/api/admin/apps/{id}", get(admin::app_por_id).put(admin::atualizar_app).delete(admin::apagar_app))
@@ -207,7 +213,7 @@ async fn main() {
         .route("/api/admin/categorias", get(admin::listar_categorias).post(admin::criar_categoria))
         .route("/api/admin/categorias/{id}", put(admin::renomear_categoria).delete(admin::apagar_categoria))
         .route("/api/admin/categorias/{id}/mover", patch(admin::mover_categoria))
-        .route("/api/admin/users", get(admin::todos_os_usuarios))
+        .route("/api/admin/users", get(admin::todos_os_usuarios).post(admin_usuarios::convidar))
         .route("/api/admin/users/{id}", put(admin::atualizar_usuario).delete(admin::remover_usuario))
         .route("/api/admin/users/{id}/status", patch(admin::estado_do_usuario))
         .route("/api/admin/users/{id}/reset-2fa", post(admin::reiniciar_2fa))

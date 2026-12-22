@@ -260,3 +260,65 @@ mod testes {
         assert!(montar("lixo", "x@y.com", "Oi", "<p>oi</p>").is_err());
     }
 }
+
+/// Convite padrão (e a senha redefinida pelo painel), para quem não manda HTML próprio. O `__MAGIC_LINK__` vira o token na hora do envio.
+pub fn convite(app_nome: &str, plataforma_url: &str, app_logo: Option<&str>, nome: Option<&str>, reset: bool) -> String {
+    let app = escapar_html(app_nome);
+    let base = plataforma_url.trim_end_matches('/');
+    let saudacao = nome.filter(|n| !n.is_empty()).map(|n| format!("Olá, <strong>{}</strong>!", escapar_html(n))).unwrap_or_else(|| "Olá!".into());
+    let logo = app_logo.filter(|l| !l.is_empty()).map(|l| format!("<img src=\"{}\" alt=\"{app}\" height=\"80\" style=\"height:80px;width:auto;display:block;margin:0 auto 12px;border:0;\" />", escapar_html(l))).unwrap_or_default();
+    let texto = if reset {
+        format!("Sua senha do <strong>{app}</strong> foi redefinida. Clique no botão\n                  abaixo para criar uma senha nova.")
+    } else {
+        format!("Seu acesso ao <strong>{app}</strong> foi criado. Clique no botão\n                  abaixo para definir sua senha e começar a usar o sistema.")
+    };
+    let botao = if reset { "Criar senha nova" } else { "Definir minha senha" };
+    format!(
+        r#"
+<!doctype html>
+<html lang="pt-BR">
+  <body style="margin:0;padding:0;background:#f5f5f5;font-family:Arial,Helvetica,sans-serif;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="padding:32px 16px;">
+      <tr>
+        <td align="center">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#ffffff;border-radius:12px;overflow:hidden;">
+            <tr>
+              <td style="background:#2563eb;height:4px;line-height:4px;font-size:0;">&nbsp;</td>
+            </tr>
+            <tr>
+              <td style="background:#ffffff;padding:28px 24px 8px;text-align:center;">
+                {logo}
+                <h1 style="margin:0;color:#0f172a;font-size:20px;">{app}</h1>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:20px 28px 32px;color:#334155;font-size:15px;line-height:1.6;">
+                <p style="margin:0 0 16px;">{saudacao}</p>
+                <p style="margin:0 0 24px;">
+                  {texto}
+                </p>
+                <p style="margin:0 0 24px;text-align:center;">
+                  <a href="{base}/setup-password?token=__MAGIC_LINK__"
+                     style="display:inline-block;background:#2563eb;color:#ffffff;text-decoration:none;padding:14px 28px;border-radius:8px;font-weight:bold;">
+                    {botao}
+                  </a>
+                </p>
+                <p style="margin:0 0 16px;padding:12px 16px;background:#eff6ff;border-left:3px solid #2563eb;color:#1e3a5f;font-size:13px;line-height:1.5;">
+                  <strong>Sem aplicativo extra.</strong> Em cada acesso enviamos um código de
+                  6 dígitos para este e-mail; é só digitá-lo para entrar no <strong>{app}</strong>.
+                </p>
+                <p style="margin:0;color:#64748b;font-size:13px;">
+                  Este link é de uso único e expira em 24 horas. Se você não esperava
+                  este e-mail, pode ignorá-lo com segurança.
+                </p>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>
+"#
+    )
+}
