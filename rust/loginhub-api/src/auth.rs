@@ -21,9 +21,15 @@ pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// IP do cliente: o cabeçalho da Cloudflare, o `x-forwarded-for` ou, sem proxy, o do próprio socket (como o `req.ip` do Express).
+pub fn ip_de(h: &axum::http::HeaderMap, peer: std::net::SocketAddr) -> Option<String> {
+    let cab = |n: &str| h.get(n).and_then(|v| v.to_str().ok()).map(str::to_string);
+    cab("cf-connecting-ip").or_else(|| cab("x-forwarded-for").and_then(|v| v.split(',').next().map(|s| s.trim().to_string()))).or_else(|| Some(peer.ip().to_string())).map(|i| i.chars().take(64).collect())
+}
+
 fn ip_do_cliente(p: &Parts) -> Option<String> {
-    let cab = |n: &str| p.headers.get(n).and_then(|v| v.to_str().ok()).map(str::to_string);
-    cab("cf-connecting-ip").or_else(|| cab("x-forwarded-for").and_then(|v| v.split(',').next().map(|s| s.trim().to_string())))
+    let peer = p.extensions.get::<axum::extract::ConnectInfo<std::net::SocketAddr>>().map(|c| c.0)?;
+    ip_de(&p.headers, peer)
 }
 
 impl FromRequestParts<Estado> for Aparelho {

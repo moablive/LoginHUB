@@ -1,15 +1,16 @@
 //! Rotas do cofre para a máquina aprovada (CLI/app): estado, gravar e apagar item, criar/renomear cofre, pedir e
 //! revogar aprovação. Porte do `CofreService.ts`/`cofre.ts`; o que a API Node faz para master e usuário de app entra depois.
 
-use crate::{auth::Aparelho, erro::ApiErro, principal::Dono, validar, Estado};
+use crate::{auth::ip_de, erro::ApiErro, principal::Dono, validar, Estado};
 use axum::{
-    extract::{Path, Query, State},
+    extract::{ConnectInfo, Path, State},
     http::{header, HeaderMap, HeaderValue},
     Json,
 };
 use loginhub_core::pareamento::codigo_do_pedido;
 use serde_json::{json, Map, Value};
-use sqlx::{PgPool, Row};
+use sqlx::Row;
+use std::net::SocketAddr;
 use std::collections::HashMap;
 
 /// ISO-8601 com milissegundos e `Z`, como o `Date` do JavaScript.
@@ -260,114 +261,6 @@ async fn extras_de_compartilhamento(e: &Estado, dono: &str, cofre_ids: &[String]
     Ok((pessoa, Value::Array(membros), Value::Array(compartilhados)))
 }
 
-// ------------------------------------------------------------ itens
-
-fn pode_no_cofre(a: &Dono, cofre_id: &str) -> bool {
-    a.permitidos.as_ref().is_none_or(|p| p.iter().any(|x| x == cofre_id))
-}
-
-/// PUT /cofre/itens/:id `{ cofre_id, dados }` — cria ou atualiza. A máquina só alcança cofres do próprio dono.
-pub async fn salvar_item(State(e): State<Estado>, a: Dono, Path(id): Path<String>, Json(corpo): Json<Value>) -> Result<Json<Value>, ApiErro> {
-    let id = validar::uuid(Some(&id), "id")?;
-    let cofre_id = validar::uuid(corpo.get("cofre_id").and_then(Value::as_str), "cofre_id")?;
-    let dados = validar::envelope(corpo.get("dados"), "dados")?;
-    if corpo.get("anexos").is_some_and(|v| !v.is_null()) {
-        return Err(ApiErro::Validacao("anexos ainda não são suportados nesta API (Rust).".into()));
-    }
-    let se_versao = validar::se_versao(corpo.get("se_versao"))?;
-    if !pode_no_cofre(&a, &cofre_id) {
-        return Err(ApiErro::NaoEncontrado("Cofre não encontrado.".into()));
-    }
-    let mut tx = e.pg.begin().await?;
-    // FOR SHARE na linha do cofre: o girar-chave (FOR UPDATE) nunca passa no meio da escrita.
-    let alvo = travar_cofre(&mut tx, &cofre_id).await?;
-    if alvo.as_deref() != Some(a.dono.as_str()) {
-        return Err(ApiErro::NaoEncontrado("Cofre não encontrado.".into()));
-    }
-    let existente: Option<String> = sqlx::query_scalar("SELECT cofre_id::text FROM cofre_itens WHERE id = $1::uuid").bind(&id).fetch_optional(&mut *tx).await?;
-    if let Some(origem) = existente {
-        if !pode_no_cofre(&a, &origem) {
-            return Err(ApiErro::NaoEncontrado("Item não encontrado.".into()));
-        }
-        conferir_versao(&mut tx, &e, &id, se_versao).await?;
-        if origem != cofre_id {
-            let dono_origem = travar_cofre(&mut tx, &origem).await?;
-            if dono_origem.as_deref() != Some(a.dono.as_str()) {
-                return Err(ApiErro::NaoEncontrado("Item não encontrado.".into()));
-            }
-        }
-        sqlx::query("UPDATE cofre_itens SET cofre_id = $2::uuid, dados = $3, atualizado_em = (now() AT TIME ZONE 'utc') WHERE id = $1::uuid")
-            .bind(&id)
-            .bind(&cofre_id)
-            .bind(&dados)
-            .execute(&mut *tx)
-            .await?;
-        if origem != cofre_id {
-            // O item mudou de cofre: os anexos vão junto (o blob não depende da chave do cofre).
-            sqlx::query("UPDATE cofre_anexos SET cofre_id = $2::uuid WHERE item_id = $1::uuid AND cofre_id = $3::uuid").bind(&id).bind(&cofre_id).bind(&origem).execute(&mut *tx).await?;
-        }
-    } else {
-        let total: i64 = sqlx::query_scalar("SELECT count(*) FROM cofre_itens i JOIN cofre_cofres c ON c.id = i.cofre_id WHERE c.dono = $1").bind(&a.dono).fetch_one(&mut *tx).await?;
-        if total >= validar::MAX_ITENS {
-            return Err(ApiErro::Validacao("Limite de itens atingido.".into()));
-        }
-        let membros: i64 = sqlx::query_scalar("SELECT count(*) FROM cofre_membros WHERE cofre_id = $1::uuid").bind(&cofre_id).fetch_one(&mut *tx).await.unwrap_or(0);
-        if membros > 0 {
-            let do_cofre: i64 = sqlx::query_scalar("SELECT count(*) FROM cofre_itens WHERE cofre_id = $1::uuid").bind(&cofre_id).fetch_one(&mut *tx).await?;
-            if do_cofre >= validar::MAX_ITENS_COMPARTILHADO {
-                return Err(ApiErro::Validacao(format!("Cofre compartilhado cheio ({} itens). Mova itens para outro cofre.", validar::MAX_ITENS_COMPARTILHADO)));
-            }
-        }
-        sqlx::query("INSERT INTO cofre_itens (id, cofre_id, dados) VALUES ($1::uuid, $2::uuid, $3)").bind(&id).bind(&cofre_id).bind(&dados).execute(&mut *tx).await?;
-    }
-    let versao = versao_do_item(&mut tx, &e, &id).await?;
-    tx.commit().await?;
-    Ok(Json(match versao {
-        Some(v) => json!({ "ok": true, "versao": v }),
-        None => json!({ "ok": true }),
-    }))
-}
-
-/// Versão atual do item (coluna do db/035); `None` quando o banco ainda não tem a coluna.
-async fn versao_do_item(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, e: &Estado, id: &str) -> Result<Option<i32>, ApiErro> {
-    if !e.tem_versao {
-        return Ok(None);
-    }
-    Ok(sqlx::query_scalar("SELECT versao FROM cofre_itens WHERE id = $1::uuid FOR UPDATE").bind(id).fetch_optional(&mut **tx).await?)
-}
-
-/// Escrita condicional: com `se_versao`, só passa se o item ainda está na versão em que o app se baseou.
-async fn conferir_versao(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, e: &Estado, id: &str, se_versao: Option<i32>) -> Result<(), ApiErro> {
-    let Some(esperada) = se_versao else { return Ok(()) };
-    match versao_do_item(tx, e, id).await? {
-        Some(atual) if atual != esperada => Err(ApiErro::Conflito(atual)),
-        _ => Ok(()),
-    }
-}
-
-async fn travar_cofre(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, cofre_id: &str) -> Result<Option<String>, ApiErro> {
-    Ok(sqlx::query_scalar("SELECT dono FROM cofre_cofres WHERE id = $1::uuid FOR SHARE").bind(cofre_id).fetch_optional(&mut **tx).await?)
-}
-
-/// DELETE /cofre/itens/:id
-pub async fn apagar_item(State(e): State<Estado>, a: Dono, Path(id): Path<String>, Query(q): Query<HashMap<String, String>>) -> Result<Json<Value>, ApiErro> {
-    let id = validar::uuid(Some(&id), "id")?;
-    let se_versao = validar::se_versao(q.get("se_versao").map(|v| json!(v.parse::<i64>().unwrap_or(-1))).as_ref())?;
-    let nao = || ApiErro::NaoEncontrado("Item não encontrado.".into());
-    let item = sqlx::query("SELECT i.cofre_id::text AS cofre_id, c.dono FROM cofre_itens i JOIN cofre_cofres c ON c.id = i.cofre_id WHERE i.id = $1::uuid").bind(&id).fetch_optional(&e.pg).await?.ok_or_else(nao)?;
-    // A máquina só alcança cofres do próprio dono.
-    if item.get::<String, _>("dono") != a.dono || !pode_no_cofre(&a, &item.get::<String, _>("cofre_id")) {
-        return Err(nao());
-    }
-    let mut tx = e.pg.begin().await?;
-    sqlx::query_scalar::<_, String>("SELECT id::text FROM cofre_itens WHERE id = $1::uuid FOR UPDATE").bind(&id).fetch_optional(&mut *tx).await?;
-    conferir_versao(&mut tx, &e, &id, se_versao).await?;
-    sqlx::query("DELETE FROM cofre_anexos WHERE item_id = $1::uuid").bind(&id).execute(&mut *tx).await?;
-    sqlx::query("DELETE FROM cofre_itens WHERE id = $1::uuid").bind(&id).execute(&mut *tx).await?;
-    tx.commit().await?;
-    Ok(ok())
-}
-
 // ------------------------------------------------------------ cofres
 
 /// PUT /cofre/cofres/:id `{ dados }` — cria ou renomeia. Máquina com alcance por cofre não cria nem altera.
@@ -404,7 +297,7 @@ pub async fn salvar_cofre(State(e): State<Estado>, a: Dono, Path(id): Path<Strin
 // ------------------------------------------------------------ aprovação da máquina
 
 /// POST /cofre/aparelhos/pedidos (sem credencial) `{ id, nome, chave_publica, token_hash }` → `{ codigo, expira_em }`.
-pub async fn pedir_aparelho(State(e): State<Estado>, headers: HeaderMap, Json(corpo): Json<Value>) -> Result<(axum::http::StatusCode, HeaderMap, Json<Value>), ApiErro> {
+pub async fn pedir_aparelho(State(e): State<Estado>, ConnectInfo(peer): ConnectInfo<SocketAddr>, headers: HeaderMap, Json(corpo): Json<Value>) -> Result<(axum::http::StatusCode, HeaderMap, Json<Value>), ApiErro> {
     let id = validar::uuid(corpo.get("id").and_then(Value::as_str), "id")?;
     let publica = validar::chave_publica(corpo.get("chave_publica")).ok_or_else(|| ApiErro::Validacao("chave_publica inválida (32 bytes em base64).".into()))?;
     let token_hash = validar::hash_sha256(corpo.get("token_hash")).ok_or_else(|| ApiErro::Validacao("token_hash inválido (sha256 em hex).".into()))?;
@@ -418,7 +311,7 @@ pub async fn pedir_aparelho(State(e): State<Estado>, headers: HeaderMap, Json(co
         return Err(ApiErro::Duplicado("Aparelho já registrado.".into()));
     }
     let codigo = codigo_do_pedido(&id, &publica);
-    let ip = headers.get("cf-connecting-ip").or_else(|| headers.get("x-forwarded-for")).and_then(|v| v.to_str().ok()).and_then(|v| v.split(',').next()).map(|s| s.trim().chars().take(64).collect::<String>());
+    let ip = ip_de(&headers, peer);
     let expira: String = match sqlx::query_scalar(&format!(
         "INSERT INTO cofre_aparelho_pedidos (id, nome, chave_publica, token_hash, codigo, ip, expira_em) VALUES ($1::uuid, $2, $3, $4, $5, $6, (now() AT TIME ZONE 'utc') + interval '10 minutes') RETURNING {}",
         iso("expira_em")
@@ -442,8 +335,8 @@ pub async fn pedir_aparelho(State(e): State<Estado>, headers: HeaderMap, Json(co
 }
 
 /// DELETE /cofre/aparelhos/:id — a máquina revoga só a si mesma (as outras, pelo navegador).
-pub async fn revogar_aparelho(State(e): State<Estado>, a: Aparelho, Path(id): Path<String>) -> Result<Json<Value>, ApiErro> {
-    if a.id != id.to_lowercase() {
+pub async fn revogar_aparelho(State(e): State<Estado>, a: Dono, Path(id): Path<String>) -> Result<Json<Value>, ApiErro> {
+    if a.aparelho_id.as_deref().is_some_and(|meu| meu != id.to_lowercase()) {
         return Err(ApiErro::NaoRevogaOutro);
     }
     let id = validar::uuid(Some(&id), "id")?;
@@ -458,6 +351,3 @@ pub async fn revogar_aparelho(State(e): State<Estado>, a: Aparelho, Path(id): Pa
     }
     Ok(ok())
 }
-
-#[allow(dead_code)]
-fn _usa_pg(_: &PgPool) {}

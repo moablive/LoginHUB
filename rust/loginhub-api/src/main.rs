@@ -6,6 +6,8 @@
 
 mod auth;
 mod cofre;
+mod conta;
+mod item;
 mod erro;
 mod principal;
 mod validar;
@@ -99,13 +101,27 @@ async fn main() {
     let app = Router::new()
         .route("/api", get(saude))
         .route("/api/cofre", get(cofre::estado))
-        .route("/api/cofre/itens/{id}", put(cofre::salvar_item).delete(cofre::apagar_item))
-        .route("/api/cofre/cofres/{id}", put(cofre::salvar_cofre))
+        .route("/api/cofre/conta", post(conta::criar_conta).put(conta::trocar_senha))
+        .route("/api/cofre/cofres/{id}", put(cofre::salvar_cofre).delete(conta::apagar_cofre))
+        .route("/api/cofre/cofres/{id}/membros", post(conta::convidar))
+        .route("/api/cofre/cofres/{id}/membros/eu", delete(conta::sair_do_cofre))
+        .route("/api/cofre/cofres/{id}/membros/{membro}", put(conta::ajustar_membro).delete(conta::remover_membro))
+        .route("/api/cofre/cofres/{id}/girar-chave", post(conta::girar_chave))
+        .route("/api/cofre/pessoa", put(conta::salvar_pessoa))
+        .route("/api/cofre/pessoas", get(conta::buscar_pessoa))
+        .route("/api/cofre/itens/{id}", put(item::salvar_item).delete(item::apagar_item))
+        .route("/api/cofre/aparelhos", get(conta::listar_aparelhos).post(conta::registrar_aparelho))
         .route("/api/cofre/aparelhos/pedidos", post(cofre::pedir_aparelho))
+        .route("/api/cofre/aparelhos/pedidos/{codigo}", get(conta::pedido_de_aparelho))
+        .route("/api/cofre/aparelhos/pedidos/{id}/aprovar", post(conta::aprovar_pedido))
+        .route("/api/cofre/aparelhos/{id}/acesso", put(conta::alterar_acesso))
         .route("/api/cofre/aparelhos/{id}", delete(cofre::revogar_aparelho))
+        .route("/api/cofre/digitais", get(conta::listar_digitais).post(conta::registrar_digital))
+        .route("/api/cofre/digitais/{id}", delete(conta::revogar_digital))
+        .route("/api/cofre/digitais/{id}/uso", post(conta::usou_digital))
         .with_state(estado);
     let porta: u16 = var("PORT", "3000").parse().unwrap_or(3000);
     let ouvinte = tokio::net::TcpListener::bind(SocketAddr::from(([0, 0, 0, 0], porta))).await.expect("porta ocupada");
     println!("loginhub-api (rust) ouvindo em :{porta}");
-    axum::serve(ouvinte, app).with_graceful_shutdown(desligar()).await.expect("servidor caiu");
+    axum::serve(ouvinte, app.into_make_service_with_connect_info::<SocketAddr>()).with_graceful_shutdown(desligar()).await.expect("servidor caiu");
 }

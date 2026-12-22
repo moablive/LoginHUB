@@ -8,6 +8,10 @@ pub const MAX_COFRES: i64 = 100;
 pub const MAX_ITENS: i64 = 5000;
 pub const MAX_ITENS_COMPARTILHADO: i64 = 1000;
 pub const MAX_PEDIDOS: i64 = 50;
+pub const MAX_APARELHOS: i64 = 20;
+pub const MAX_DIGITAIS: i64 = 20;
+pub const MAX_MEMBROS: i64 = 20;
+pub const MAX_COMPARTILHADOS_POR_MEMBRO: i64 = 50;
 
 fn base64_basico(s: &str) -> bool {
     s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/' || b == b'=')
@@ -65,6 +69,91 @@ pub fn hash_sha256(valor: Option<&Value>) -> Option<String> {
 pub fn nome(valor: Option<&Value>, max: usize, padrao: &str) -> String {
     let t: String = valor.and_then(Value::as_str).unwrap_or("").trim().chars().take(max).collect();
     if t.is_empty() { padrao.to_string() } else { t }
+}
+
+fn b64_43(s: &str) -> bool {
+    s.len() == 44 && s.ends_with('=') && s[..43].bytes().all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/')
+}
+
+fn invalido(msg: impl Into<String>) -> ApiErro {
+    ApiErro::Validacao(msg.into())
+}
+
+/// `chave_publica` obrigatória (32 bytes em base64), com o nome do campo na mensagem.
+pub fn chave_publica_de(v: Option<&Value>, campo: &str) -> Result<String, ApiErro> {
+    v.and_then(Value::as_str).filter(|s| b64_43(s)).map(str::to_string).ok_or_else(|| invalido(format!("{campo} inválida (32 bytes em base64).")))
+}
+
+/// HMAC em base64 (`prova`).
+pub fn prova(v: Option<&Value>) -> Result<String, ApiErro> {
+    v.and_then(Value::as_str).filter(|s| b64_43(s)).map(str::to_string).ok_or_else(|| invalido("prova inválida (HMAC em base64)."))
+}
+
+/// `prf_sal`: 32 bytes em base64.
+pub fn sal_prf(v: Option<&Value>) -> Result<String, ApiErro> {
+    v.and_then(Value::as_str).filter(|s| b64_43(s)).map(str::to_string).ok_or_else(|| invalido("prf_sal inválido (32 bytes em base64)."))
+}
+
+/// `^[A-Za-z0-9_-]{16,1400}$`.
+pub fn credencial(v: Option<&Value>) -> Result<String, ApiErro> {
+    v.and_then(Value::as_str).filter(|s| (16..=1400).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')).map(str::to_string).ok_or_else(|| invalido("credencial_id inválido."))
+}
+
+/// `x1.<chave efêmera>.<nonce>.<cifra>`: o selo X25519.
+pub fn selo(v: Option<&Value>) -> Result<String, ApiErro> {
+    let falha = || invalido("selo inválido (esperado texto cifrado x1).");
+    let s = v.and_then(Value::as_str).ok_or_else(falha)?;
+    if s.len() > MAX_DADOS {
+        return Err(falha());
+    }
+    let mut p = s.split('.');
+    match (p.next(), p.next(), p.next(), p.next(), p.next()) {
+        (Some("x1"), Some(e), Some(n), Some(c), None) if b64_43(e) && (20..=64).contains(&n.len()) && c.len() >= 16 && base64_basico(n) && base64_basico(c) => Ok(s.to_string()),
+        _ => Err(falha()),
+    }
+}
+
+pub fn papel(v: Option<&Value>) -> Result<String, ApiErro> {
+    match v.and_then(Value::as_str) {
+        Some(p @ ("leitura" | "escrita")) => Ok(p.to_string()),
+        _ => Err(invalido("papel inválido (use 'leitura' ou 'escrita').")),
+    }
+}
+
+/// `^[A-Za-z0-9:_-]{1,64}$`.
+pub fn dono_id(v: Option<&Value>, campo: &str) -> Result<String, ApiErro> {
+    v.and_then(Value::as_str).filter(|s| (1..=64).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b':' | b'_' | b'-'))).map(str::to_string).ok_or_else(|| invalido(format!("{campo} inválido.")))
+}
+
+/// Parâmetros do Argon2id da conta: `{ alg: 'argon2id', t 2-10, m 19456-1048576, p 1-4, salt base64 16-64 }`.
+pub fn kdf(v: Option<&Value>) -> Result<Value, ApiErro> {
+    let falha = || invalido("Parâmetros do Argon2id inválidos.");
+    let k = v.filter(|x| x.is_object()).ok_or_else(falha)?;
+    let num = |c: &str| k.get(c).and_then(Value::as_i64);
+    let (t, m, p) = (num("t").ok_or_else(falha)?, num("m").ok_or_else(falha)?, num("p").ok_or_else(falha)?);
+    let salt = k.get("salt").and_then(Value::as_str).filter(|s| (16..=64).contains(&s.len()) && base64_basico(s)).ok_or_else(falha)?;
+    if k.get("alg").and_then(Value::as_str) != Some("argon2id") || !(2..=10).contains(&t) || !(19456..=1048576).contains(&m) || !(1..=4).contains(&p) {
+        return Err(falha());
+    }
+    Ok(serde_json::json!({ "alg": "argon2id", "t": t, "m": m, "p": p, "salt": salt }))
+}
+
+/// Lista de até 10 uuids sem repetição (`anexos` do item), ou `None` quando o cliente não mandou.
+pub fn ids_de_anexos(v: Option<&Value>) -> Result<Option<Vec<String>>, ApiErro> {
+    match v {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Array(a)) if a.len() <= 10 => {
+            let mut ids: Vec<String> = Vec::new();
+            for x in a {
+                let id = uuid(x.as_str(), "anexos")?;
+                if !ids.contains(&id) {
+                    ids.push(id);
+                }
+            }
+            Ok(Some(ids))
+        }
+        _ => Err(invalido("anexos inválido.")),
+    }
 }
 
 /// `se_versao` opcional: inteiro de 0 a 2^31-1 (ausente ou nulo = escrita sem condição).

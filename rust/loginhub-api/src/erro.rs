@@ -17,6 +17,10 @@ pub enum ApiErro {
     NaoRevogaOutro,
     /// Resposta pronta (status e corpo), para os erros das credenciais de sessão que a API Node devolve em formatos próprios.
     Resposta(StatusCode, serde_json::Value),
+    /// 409 CHAVE_GIRADA: o dono girou a chave do cofre no meio; sincronize e tente de novo.
+    ChaveGirada(String),
+    /// 409 CONFLITO com mensagem (giro de chave: itens ou pessoas mudaram no meio).
+    ConflitoMsg(String),
     Interno,
 }
 
@@ -33,6 +37,8 @@ impl IntoResponse for ApiErro {
             ApiErro::AparelhoRevogado => (StatusCode::UNAUTHORIZED, json!({ "error": "APARELHO_REVOGADO", "message": "Este aparelho não está mais aprovado. Rode hub-pass login." })),
             ApiErro::NaoRevogaOutro => (StatusCode::FORBIDDEN, json!({ "error": "APARELHO_NAO_REVOGA_OUTRO", "message": "Revogue outras máquinas pelo navegador." })),
             ApiErro::Resposta(status, corpo) => (status, corpo),
+            ApiErro::ChaveGirada(m) => (StatusCode::CONFLICT, json!({ "error": "CHAVE_GIRADA", "message": m })),
+            ApiErro::ConflitoMsg(m) => (StatusCode::CONFLICT, json!({ "error": "CONFLITO", "message": m })),
             ApiErro::Interno => (StatusCode::INTERNAL_SERVER_ERROR, json!({ "error": "Erro Interno" })),
         };
         (status, Json(corpo)).into_response()
