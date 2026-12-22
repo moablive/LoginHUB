@@ -10,6 +10,9 @@ publish = false
 
 [dependencies]
 axum = "0.8"
+base64 = "0.22"
+jsonwebtoken = { version = "9", default-features = false }
+serde = { version = "1", features = ["derive"] }
 loginhub-core = { path = "../loginhub-core" }
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.10"

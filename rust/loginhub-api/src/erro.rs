@@ -15,6 +15,8 @@ pub enum ApiErro {
     SemCredencial,
     AparelhoRevogado,
     NaoRevogaOutro,
+    /// Resposta pronta (status e corpo), para os erros das credenciais de sessão que a API Node devolve em formatos próprios.
+    Resposta(StatusCode, serde_json::Value),
     Interno,
 }
 
@@ -30,6 +32,7 @@ impl IntoResponse for ApiErro {
             ApiErro::SemCredencial => (StatusCode::UNAUTHORIZED, json!({ "error": "COFRE_SEM_CREDENCIAL", "message": "Entre de novo para usar o cofre." })),
             ApiErro::AparelhoRevogado => (StatusCode::UNAUTHORIZED, json!({ "error": "APARELHO_REVOGADO", "message": "Este aparelho não está mais aprovado. Rode hub-pass login." })),
             ApiErro::NaoRevogaOutro => (StatusCode::FORBIDDEN, json!({ "error": "APARELHO_NAO_REVOGA_OUTRO", "message": "Revogue outras máquinas pelo navegador." })),
+            ApiErro::Resposta(status, corpo) => (status, corpo),
             ApiErro::Interno => (StatusCode::INTERNAL_SERVER_ERROR, json!({ "error": "Erro Interno" })),
         };
         (status, Json(corpo)).into_response()

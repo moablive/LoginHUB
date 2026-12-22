@@ -125,8 +125,8 @@ services:
   # --- Backend em Rust (21/12/2026) ------------------------------------------
   # A API nova (axum + sqlx, pasta rust/) roda AO LADO da API Node, no mesmo banco e na mesma rede, até a troca:
   # cada endpoint dela é comparado com o da Node antes de qualquer tráfego real passar por aqui. Porta do host só
-  # para teste direto (http://IP:3007/api); sem rota na Cloudflare por enquanto. Recebe só a senha do banco (nada de
-  # JWT_SECRET, SMTP etc. do .env), porque ainda não usa mais nada.
+  # para teste direto (http://IP:3007/api); sem rota na Cloudflare por enquanto. Recebe a senha do banco e, para conferir sessão, o
+  # JWT_SECRET e a MASTER_API_KEY (nada de SMTP etc. do .env).
   login-hub-api-rs:
     build:
       context: ./rust
@@ -147,6 +147,9 @@ services:
       - DB_NAME=login_hub
       - DB_USER=admin_root
       - DB_PASSWORD=${DB_PASSWORD}
+      # Sessão: a API Rust confere o JWT e a chave master como a Node (22/12/2026). Só estes dois segredos do .env.
+      - JWT_SECRET=${JWT_SECRET}
+      - MASTER_API_KEY=${MASTER_API_KEY}
       - APP_VERSION=${APP_VERSION:-0.0.0}
       - APP_BUILD_DATE=${APP_BUILD_DATE:-}
     networks:

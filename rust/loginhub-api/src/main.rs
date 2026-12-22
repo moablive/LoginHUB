@@ -7,6 +7,7 @@
 mod auth;
 mod cofre;
 mod erro;
+mod principal;
 mod validar;
 
 use axum::{extract::State, routing::{delete, get, post, put}, Json, Router};
@@ -25,10 +26,17 @@ pub struct Estado {
     /// `cofre_cofres.geracao` (db/023) e `versao` por item/cofre (db/035): conferidos na subida.
     pub tem_geracao: bool,
     pub tem_versao: bool,
+    /// Segredo do JWT de sessão e chave master (ambos opcionais: sem eles só a máquina aprovada entra).
+    pub jwt_secret: Option<String>,
+    pub master_key: Option<String>,
 }
 
 fn var(nome: &str, padrao: &str) -> String {
     env::var(nome).ok().filter(|v| !v.is_empty()).unwrap_or_else(|| padrao.to_string())
+}
+
+fn opcional(nome: &str) -> Option<String> {
+    env::var(nome).ok().filter(|v| !v.is_empty())
 }
 
 /// Saúde: o banco responde? a migração 035 (versão por item) está aplicada?
@@ -86,7 +94,7 @@ async fn main() {
         }
     };
     let (tem_geracao, tem_versao) = (coluna("cofre_cofres", "geracao").await, coluna("cofre_itens", "versao").await);
-    let estado = Estado { pg, versao: var("APP_VERSION", "0.0.0"), build: var("APP_BUILD_DATE", ""), tem_geracao, tem_versao };
+    let estado = Estado { pg, versao: var("APP_VERSION", "0.0.0"), build: var("APP_BUILD_DATE", ""), tem_geracao, tem_versao, jwt_secret: opcional("JWT_SECRET"), master_key: opcional("MASTER_API_KEY").or_else(|| opcional("MASTER_KEY")) };
 
     let app = Router::new()
         .route("/api", get(saude))

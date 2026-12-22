@@ -1,7 +1,7 @@
 //! Rotas do cofre para a máquina aprovada (CLI/app): estado, gravar e apagar item, criar/renomear cofre, pedir e
 //! revogar aprovação. Porte do `CofreService.ts`/`cofre.ts`; o que a API Node faz para master e usuário de app entra depois.
 
-use crate::{auth::Aparelho, erro::ApiErro, validar, Estado};
+use crate::{auth::Aparelho, erro::ApiErro, principal::Dono, validar, Estado};
 use axum::{
     extract::{Path, Query, State},
     http::{header, HeaderMap, HeaderValue},
@@ -26,13 +26,13 @@ fn ok() -> Json<Value> {
 // ------------------------------------------------------------ estado
 
 /// GET /cofre — conta, cofres e itens, tudo cifrado, do jeito que a API Node entrega à máquina aprovada.
-pub async fn estado(State(e): State<Estado>, a: Aparelho) -> Result<(HeaderMap, Json<Value>), ApiErro> {
+pub async fn estado(State(e): State<Estado>, a: Dono) -> Result<(HeaderMap, Json<Value>), ApiErro> {
     let mut h = HeaderMap::new();
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     Ok((h, Json(montar_estado(&e, &a).await?)))
 }
 
-async fn montar_estado(e: &Estado, a: &Aparelho) -> Result<Value, ApiErro> {
+async fn montar_estado(e: &Estado, a: &Dono) -> Result<Value, ApiErro> {
     let Some(conta) = sqlx::query("SELECT kdf::text AS kdf, chave_por_senha, chave_por_kit FROM cofre_contas WHERE dono = $1").bind(&a.dono).fetch_optional(&e.pg).await? else {
         return Ok(json!({ "dono": a.dono, "conta": null, "cofres": [], "itens": [] }));
     };
@@ -83,20 +83,25 @@ async fn montar_estado(e: &Estado, a: &Aparelho) -> Result<Value, ApiErro> {
             .collect()
     };
 
-    let ap = sqlx::query("SELECT chave_por_aparelho, selo, cofres::text AS cofres FROM cofre_aparelhos WHERE id = $1::uuid AND dono = $2 AND revogado_em IS NULL")
-        .bind(&a.id)
-        .bind(&a.dono)
-        .fetch_optional(&e.pg)
-        .await?;
+    let ap = match &a.aparelho_id {
+        Some(id) => {
+            sqlx::query("SELECT chave_por_aparelho, selo, cofres::text AS cofres FROM cofre_aparelhos WHERE id = $1::uuid AND dono = $2 AND revogado_em IS NULL")
+                .bind(id)
+                .bind(&a.dono)
+                .fetch_optional(&e.pg)
+                .await?
+        }
+        None => None,
+    };
     let mut aparelho = None;
-    if let Some(l) = &ap {
+    if let (Some(l), Some(id)) = (&ap, &a.aparelho_id) {
         let selo: Option<String> = l.get("selo");
         let chave: Option<String> = l.get("chave_por_aparelho");
         if let Some(selo) = selo.filter(|s| !s.is_empty()) {
             let cofres_json: Option<Value> = l.get::<Option<String>, _>("cofres").and_then(|c| serde_json::from_str(&c).ok());
-            aparelho = Some(json!({ "id": a.id, "selo": selo, "cofres": cofres_json.unwrap_or(Value::Null) }));
+            aparelho = Some(json!({ "id": id, "selo": selo, "cofres": cofres_json.unwrap_or(Value::Null) }));
         } else if let Some(chave) = chave.filter(|c| !c.is_empty()) {
-            aparelho = Some(json!({ "id": a.id, "chave_por_aparelho": chave }));
+            aparelho = Some(json!({ "id": id, "chave_por_aparelho": chave }));
         }
     }
 
@@ -135,12 +140,12 @@ async fn montar_estado(e: &Estado, a: &Aparelho) -> Result<Value, ApiErro> {
 
 // ------------------------------------------------------------ itens
 
-fn pode_no_cofre(a: &Aparelho, cofre_id: &str) -> bool {
+fn pode_no_cofre(a: &Dono, cofre_id: &str) -> bool {
     a.permitidos.as_ref().is_none_or(|p| p.iter().any(|x| x == cofre_id))
 }
 
 /// PUT /cofre/itens/:id `{ cofre_id, dados }` — cria ou atualiza. A máquina só alcança cofres do próprio dono.
-pub async fn salvar_item(State(e): State<Estado>, a: Aparelho, Path(id): Path<String>, Json(corpo): Json<Value>) -> Result<Json<Value>, ApiErro> {
+pub async fn salvar_item(State(e): State<Estado>, a: Dono, Path(id): Path<String>, Json(corpo): Json<Value>) -> Result<Json<Value>, ApiErro> {
     let id = validar::uuid(Some(&id), "id")?;
     let cofre_id = validar::uuid(corpo.get("cofre_id").and_then(Value::as_str), "cofre_id")?;
     let dados = validar::envelope(corpo.get("dados"), "dados")?;
@@ -223,7 +228,7 @@ async fn travar_cofre(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, cofre_id: 
 }
 
 /// DELETE /cofre/itens/:id
-pub async fn apagar_item(State(e): State<Estado>, a: Aparelho, Path(id): Path<String>, Query(q): Query<HashMap<String, String>>) -> Result<Json<Value>, ApiErro> {
+pub async fn apagar_item(State(e): State<Estado>, a: Dono, Path(id): Path<String>, Query(q): Query<HashMap<String, String>>) -> Result<Json<Value>, ApiErro> {
     let id = validar::uuid(Some(&id), "id")?;
     let se_versao = validar::se_versao(q.get("se_versao").map(|v| json!(v.parse::<i64>().unwrap_or(-1))).as_ref())?;
     let nao = || ApiErro::NaoEncontrado("Item não encontrado.".into());
@@ -244,7 +249,7 @@ pub async fn apagar_item(State(e): State<Estado>, a: Aparelho, Path(id): Path<St
 // ------------------------------------------------------------ cofres
 
 /// PUT /cofre/cofres/:id `{ dados }` — cria ou renomeia. Máquina com alcance por cofre não cria nem altera.
-pub async fn salvar_cofre(State(e): State<Estado>, a: Aparelho, Path(id): Path<String>, Json(corpo): Json<Value>) -> Result<Json<Value>, ApiErro> {
+pub async fn salvar_cofre(State(e): State<Estado>, a: Dono, Path(id): Path<String>, Json(corpo): Json<Value>) -> Result<Json<Value>, ApiErro> {
     if a.permitidos.is_some() {
         return Err(ApiErro::SemAlcance("Esta máquina só tem acesso a cofres escolhidos: não cria nem altera cofre.".into()));
     }
