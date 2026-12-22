@@ -5,6 +5,7 @@
 //! comparado com o da API Node antes de qualquer tráfego real passar por aqui.
 
 mod anexo;
+mod admin;
 mod aparelho;
 mod auth;
 mod bloqueio;
@@ -30,7 +31,7 @@ mod vinculo;
 mod webauthn;
 mod webhook;
 
-use axum::{extract::State, routing::{delete, get, post, put}, Json, Router};
+use axum::{extract::State, routing::{delete, get, patch, post, put}, Json, Router};
 use serde_json::{json, Value};
 use sqlx::{
     postgres::{PgConnectOptions, PgPoolOptions},
@@ -197,6 +198,19 @@ async fn main() {
         .route("/api/cofre/entradas/pedido", post(passkey::cofre_pedido))
         .route("/api/cofre/entradas", post(passkey::cofre_registrar))
         .route("/api/cofre/entradas/{id}", delete(passkey::cofre_revogar))
+        .route("/api/admin/eu", get(admin::eu))
+        .route("/api/admin/apps", get(admin::listar_apps).post(admin::criar_app))
+        .route("/api/admin/apps/{id}", get(admin::app_por_id).put(admin::atualizar_app).delete(admin::apagar_app))
+        .route("/api/admin/apps/{id}/status", patch(admin::status_do_app))
+        .route("/api/admin/apps/{id}/mover", patch(admin::mover_app))
+        .route("/api/admin/apps/{id}/users", get(admin::usuarios_do_app))
+        .route("/api/admin/categorias", get(admin::listar_categorias).post(admin::criar_categoria))
+        .route("/api/admin/categorias/{id}", put(admin::renomear_categoria).delete(admin::apagar_categoria))
+        .route("/api/admin/categorias/{id}/mover", patch(admin::mover_categoria))
+        .route("/api/admin/users", get(admin::todos_os_usuarios))
+        .route("/api/admin/users/{id}", put(admin::atualizar_usuario).delete(admin::remover_usuario))
+        .route("/api/admin/users/{id}/status", patch(admin::estado_do_usuario))
+        .route("/api/admin/users/{id}/reset-2fa", post(admin::reiniciar_2fa))
         .route("/api/cofre/conta-do-app", get(doisfatores::conta_do_app_rota))
         .route("/api/cofre", get(cofre::estado))
         .route("/api/cofre/conta", post(conta::criar_conta).put(conta::trocar_senha))

@@ -1061,7 +1061,7 @@ pub async fn delegar(State(e): State<Estado>, ConnectInfo(peer): ConnectInfo<Soc
 
 // ------------------------------------------------------------------ link de senha
 
-fn impressao_da_senha(senha_hash: &str) -> String {
+pub fn impressao_da_senha(senha_hash: &str) -> String {
     hex(&Sha256::digest(senha_hash.as_bytes())).chars().take(16).collect()
 }
 
