@@ -134,8 +134,130 @@ async fn montar_estado(e: &Estado, a: &Dono) -> Result<Value, ApiErro> {
     });
     if let Some(ap) = aparelho {
         saida["aparelho"] = ap;
+    } else if a.aparelho_id.is_none() {
+        // db/022: par X25519, membros e cofres compartilhados. A máquina do CLI não os recebe (não gerencia nem abre).
+        let (pessoa, membros, compartilhados) = extras_de_compartilhamento(e, &a.dono, &ids).await?;
+        saida["pessoa"] = pessoa;
+        saida["membros"] = membros;
+        saida["compartilhados"] = compartilhados;
     }
     Ok(saida)
+}
+
+/// Impressão do e-mail de cada dono (`p:<sha256 do e-mail em base64url>`), para mostrar o nome de quem compartilha.
+async fn nomes_de_donos(e: &Estado, donos: &[String]) -> HashMap<String, String> {
+    let mut nomes = HashMap::new();
+    let mut hashes: HashMap<String, String> = HashMap::new();
+    for d in donos {
+        if d == "master" {
+            nomes.insert(d.clone(), "Conta master".to_string());
+        } else if let Some(h) = d.strip_prefix("p:") {
+            hashes.insert(h.to_string(), d.clone());
+        }
+    }
+    if hashes.is_empty() {
+        return nomes;
+    }
+    let chaves: Vec<String> = hashes.keys().cloned().collect();
+    let h = "translate(rtrim(encode(sha256(convert_to(lower(btrim(email)), 'UTF8')), 'base64'), '='), '+/', '-_')";
+    // Só para mostrar: sem nome, a tela mostra "outra conta".
+    if let Ok(linhas) = sqlx::query(&format!("SELECT email, {h} AS h FROM usuarios WHERE {h} = ANY($1)")).bind(&chaves).fetch_all(&e.pg).await {
+        for l in linhas {
+            if let Some(d) = hashes.get(&l.get::<String, _>("h")) {
+                nomes.entry(d.clone()).or_insert_with(|| l.get::<String, _>("email").trim().to_lowercase());
+            }
+        }
+    }
+    nomes
+}
+
+async fn extras_de_compartilhamento(e: &Estado, dono: &str, cofre_ids: &[String]) -> Result<(Value, Value, Value), ApiErro> {
+    let pessoa = sqlx::query("SELECT chave_publica, chave_privada FROM cofre_chaves_pessoa WHERE dono = $1").bind(dono).fetch_optional(&e.pg).await?;
+    let pessoa = pessoa.map_or(Value::Null, |p| json!({ "chave_publica": p.get::<String, _>("chave_publica"), "chave_privada": p.get::<String, _>("chave_privada") }));
+
+    let meus = if cofre_ids.is_empty() {
+        Vec::new()
+    } else {
+        sqlx::query(&format!("SELECT cofre_id::text AS cofre_id, membro, papel, chave_publica, prova, {} AS criado_em FROM cofre_membros WHERE cofre_id = ANY($1::uuid[])", iso("criado_em"))).bind(cofre_ids).fetch_all(&e.pg).await?
+    };
+    let extra_cofre = format!("{}", if e.tem_geracao { ", c.geracao" } else { "" });
+    let de_outros = sqlx::query(&format!(
+        "SELECT c.id::text AS id, c.dono, c.dados, {} AS atualizado_em, m.papel, m.chave_selada{extra_cofre}
+           FROM cofre_membros m JOIN cofre_cofres c ON c.id = m.cofre_id WHERE m.membro = $1",
+        iso("c.atualizado_em")
+    ))
+    .bind(dono)
+    .fetch_all(&e.pg)
+    .await?;
+    let ids_outros: Vec<String> = de_outros.iter().map(|c| c.get::<String, _>("id")).collect();
+    let itens_outros = if ids_outros.is_empty() {
+        Vec::new()
+    } else {
+        let extra_item = if e.tem_versao { ", versao" } else { "" };
+        sqlx::query(&format!("SELECT id::text AS id, cofre_id::text AS cofre_id, dados, {} AS atualizado_em{extra_item} FROM cofre_itens WHERE cofre_id = ANY($1::uuid[])", iso("atualizado_em"))).bind(&ids_outros).fetch_all(&e.pg).await?
+    };
+    let donos_de_outros: Vec<String> = {
+        let mut v: Vec<String> = de_outros.iter().map(|c| c.get::<String, _>("dono")).collect();
+        v.sort();
+        v.dedup();
+        v
+    };
+    let mut chaves_dos_donos: HashMap<String, String> = HashMap::new();
+    if !donos_de_outros.is_empty() {
+        for l in sqlx::query("SELECT dono, chave_publica FROM cofre_chaves_pessoa WHERE dono = ANY($1)").bind(&donos_de_outros).fetch_all(&e.pg).await? {
+            chaves_dos_donos.insert(l.get("dono"), l.get("chave_publica"));
+        }
+    }
+    let todos: Vec<String> = meus.iter().map(|m| m.get::<String, _>("membro")).chain(donos_de_outros.iter().cloned()).collect();
+    let nomes = nomes_de_donos(e, &todos).await;
+    let nome = |d: &str| nomes.get(d).map_or(Value::Null, |n| json!(n));
+
+    let membros: Vec<Value> = meus
+        .iter()
+        .map(|m| {
+            let membro: String = m.get("membro");
+            json!({
+                "cofre_id": m.get::<String, _>("cofre_id"), "membro": membro, "nome": nome(&membro), "papel": m.get::<String, _>("papel"),
+                "chave_publica": m.get::<String, _>("chave_publica"), "prova": m.get::<Option<String>, _>("prova"), "criado_em": m.get::<String, _>("criado_em"),
+            })
+        })
+        .collect();
+    let compartilhados: Vec<Value> = de_outros
+        .iter()
+        .map(|c| {
+            let (id, dono_c): (String, String) = (c.get("id"), c.get("dono"));
+            let mut o = Map::new();
+            o.insert("id".into(), json!(id));
+            o.insert("dono".into(), json!(dono_c));
+            o.insert("dados".into(), json!(c.get::<String, _>("dados")));
+            o.insert("atualizado_em".into(), json!(c.get::<String, _>("atualizado_em")));
+            o.insert("papel".into(), json!(c.get::<String, _>("papel")));
+            o.insert("chave_selada".into(), json!(c.get::<String, _>("chave_selada")));
+            if e.tem_geracao {
+                o.insert("geracao".into(), json!(c.get::<i32, _>("geracao")));
+            }
+            o.insert("dono_nome".into(), nome(&dono_c));
+            o.insert("dono_chave_publica".into(), chaves_dos_donos.get(&dono_c).map_or(Value::Null, |k| json!(k)));
+            let itens: Vec<Value> = itens_outros
+                .iter()
+                .filter(|i| i.get::<String, _>("cofre_id") == id)
+                .map(|i| {
+                    let mut it = Map::new();
+                    it.insert("id".into(), json!(i.get::<String, _>("id")));
+                    it.insert("cofre_id".into(), json!(i.get::<String, _>("cofre_id")));
+                    it.insert("dados".into(), json!(i.get::<String, _>("dados")));
+                    it.insert("atualizado_em".into(), json!(i.get::<String, _>("atualizado_em")));
+                    if e.tem_versao {
+                        it.insert("versao".into(), json!(i.get::<i32, _>("versao")));
+                    }
+                    Value::Object(it)
+                })
+                .collect();
+            o.insert("itens".into(), Value::Array(itens));
+            Value::Object(o)
+        })
+        .collect();
+    Ok((pessoa, Value::Array(membros), Value::Array(compartilhados)))
 }
 
 // ------------------------------------------------------------ itens

@@ -9,7 +9,7 @@ trocada no fim, com backup e o "pode" explícito do dono.
 | 0 | Núcleo (cripto, TOTP, pareamento), SQLite, API do cofre por máquina, CLI `hub-pass-rs` | feito, paridade provada |
 | 1 | Sessão na API: chave master, JWT master e de usuário de app | feito (9 cenários) |
 | 2 | Escrita condicional `se_versao` + `loginhub-sync` (fila offline, conflito) | feito |
-| 3 | Resto do cofre: extras do estado (compartilhados, membros, pessoa), conta, trocar senha, cofre compartilhado, convites, girar chave, apagar cofre, anexos, envios por link, aparelhos (listar, aprovar, acesso), digitais, entradas | a fazer |
+| 3 | Resto do cofre: ~~extras do estado (compartilhados, membros, pessoa)~~ feito; conta, trocar senha, cofre compartilhado, convites, girar chave, apagar cofre, anexos, envios por link, aparelhos (listar, aprovar, acesso), digitais, entradas | a fazer |
 | 4 | Login: e-mail/senha, 2FA (TOTP, backup, e-mail), código de artista, refresh, logout, setup de senha, delegação | a fazer |
 | 5 | Passkeys (WebAuthn): usuários, master, entradas, vínculos por QR | a fazer |
 | 6 | Administração: apps, categorias, usuários, operadores, bloqueios, aparelhos liberados, organizações | a fazer |
