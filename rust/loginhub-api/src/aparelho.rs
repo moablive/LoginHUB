@@ -112,10 +112,10 @@ pub async fn registrar(pg: &PgPool, e: Evento<'_>) {
 }
 
 /// Computador (e cofre) parado por este tempo: a vaga passa para outro aparelho.
-const COMPUTADOR_EXPIRA_HORAS: i64 = 12;
+pub const COMPUTADOR_EXPIRA_HORAS: i64 = 12;
 
 /// Vaga que expira (computador e cofre do hub) e vaga livre (Telegram: o bot novo assume sem recusa).
-fn vaga_expira(tipo: &str) -> bool {
+pub fn vaga_expira(tipo: &str) -> bool {
     tipo == "computador" || tipo == "cofre"
 }
 

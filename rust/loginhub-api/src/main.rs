@@ -6,6 +6,8 @@
 
 mod anexo;
 mod admin;
+mod admin_acesso;
+mod admin_org;
 mod admin_usuarios;
 mod aparelho;
 mod auth;
@@ -204,6 +206,26 @@ async fn main() {
         .route("/api/admin/users/{id}/codigo", get(admin_usuarios::ver_codigo).post(admin_usuarios::gerar_codigo).delete(admin_usuarios::revogar_codigo))
         .route("/api/admin/users/{id}/codigo/enviar", post(admin_usuarios::enviar_codigo))
         .route("/api/admin/apps/{id}/codigos", get(admin_usuarios::codigos_do_app))
+        .route("/api/admin/apps/{id}/bloqueios", get(admin_acesso::listar_bloqueios))
+        .route("/api/admin/bloqueios/{id}/liberar", post(admin_acesso::liberar_bloqueio))
+        .route("/api/admin/bloqueios/{id}", delete(admin_acesso::excluir_bloqueio))
+        .route("/api/admin/apps/{id}/aparelhos", get(admin_acesso::listar_aparelhos))
+        .route("/api/admin/aparelhos/{usuario}/liberar", post(admin_acesso::liberar_aparelho))
+        .route("/api/admin/apps/{id}/liberacoes", get(admin_acesso::listar_liberacoes))
+        .route("/api/admin/liberacoes/{lid}/liberar", post(admin_acesso::liberar_pedido))
+        .route("/api/admin/liberacoes/{lid}/recusar", post(admin_acesso::recusar_pedido))
+        .route("/api/admin/liberacoes/{lid}/remover", post(admin_acesso::remover_pedido))
+        .route("/api/admin/apps/{id}/fotos", get(admin_acesso::listar_fotos))
+        .route("/api/admin/apps/{id}/usuarios/{usuario}/foto", put(admin_acesso::trocar_foto))
+        .route("/api/admin/users/{id}/vinculo", get(admin_acesso::vinculo_da_conta).post(admin_acesso::criar_convite).delete(admin_acesso::desvincular))
+        .route("/api/admin/users/{id}/vinculo/convite", delete(admin_acesso::cancelar_convite))
+        .route("/api/admin/organizacoes/{cat}/admins", get(admin_org::listar_admins).post(admin_org::convidar_admin))
+        .route("/api/admin/organizacoes/{cat}/admins/{usuario}/reset-senha", post(admin_org::resetar_senha_do_admin))
+        .route("/api/admin/organizacoes/{cat}/admins/{usuario}", delete(admin_org::remover_admin))
+        .route("/api/admin/master-passkeys/registro/opcoes", post(admin_org::master_registro_opcoes))
+        .route("/api/admin/master-passkeys/registro/verificar", post(admin_org::master_registro_verificar))
+        .route("/api/admin/master-passkeys", get(admin_org::master_listar))
+        .route("/api/admin/master-passkeys/{id}", delete(admin_org::master_revogar))
         .route("/api/admin/eu", get(admin::eu))
         .route("/api/admin/apps", get(admin::listar_apps).post(admin::criar_app))
         .route("/api/admin/apps/{id}", get(admin::app_por_id).put(admin::atualizar_app).delete(admin::apagar_app))

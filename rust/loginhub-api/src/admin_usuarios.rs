@@ -206,38 +206,37 @@ pub async fn convidar(State(e): State<Estado>, esc: Escopo, b: Bytes) -> Result<
 
 // ------------------------------------------------------------------ reset de senha
 
-/// POST /admin/users/:id/reset-password `{ emailHtml? }`
-pub async fn reiniciar_senha(State(e): State<Estado>, esc: Escopo, Path(id): Path<String>, b: Bytes) -> Result<Json<Value>, ApiErro> {
-    guarda_usuario(&e.pg, &esc, id_js(&id)).await?;
-    let falha = |x: &dyn std::fmt::Display| {
-        eprintln!("[UserController] resetPassword (ID: {id}): {x}");
-        resp(StatusCode::INTERNAL_SERVER_ERROR, json!({ "error": "Erro Interno", "message": "Falha ao redefinir a senha do usuário." }))
-    };
-    let da_organizacao = !esc.master;
-    let html_do_corpo = if da_organizacao { None } else { texto(corpo(&b).get("emailHtml")) };
-    let Some(n) = id_js(&id) else { return Err(falha(&"id ilegível")) };
-    let u = sqlx::query("SELECT u.email, u.app_id, u.nome, a.usa_login_hub FROM usuarios u LEFT JOIN aplicativos a ON a.id = u.app_id WHERE u.id = $1").bind(n).fetch_optional(&e.pg).await.map_err(|x| falha(&x))?;
-    let Some(u) = u else { return Err(resp(StatusCode::NOT_FOUND, json!({ "message": "Usuário não encontrado." }))) };
+pub enum FalhaDoReset {
+    NaoEncontrado,
+    Interno(String),
+}
+
+/// Redefine a senha (valor que ninguém conhece) e manda o link para a pessoa criar a nova. `modelo_padrao`: sem HTML próprio, usa o
+/// modelo do hub (o admin de organização não manda HTML). Devolve `(link, enviado)`; o link só volta quando o e-mail não saiu.
+pub async fn redefinir_senha(e: &Estado, id: &str, n: i32, html_do_corpo: Option<String>, modelo_padrao: bool) -> Result<(Option<String>, bool), FalhaDoReset> {
+    let f = |x: &dyn std::fmt::Display| FalhaDoReset::Interno(x.to_string());
+    let u = sqlx::query("SELECT u.email, u.app_id, u.nome, a.usa_login_hub FROM usuarios u LEFT JOIN aplicativos a ON a.id = u.app_id WHERE u.id = $1").bind(n).fetch_optional(&e.pg).await.map_err(|x| f(&x))?;
+    let Some(u) = u else { return Err(FalhaDoReset::NaoEncontrado) };
     let (email_conta, app_id): (String, Option<i32>) = (u.get("email"), u.get("app_id"));
 
     // Invalida a senha atual com um valor que ninguém conhece; a pessoa define a nova pelo link.
-    let hash = bcrypt::hash(senha_aleatoria().map_err(|_| falha(&"sorteio"))?, 10).map_err(|x| falha(&x))?;
-    sqlx::query("UPDATE usuarios SET senha_hash = $1 WHERE id = $2").bind(&hash).bind(n).execute(&e.pg).await.map_err(|x| falha(&x))?;
+    let hash = bcrypt::hash(senha_aleatoria().map_err(|x| f(&x.codigo))?, 10).map_err(|x| f(&x))?;
+    sqlx::query("UPDATE usuarios SET senha_hash = $1 WHERE id = $2").bind(&hash).bind(n).execute(&e.pg).await.map_err(|x| f(&x))?;
     if u.get::<Option<bool>, _>("usa_login_hub") != Some(false) && eh_conta_de_cpf(&email_conta) {
-        doisfatores::marcar_obrigatorio(&e, n).await.map_err(|x| falha(&x.codigo))?;
+        doisfatores::marcar_obrigatorio(e, n).await.map_err(|x| f(&x.codigo))?;
     }
     let mut claims = mapa(vec![("sub", json!(id)), ("email", json!(email_conta)), ("pwf", json!(impressao_da_senha(&hash)))]);
     if let Some(a) = app_id.filter(|a| *a != 0) {
         claims.insert("app_id".into(), json!(a.to_string()));
     }
-    let token = link_magico(&e, claims).map_err(|x| falha(&x.codigo))?;
+    let token = link_magico(e, claims).map_err(|x| f(&x.codigo))?;
 
     let mut html = html_do_corpo;
     let app = match app_id {
-        Some(a) => sqlx::query("SELECT nome, logo, platform_url FROM aplicativos WHERE id = $1").bind(a).fetch_optional(&e.pg).await.map_err(|x| falha(&x))?,
+        Some(a) => sqlx::query("SELECT nome, logo, platform_url FROM aplicativos WHERE id = $1").bind(a).fetch_optional(&e.pg).await.map_err(|x| f(&x))?,
         None => None,
     };
-    if html.is_none() && da_organizacao && app_id.is_some() {
+    if html.is_none() && modelo_padrao && app_id.is_some() {
         let destino = app.as_ref().and_then(|a| a.get::<Option<String>, _>("platform_url")).filter(|u| !u.is_empty()).or_else(|| Some(e.cfg.ui_url.clone()).filter(|u| !u.is_empty())).unwrap_or_default();
         if !destino.is_empty() {
             let nome: String = u.get("nome");
@@ -256,14 +255,33 @@ pub async fn reiniciar_senha(State(e): State<Estado>, esc: Escopo, Path(id): Pat
         let final_html = normalizar_barra_dupla(&h.replace("__MAGIC_LINK__", &token));
         enviado = email::enviar(&email_conta, &format!("Sua senha do {app_nome} foi redefinida!"), &final_html, email::Remetente { app_id, app_nome: Some(app_nome.clone()) }).await;
     }
-    let mut v = json!({
-        "message": if enviado { "Link de acesso enviado por e-mail com sucesso." } else { "Link de acesso gerado, mas o e-mail não pôde ser enviado." },
-        "emailSent": enviado,
-    });
-    if !enviado {
-        v["magicLinkToken"] = json!(token);
+    Ok((if enviado { None } else { Some(token) }, enviado))
+}
+
+/// POST /admin/users/:id/reset-password `{ emailHtml? }`
+pub async fn reiniciar_senha(State(e): State<Estado>, esc: Escopo, Path(id): Path<String>, b: Bytes) -> Result<Json<Value>, ApiErro> {
+    guarda_usuario(&e.pg, &esc, id_js(&id)).await?;
+    let da_organizacao = !esc.master;
+    let html_do_corpo = if da_organizacao { None } else { texto(corpo(&b).get("emailHtml")) };
+    let falha = |x: &dyn std::fmt::Display| {
+        eprintln!("[UserController] resetPassword (ID: {id}): {x}");
+        resp(StatusCode::INTERNAL_SERVER_ERROR, json!({ "error": "Erro Interno", "message": "Falha ao redefinir a senha do usuário." }))
+    };
+    let Some(n) = id_js(&id) else { return Err(falha(&"id ilegível")) };
+    match redefinir_senha(&e, &id, n, html_do_corpo, da_organizacao).await {
+        Ok((link, enviado)) => {
+            let mut v = json!({
+                "message": if enviado { "Link de acesso enviado por e-mail com sucesso." } else { "Link de acesso gerado, mas o e-mail não pôde ser enviado." },
+                "emailSent": enviado,
+            });
+            if let Some(l) = link {
+                v["magicLinkToken"] = json!(l);
+            }
+            Ok(Json(v))
+        }
+        Err(FalhaDoReset::NaoEncontrado) => Err(resp(StatusCode::NOT_FOUND, json!({ "message": "Usuário não encontrado." }))),
+        Err(FalhaDoReset::Interno(x)) => Err(falha(&x)),
     }
-    Ok(Json(v))
 }
 
 // ------------------------------------------------------------------ operador por CPF
