@@ -21,11 +21,17 @@ pub enum ApiErro {
     ChaveGirada(String),
     /// 409 CONFLITO com mensagem (giro de chave: itens ou pessoas mudaram no meio).
     ConflitoMsg(String),
+    /// 429 com `Retry-After` (segundos).
+    MuitasTentativas(u64),
     Interno,
 }
 
 impl IntoResponse for ApiErro {
     fn into_response(self) -> Response {
+        if let ApiErro::MuitasTentativas(espera) = self {
+            let corpo = json!({ "error": "MUITAS_TENTATIVAS", "message": format!("Limite de tentativas excedido. Tente novamente em {espera}s.") });
+            return (StatusCode::TOO_MANY_REQUESTS, [(axum::http::header::RETRY_AFTER, espera.to_string())], Json(corpo)).into_response();
+        }
         let (status, corpo) = match self {
             ApiErro::Validacao(m) => (StatusCode::BAD_REQUEST, json!({ "error": "Dados Inválidos", "message": m })),
             ApiErro::NaoEncontrado(m) => (StatusCode::NOT_FOUND, json!({ "message": m })),
@@ -39,6 +45,7 @@ impl IntoResponse for ApiErro {
             ApiErro::Resposta(status, corpo) => (status, corpo),
             ApiErro::ChaveGirada(m) => (StatusCode::CONFLICT, json!({ "error": "CHAVE_GIRADA", "message": m })),
             ApiErro::ConflitoMsg(m) => (StatusCode::CONFLICT, json!({ "error": "CONFLITO", "message": m })),
+            ApiErro::MuitasTentativas(_) => unreachable!(),
             ApiErro::Interno => (StatusCode::INTERNAL_SERVER_ERROR, json!({ "error": "Erro Interno" })),
         };
         (status, Json(corpo)).into_response()

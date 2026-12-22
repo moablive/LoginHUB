@@ -5,6 +5,7 @@
 use crate::{
     auth::ip_de,
     erro::ApiErro,
+    limite,
     item::acesso_ao_cofre,
     principal::{dono_da_pessoa, Dono, MASTER_LOGIN_EMAIL},
     validar, Estado,
@@ -46,6 +47,12 @@ fn so_navegador(a: &Dono, codigo: &'static str, msg: &'static str) -> Result<(),
 
 fn compartilha(a: &Dono) -> Result<(), ApiErro> {
     so_navegador(a, "APARELHO_NAO_COMPARTILHA", "Compartilhe pelo navegador.")
+}
+
+/// Buscar pessoa e convidar passam pelos dois limites (por dono e por IP), como na Node.
+fn limites_de_convite(e: &Estado, a: &Dono, h: &HeaderMap, peer: SocketAddr) -> Result<(), ApiErro> {
+    e.limites.conferir(&limite::CONVITE_DONO, &a.dono)?;
+    e.limites.conferir(&limite::CONVITE_IP, &ip_de(h, peer).unwrap_or_else(|| "sem-ip".into()))
 }
 
 fn nao_acha_convidado() -> ApiErro {
@@ -139,7 +146,8 @@ pub async fn salvar_pessoa(State(e): State<Estado>, a: Dono, Json(c): Json<Value
 }
 
 /// GET /cofre/pessoas?email= — a chave pública de outra conta com cofre (404 igual para "não existe" e "sem cofre").
-pub async fn buscar_pessoa(State(e): State<Estado>, a: Dono, Query(q): Query<HashMap<String, String>>) -> Result<(HeaderMap, Json<Value>), ApiErro> {
+pub async fn buscar_pessoa(State(e): State<Estado>, ConnectInfo(peer): ConnectInfo<SocketAddr>, h: HeaderMap, a: Dono, Query(q): Query<HashMap<String, String>>) -> Result<(HeaderMap, Json<Value>), ApiErro> {
+    limites_de_convite(&e, &a, &h, peer)?;
     compartilha(&a)?;
     let email = q.get("email").map(|s| s.trim().to_lowercase()).unwrap_or_default();
     // E-mail fora do formato responde igual a "não existe": nada a distinguir.
@@ -159,7 +167,8 @@ async fn exige_dono(e: &Estado, dono: &str, cofre_id: &str) -> Result<(), ApiErr
 }
 
 /// POST /cofre/cofres/:id/membros `{ membro, chave_publica, chave_selada, papel, prova }` — só o dono do cofre.
-pub async fn convidar(State(e): State<Estado>, a: Dono, Path(id): Path<String>, Json(c): Json<Value>) -> Result<(StatusCode, Json<Value>), ApiErro> {
+pub async fn convidar(State(e): State<Estado>, ConnectInfo(peer): ConnectInfo<SocketAddr>, h: HeaderMap, a: Dono, Path(id): Path<String>, Json(c): Json<Value>) -> Result<(StatusCode, Json<Value>), ApiErro> {
+    limites_de_convite(&e, &a, &h, peer)?;
     compartilha(&a)?;
     let cofre_id = validar::uuid(Some(&id), "id")?;
     exige_dono(&e, &a.dono, &cofre_id).await?;

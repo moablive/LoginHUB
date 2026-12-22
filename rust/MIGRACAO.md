@@ -9,7 +9,7 @@ trocada no fim, com backup e o "pode" explícito do dono.
 | 0 | Núcleo (cripto, TOTP, pareamento), SQLite, API do cofre por máquina, CLI `hub-pass-rs` | feito, paridade provada |
 | 1 | Sessão na API: chave master, JWT master e de usuário de app | feito (9 cenários) |
 | 2 | Escrita condicional `se_versao` + `loginhub-sync` (fila offline, conflito) | feito |
-| 3 | Resto do cofre: extras do estado, conta, trocar senha, pessoa, membros, escrita de membro (selo e geração), giro de chave, apagar cofre, máquinas aprovadas (listar, registrar, aprovar, acesso), digitais — **feito, 90/91 passos idênticos à Node** (`rust/paridade/cofre.ts`). Falta: anexos, envios por link, entradas, `conta-do-app`, limites de taxa (rate limit) | em andamento |
+| 3 | Resto do cofre: estado, conta, membros, giro de chave, máquinas, digitais, anexos, envios por link, limites de taxa — **feito, 136 passos idênticos à Node** (`rust/paridade/cofre.ts`). Falta só `conta-do-app` (depende do 2FA, fase 4) | feito |
 | 4 | Login: e-mail/senha, 2FA (TOTP, backup, e-mail), código de artista, refresh, logout, setup de senha, delegação | a fazer |
 | 5 | Passkeys (WebAuthn): usuários, master, entradas, vínculos por QR | a fazer |
 | 6 | Administração: apps, categorias, usuários, operadores, bloqueios, aparelhos liberados, organizações | a fazer |

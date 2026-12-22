@@ -1,7 +1,7 @@
 //! Rotas do cofre para a máquina aprovada (CLI/app): estado, gravar e apagar item, criar/renomear cofre, pedir e
 //! revogar aprovação. Porte do `CofreService.ts`/`cofre.ts`; o que a API Node faz para master e usuário de app entra depois.
 
-use crate::{auth::ip_de, erro::ApiErro, principal::Dono, validar, Estado};
+use crate::{auth::ip_de, erro::ApiErro, limite, principal::Dono, validar, Estado};
 use axum::{
     extract::{ConnectInfo, Path, State},
     http::{header, HeaderMap, HeaderValue},
@@ -311,6 +311,7 @@ pub async fn pedir_aparelho(State(e): State<Estado>, ConnectInfo(peer): ConnectI
         return Err(ApiErro::Duplicado("Aparelho já registrado.".into()));
     }
     let codigo = codigo_do_pedido(&id, &publica);
+    e.limites.conferir(&limite::PASSKEY, &ip_de(&headers, peer).unwrap_or_else(|| "sem-ip".into()))?;
     let ip = ip_de(&headers, peer);
     let expira: String = match sqlx::query_scalar(&format!(
         "INSERT INTO cofre_aparelho_pedidos (id, nome, chave_publica, token_hash, codigo, ip, expira_em) VALUES ($1::uuid, $2, $3, $4, $5, $6, (now() AT TIME ZONE 'utc') + interval '10 minutes') RETURNING {}",

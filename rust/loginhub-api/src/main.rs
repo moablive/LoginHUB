@@ -4,10 +4,13 @@
 //! responde `GET /api` (saúde, no mesmo caminho da API Node); os endpoints do cofre entram um a um e cada um é
 //! comparado com o da API Node antes de qualquer tráfego real passar por aqui.
 
+mod anexo;
 mod auth;
 mod cofre;
 mod conta;
 mod item;
+mod limite;
+mod envio;
 mod erro;
 mod principal;
 mod validar;
@@ -28,6 +31,7 @@ pub struct Estado {
     /// `cofre_cofres.geracao` (db/023) e `versao` por item/cofre (db/035): conferidos na subida.
     pub tem_geracao: bool,
     pub tem_versao: bool,
+    pub limites: std::sync::Arc<limite::Limitador>,
     /// Segredo do JWT de sessão e chave master (ambos opcionais: sem eles só a máquina aprovada entra).
     pub jwt_secret: Option<String>,
     pub master_key: Option<String>,
@@ -96,7 +100,7 @@ async fn main() {
         }
     };
     let (tem_geracao, tem_versao) = (coluna("cofre_cofres", "geracao").await, coluna("cofre_itens", "versao").await);
-    let estado = Estado { pg, versao: var("APP_VERSION", "0.0.0"), build: var("APP_BUILD_DATE", ""), tem_geracao, tem_versao, jwt_secret: opcional("JWT_SECRET"), master_key: opcional("MASTER_API_KEY").or_else(|| opcional("MASTER_KEY")) };
+    let estado = Estado { pg, versao: var("APP_VERSION", "0.0.0"), build: var("APP_BUILD_DATE", ""), tem_geracao, tem_versao, limites: Default::default(), jwt_secret: opcional("JWT_SECRET"), master_key: opcional("MASTER_API_KEY").or_else(|| opcional("MASTER_KEY")) };
 
     let app = Router::new()
         .route("/api", get(saude))
@@ -116,9 +120,14 @@ async fn main() {
         .route("/api/cofre/aparelhos/pedidos/{id}/aprovar", post(conta::aprovar_pedido))
         .route("/api/cofre/aparelhos/{id}/acesso", put(conta::alterar_acesso))
         .route("/api/cofre/aparelhos/{id}", delete(cofre::revogar_aparelho))
+        .route("/api/cofre/anexos/{id}", put(anexo::enviar).get(anexo::baixar).delete(anexo::apagar))
+        .route("/api/cofre/envios", post(envio::criar).get(envio::listar))
+        .route("/api/cofre/envios/{id}", delete(envio::revogar))
+        .route("/api/cofre/envios/{id}/abrir", post(envio::abrir))
         .route("/api/cofre/digitais", get(conta::listar_digitais).post(conta::registrar_digital))
         .route("/api/cofre/digitais/{id}", delete(conta::revogar_digital))
         .route("/api/cofre/digitais/{id}/uso", post(conta::usou_digital))
+        .layer(axum::extract::DefaultBodyLimit::max(5 * 1024 * 1024))
         .with_state(estado);
     let porta: u16 = var("PORT", "3000").parse().unwrap_or(3000);
     let ouvinte = tokio::net::TcpListener::bind(SocketAddr::from(([0, 0, 0, 0], porta))).await.expect("porta ocupada");

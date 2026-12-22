@@ -32,12 +32,16 @@ const trocas: [string, string][] = [
     [emailB, '<emailB>'],
     [id(0).slice(1), 'ID0'],
 ];
-for (let n = 1; n <= 40; n++) trocas.push([id(n), `ID${n}`]);
+for (let n = 1; n <= 99; n++) trocas.push([id(n), `ID${n}`]);
 
 const estavel = (v: unknown): unknown => (Array.isArray(v) ? v.map(estavel) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v as object).sort().map((k) => [k, estavel((v as any)[k])])) : v);
 const DATAS = new Set(['criado_em', 'atualizado_em', 'expira_em', 'ultimo_uso']);
 function normalizar(v: unknown, chave = ''): unknown {
-    if (Array.isArray(v)) return v.map((x) => normalizar(x));
+    if (Array.isArray(v)) {
+        const lista = v.map((x) => normalizar(x));
+        // Nenhuma das duas APIs ordena estas listas: compara como conjunto.
+        return ['cofres', 'itens', 'compartilhados'].includes(chave) ? lista.sort((x: any, y: any) => String(x?.id).localeCompare(String(y?.id))) : lista;
+    }
     if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v as object).filter(([k]) => k !== 'versao').map(([k, x]) => [k, normalizar(x, k)]));
     if (typeof v === 'string') {
         if (DATAS.has(chave) && /^\d{4}-\d\d-\d\dT/.test(v)) return '<data>';
@@ -51,6 +55,16 @@ function normalizar(v: unknown, chave = ''): unknown {
 }
 
 const saida: [string, number, unknown][] = [];
+const blob = (n: number, b0 = 1) => Buffer.concat([Buffer.from([b0]), Buffer.alloc(n - 1, 7)]);
+const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
+async function passoBin(nome: string, metodo: string, caminho: string, token: string, corpo?: Buffer, tipo = 'application/octet-stream') {
+    const r = await fetch(`${base}${caminho}`, { method: metodo, headers: { authorization: `Bearer ${token}`, ...(corpo ? { 'content-type': tipo } : {}) }, body: corpo });
+    const bytes = Buffer.from(await r.arrayBuffer());
+    let resp: unknown;
+    if ((r.headers.get('content-type') ?? '').includes('octet-stream')) resp = { bytes: bytes.length, sha256: sha(bytes), cabecalho_sha: r.headers.get('x-anexo-sha256'), cache: r.headers.get('cache-control'), nosniff: r.headers.get('x-content-type-options'), disp: r.headers.get('content-disposition') };
+    else { try { resp = JSON.parse(bytes.toString()); } catch { resp = bytes.toString(); } }
+    saida.push([nome, r.status, estavel(normalizar(resp))]);
+}
 async function passo(nome: string, metodo: string, caminho: string, token: string | null, corpo?: unknown, extra: Record<string, string> = {}) {
     const r = await fetch(`${base}${caminho}`, {
         method: metodo,
@@ -84,6 +98,58 @@ async function main() {
     await passo('item 1 no cofre 1', 'PUT', `/cofre/itens/${id(11)}`, tA, { cofre_id: id(1), dados: ENV });
     await passo('item 2 no cofre 1', 'PUT', `/cofre/itens/${id(12)}`, tA, { cofre_id: id(1), dados: ENV });
     await passo('item em cofre alheio', 'PUT', `/cofre/itens/${id(13)}`, tB, { cofre_id: id(1), dados: ENV });
+    // anexos cifrados
+    const A1 = blob(64), A2 = blob(80);
+    const q = (aid: number, cofre: number, item: number, h?: string) => `/cofre/anexos/${id(aid)}?cofre_id=${id(cofre)}&item_id=${id(item)}${h ? `&sha256=${h}` : ''}`;
+    await passoBin('anexo sem octet-stream', 'PUT', q(41, 1, 11), tA, Buffer.from('{}'), 'application/json');
+    await passoBin('anexo pequeno', 'PUT', q(41, 1, 11), tA, blob(10));
+    await passoBin('anexo versão errada', 'PUT', q(41, 1, 11), tA, blob(64, 9));
+    await passoBin('anexo sha errada', 'PUT', q(41, 1, 11, 'f'.repeat(64)), tA, A1);
+    await passoBin('anexo cofre alheio', 'PUT', q(41, 1, 11), tB, A1);
+    await passoBin('anexo item de outro cofre', 'PUT', q(41, 2, 11), tA, A1);
+    await passoBin('anexo ok', 'PUT', q(41, 1, 11, sha(A1)), tA, A1);
+    await passoBin('anexo repetido', 'PUT', q(41, 1, 11, sha(A1)), tA, A1);
+    await passoBin('anexo mesmo id outro conteúdo', 'PUT', q(41, 1, 11), tA, A2);
+    await passoBin('anexo 2', 'PUT', q(42, 1, 11), tA, A2);
+    await passoBin('baixar anexo', 'GET', `/cofre/anexos/${id(41)}`, tA);
+    await passoBin('baixar anexo sem acesso', 'GET', `/cofre/anexos/${id(41)}`, tB);
+    await passoBin('baixar anexo inexistente', 'GET', `/cofre/anexos/${id(49)}`, tA);
+    await passo('item cita anexo inexistente', 'PUT', `/cofre/itens/${id(11)}`, tA, { cofre_id: id(1), dados: ENV, anexos: [id(49)] });
+    await passo('item cita anexo', 'PUT', `/cofre/itens/${id(11)}`, tA, { cofre_id: id(1), dados: ENV, anexos: [id(41), id(42)] });
+    await passoBin('apagar anexo ligado', 'DELETE', `/cofre/anexos/${id(41)}`, tA);
+    await passoBin('baixar anexo ligado', 'GET', `/cofre/anexos/${id(41)}`, tA);
+    await passo('item solta um anexo', 'PUT', `/cofre/itens/${id(11)}`, tA, { cofre_id: id(1), dados: ENV, anexos: [id(41)] });
+    await passoBin('baixar anexo solto', 'GET', `/cofre/anexos/${id(42)}`, tA);
+    await passoBin('anexo órfão', 'PUT', q(43, 1, 12), tA, A1);
+    await passoBin('apagar anexo órfão por B', 'DELETE', `/cofre/anexos/${id(43)}`, tB);
+    await passoBin('apagar anexo órfão', 'DELETE', `/cofre/anexos/${id(43)}`, tA);
+    await passoBin('baixar anexo órfão apagado', 'GET', `/cofre/anexos/${id(43)}`, tA);
+
+    // envio de senha por link
+    const CIFRA = `v1.${'E'.repeat(30)}.${'F'.repeat(40)}`;
+    await passo('envio validade inválida', 'POST', '/cofre/envios', tA, { id: id(51), cofre_id: id(1), item_id: id(11), cifra: CIFRA, duracao: '1h' });
+    await passo('envio cifra inválida', 'POST', '/cofre/envios', tA, { id: id(51), cofre_id: id(1), item_id: id(11), cifra: 'texto', duracao: 'unico' });
+    await passo('envio cofre alheio', 'POST', '/cofre/envios', tB, { id: id(51), cofre_id: id(1), item_id: id(11), cifra: CIFRA, duracao: 'unico' });
+    await passo('envio item de outro cofre', 'POST', '/cofre/envios', tA, { id: id(51), cofre_id: id(2), item_id: id(11), cifra: CIFRA, duracao: 'unico' });
+    await passo('envio único', 'POST', '/cofre/envios', tA, { id: id(51), cofre_id: id(1), item_id: id(11), cifra: CIFRA, duracao: 'unico' });
+    await passo('envio repetido', 'POST', '/cofre/envios', tA, { id: id(51), cofre_id: id(1), item_id: id(11), cifra: CIFRA, duracao: 'unico' });
+    await passo('envio 24h', 'POST', '/cofre/envios', tA, { id: id(52), cofre_id: id(1), item_id: id(11), cifra: CIFRA, duracao: '24h' });
+    await passo('envios do item', 'GET', `/cofre/envios?item=${id(11)}`, tA);
+    await passo('envios do item sem acesso', 'GET', `/cofre/envios?item=${id(11)}`, tB);
+    await passo('envios sem item', 'GET', '/cofre/envios', tA);
+    await passo('abrir link único', 'POST', `/cofre/envios/${id(51)}/abrir`, null);
+    await passo('abrir link único de novo', 'POST', `/cofre/envios/${id(51)}/abrir`, null);
+    await passo('abrir link 24h', 'POST', `/cofre/envios/${id(52)}/abrir`, null);
+    await passo('abrir link 24h de novo', 'POST', `/cofre/envios/${id(52)}/abrir`, null);
+    await passo('abrir id ruim', 'POST', '/cofre/envios/nao-e-uuid/abrir', null);
+    await passo('envios depois de abrir', 'GET', `/cofre/envios?item=${id(11)}`, tA);
+    await passo('revogar envio por B', 'DELETE', `/cofre/envios/${id(52)}`, tB);
+    await passo('revogar envio', 'DELETE', `/cofre/envios/${id(52)}`, tA);
+    await passo('abrir link revogado', 'POST', `/cofre/envios/${id(52)}/abrir`, null);
+    await passo('revogar envio de novo', 'DELETE', `/cofre/envios/${id(52)}`, tA);
+    await passo('revogar envio inexistente', 'DELETE', `/cofre/envios/${id(59)}`, tA);
+    await passo('envios no fim', 'GET', `/cofre/envios?item=${id(11)}`, tA);
+
     await passo('B vê o cofre de A?', 'GET', '/cofre', tB);
     await passo('buscar pessoa B', 'GET', `/cofre/pessoas?email=${encodeURIComponent(emailB)}`, tA);
     await passo('buscar pessoa e-mail ruim', 'GET', '/cofre/pessoas?email=ruim', tA);
