@@ -88,6 +88,13 @@ function normalizar(v: unknown, chave = ''): unknown {
         return normalizar({ ...resto, sub: sub ? `<id_${sub[0]}>` : resto.sub, app_id: appn ? `<app_${appn[0]}>` : resto.app_id, ttl: Number(exp) - Number(iat) }, 'claims');
     }
     if (chave === 'aparelho_confianca') return '<chave do aparelho>';
+    if (['piso', 'confirmadoEm'].includes(chave) && /^\d{4}-\d\d-\d\dT/.test(v)) return '<data>';
+    if (chave === 'id') {
+        const u = Object.entries(usuarios).find(([, i]) => String(i) === v);
+        if (u) return `<id_${u[0]}>`;
+        const a = Object.entries(apps).find(([, i]) => String(i) === v);
+        if (a) return `<app_${a[0]}>`;
+    }
     if (chave === 'sub') { const p = Object.entries(usuarios).find(([, i]) => String(i) === v); if (p) return `<id_${p[0]}>`; }
     return texto(v);
 }
