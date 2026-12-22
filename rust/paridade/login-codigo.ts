@@ -28,6 +28,7 @@ const hashEmailCodigo = (id: string, codigo: string) => hm(chaveEmail, `codigo:$
 const chaveArtista = hm(JWT_SECRET, 'codigo-artista-hmac-v1');
 const hashArtista = (corpo: string) => hm(chaveArtista, `codigo:${corpo}`).toString('hex');
 const CODIGO = '123456';
+let inicio = '';
 
 const emails: Record<string, string> = {};
 const usuarios: Record<string, number> = {};
@@ -48,7 +49,7 @@ async function limpar() {
         for (const t of ['login_aparelhos', 'usuarios_aparelho', 'aparelhos_liberados', 'liberacoes_aparelho', 'codigos_acesso', 'usuarios_passkeys', 'usuarios_2fa_backup_codes', 'usuarios_2fa']) await q(`delete from ${t} where usuario_id = any($1)`, [ids]);
         await q('delete from usuarios where id = any($1)', [ids]);
     }
-    await q(`delete from login_bloqueios where alvo like '10.250.%' or alvo like '10.251.%'`);
+    await q(`delete from login_bloqueios where alvo like '10.250.%' or alvo like '10.251.%' or (alvo like 'codigo:%' and criado_em >= $1::timestamp)`, [inicio || '2000-01-01']);
     if (Object.keys(apps).length) await q('delete from aplicativos where id = any($1)', [Object.values(apps)]);
 }
 
@@ -73,6 +74,7 @@ function normalizar(v: unknown, chave = ''): unknown {
         return normalizar({ ...resto, sub: idDe(String(resto.sub)) ? `<id_${idDe(String(resto.sub))}>` : resto.sub, app_id: appDe(String(resto.app_id)) ? `<app_${appDe(String(resto.app_id))}>` : resto.app_id, ttl: Number(exp) - Number(iat) }, 'claims');
     }
     if (chave === 'aparelho_confianca') return '<chave do aparelho>';
+    if (chave === 'sub' && idDe(v)) return `<id_${idDe(v)}>`;
     if (chave === 'id' && idDe(v)) return `<id_${idDe(v)}>`;
     if (chave === 'id' && appDe(v)) return `<app_${appDe(v)}>`;
     if (chave === 'secret') return v.replace(/^[A-Z2-7]{32}$/, '<secret>');
@@ -115,6 +117,7 @@ async function codigoDeArtista(papel: string, corpo: string, extra = '') {
 }
 
 async function main() {
+    inicio = (await q("select (now() at time zone 'utc')::text as t"))[0].t;
     await criarApp('e', 'false, false, false, false, false');
     await criarApp('f', 'false, false, false, false, false');
     await criarApp('a', 'false, false, true, false, true');
@@ -216,7 +219,7 @@ async function main() {
     await linhas('liberados', `select usuario_id u, tipo, aparelho_id, (confianca_hash is not null) confia from aparelhos_liberados where usuario_id = any($1)`);
     await linhas('2fa', `select usuario_id u, ativo, (secret_cifrado is not null) segredo from usuarios_2fa where usuario_id = any($1)`);
     await linhas('registro', `select usuario_id u, evento, coalesce(tipo,'') tipo, coalesce(detalhe,'') detalhe from login_aparelhos where usuario_id = any($1)`);
-    saida.push(['banco: bloqueios', 0, (await q(`select tipo, alvo, tentativas, (bloqueado_em is not null) b from login_bloqueios where alvo like '10.250.%' or alvo like '10.251.%' or alvo like 'codigo:%'`)).map((x) => `${x.tipo}|${String(x.alvo).replace(/^10\.\d+\.\d+\./, 'IP.')}|${x.tentativas}|${x.b}`).sort()]);
+    saida.push(['banco: bloqueios', 0, (await q(`select tipo, alvo, tentativas, (bloqueado_em is not null) b from login_bloqueios where alvo like '10.250.%' or alvo like '10.251.%' or (alvo like 'codigo:%' and criado_em >= $1::timestamp)`, [inicio])).map((x) => `${x.tipo}|${String(x.alvo).replace(/^10\.\d+\.\d+\./, 'IP.')}|${x.tentativas}|${x.b}`).sort()]);
 }
 
 main()
