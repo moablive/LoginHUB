@@ -10,7 +10,7 @@ trocada no fim, com backup e o "pode" explícito do dono.
 | 1 | Sessão na API: chave master, JWT master e de usuário de app | feito (9 cenários) |
 | 2 | Escrita condicional `se_versao` + `loginhub-sync` (fila offline, conflito) | feito |
 | 3 | Resto do cofre: estado, conta, membros, giro de chave, máquinas, digitais, anexos, envios por link, limites de taxa — **feito, 136 passos idênticos à Node** (`rust/paridade/cofre.ts`). Falta só `conta-do-app` (depende do 2FA, fase 4) | feito |
-| 4 | Login: e-mail/senha, 2FA (TOTP, backup, e-mail), código de artista, refresh, logout, setup de senha, delegação | a fazer |
+| 4 | Login. **4a feita, 95 passos e estado do banco idênticos à Node** (`rust/paridade/login.ts`): e-mail/senha, master, 2FA TOTP e códigos de recuperação, lista negra, refresh, logout, piso de sessão, delegação ao bot, link de senha, `conta-do-app`. **4b** (a fazer): conta de CPF, vagas de aparelho, liberação, QR/vínculo. **4c** (a fazer): código de artista e código de login por e-mail (precisa do envio de e-mail, fase 7); também faltam o aviso por e-mail ao ativar/desativar o 2FA e o webhook de bloqueio. Hoje esses caminhos respondem 501 | 4a feita |
 | 5 | Passkeys (WebAuthn): usuários, master, entradas, vínculos por QR | a fazer |
 | 6 | Administração: apps, categorias, usuários, operadores, bloqueios, aparelhos liberados, organizações | a fazer |
 | 7 | Vendas: planos, assinaturas (Mercado Pago), afiliados, serviço; e-mail e Telegram | a fazer |
