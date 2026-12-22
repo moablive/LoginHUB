@@ -156,6 +156,10 @@ services:
       - HUB_DELEGATION_ALLOWED_APPS=${HUB_DELEGATION_ALLOWED_APPS:-}
       - HUB_TELEGRAM_KEY=${HUB_TELEGRAM_KEY:-}
       - UI_PUBLIC_URL=${UI_PUBLIC_URL:-}
+      # Avisos do hub ao app dono (só o app 2 usa): bloqueio de login e pedido de liberação de aparelho.
+      - LOGIN_BLOQUEIO_WEBHOOKS=${LOGIN_BLOQUEIO_WEBHOOKS:-}
+      - LOGIN_BLOQUEIO_WEBHOOK_KEY=${LOGIN_BLOQUEIO_WEBHOOK_KEY:-}
+      - LOGIN_LIBERACAO_WEBHOOKS=${LOGIN_LIBERACAO_WEBHOOKS:-}
       - APP_VERSION=${APP_VERSION:-0.0.0}
       - APP_BUILD_DATE=${APP_BUILD_DATE:-}
     networks:

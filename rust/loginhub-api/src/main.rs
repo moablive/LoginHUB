@@ -8,9 +8,12 @@ mod anexo;
 mod aparelho;
 mod auth;
 mod bloqueio;
+mod codigoartista;
+mod codigoemail;
 mod cofre;
 mod conta;
 mod doisfatores;
+mod email;
 mod item;
 mod jwt;
 mod liberacao;
@@ -22,6 +25,7 @@ mod principal;
 mod sessao;
 mod validar;
 mod vinculo;
+mod webhook;
 
 use axum::{extract::State, routing::{delete, get, post, put}, Json, Router};
 use serde_json::{json, Value};
@@ -146,6 +150,9 @@ async fn main() {
     let app = Router::new()
         .route("/api", get(saude))
         .route("/api/auth/login", post(login::login))
+        .route("/api/auth/codigo-artista", post(login::codigo_artista))
+        .route("/api/auth/email/start", post(login::email_start))
+        .route("/api/auth/email/verify", post(login::email_verify))
         .route("/api/auth/logout", post(login::logout))
         .route("/api/auth/qr/estado", post(login::qr_estado))
         .route("/api/auth/refresh", post(login::refresh))

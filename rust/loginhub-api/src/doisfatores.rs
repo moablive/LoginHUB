@@ -6,7 +6,7 @@
 
 use crate::{
     aparelho,
-    bloqueio,
+    bloqueio, codigoemail, email as emailmod,
     erro::{resposta_nao_portado, ApiErro, Dom},
     limite,
     login::{self, corpo, ip_do_cliente, responder_bloqueado, texto_se_verdade},
@@ -486,10 +486,29 @@ async fn exigir_codigo_do_email(e: &Estado, s: &Sessao, c: &Value) -> Result<(),
     if status_de(e, &s.usuario()).await?.1 {
         return Ok(());
     }
-    if c.get("challengeId").and_then(|v| v.as_str()).is_none() || c.get("codigoEmail").and_then(|v| v.as_str()).is_none() {
+    let (Some(id), Some(codigo)) = (c.get("challengeId").and_then(|v| v.as_str()), c.get("codigoEmail").and_then(|v| v.as_str())) else {
         return Err(Dom::novo("CODIGO_EMAIL_AUSENTE"));
+    };
+    let (uid, _) = codigoemail::verificar(e, id, codigo, None).await?;
+    if uid.to_string() != s.usuario() {
+        return Err(Dom::novo("CODIGO_INVALIDO"));
     }
-    Err(Dom::nao_portado("conferência do código de e-mail"))
+    Ok(())
+}
+
+/// Aviso por e-mail quando o app autenticador é ativado ou desativado: quem não fez isso percebe na hora. Não segura a resposta.
+fn avisar(e: &Estado, usuario: String, evento: &'static str) {
+    let e = e.clone();
+    tokio::spawn(async move {
+        let Ok(uid) = uid(&usuario) else { return };
+        let Ok(conta) = carregar_conta(&e, uid).await else { return };
+        if aparelho::eh_conta_de_cpf(&conta.email) {
+            return;
+        }
+        let nome = if conta.app_nome.trim().is_empty() { ISSUER_PADRAO.to_string() } else { conta.app_nome.trim().to_string() };
+        let html = emailmod::aviso_2fa(&nome, evento);
+        emailmod::enviar(&conta.email, &format!("Verificação em duas etapas {evento}"), &html, emailmod::Remetente { app_id: conta.app_id, app_nome: Some(conta.app_nome.clone()) }).await;
+    });
 }
 
 /// POST /auth/2fa/setup: segredo e URI otpauth (o cliente desenha o QR).
@@ -500,12 +519,13 @@ pub async fn setup(State(e): State<Estado>, SessaoEnrolamento(s): SessaoEnrolame
 }
 
 /// POST /auth/2fa/email-code: manda um código novo ao e-mail da conta (envio de e-mail ainda não portado).
-pub async fn email_code(State(e): State<Estado>, SessaoNormal(s): SessaoNormal) -> Result<Json<Value>, ApiErro> {
+pub async fn email_code(State(e): State<Estado>, ConnectInfo(peer): ConnectInfo<SocketAddr>, h: HeaderMap, SessaoNormal(s): SessaoNormal) -> Result<Json<Value>, ApiErro> {
     limite_do_usuario(&e, &limite::GESTAO_2FA, &s)?;
     if status_de(&e, &s.usuario()).await.map_err(responder_2fa)?.1 {
         return Err(ApiErro::Resposta(StatusCode::BAD_REQUEST, json!({ "error": "SEM_EMAIL", "message": "Esta conta não tem e-mail." })));
     }
-    Err(responder_2fa(Dom::nao_portado("envio do código por e-mail")))
+    let id = codigoemail::emitir_para_conta(&e, uid(&s.usuario()).map_err(responder_2fa)?, &ip_do_cliente(&h, peer)).await.map_err(responder_2fa)?;
+    Ok(Json(json!({ "challengeId": id, "expiresIn": 300 })))
 }
 
 /// POST /auth/2fa/verify-setup: confirma com um código, devolve os códigos de recuperação e uma sessão nova (a ativação derrubou a em uso).
@@ -515,7 +535,7 @@ pub async fn verify_setup(State(e): State<Estado>, SessaoEnrolamento(s): SessaoE
     let usuario = s.usuario();
     let mut resultado = confirmar_setup(&e, &usuario, &codigo).await.map_err(responder_2fa)?;
     let sessao = login::emitir_sessao_para_usuario(&e, &usuario).await.map_err(responder_2fa)?;
-    // O aviso por e-mail ("2FA ativado") entra com o envio de e-mail (fase 7).
+    avisar(&e, usuario.clone(), "ativado");
     if let Value::Object(m) = &mut resultado {
         m.insert("token".into(), sessao["token"].clone());
         m.insert("expiresIn".into(), sessao["expiresIn"].clone());
@@ -535,8 +555,10 @@ pub async fn disable(State(e): State<Estado>, SessaoNormal(s): SessaoNormal, b: 
             consumir_backup_code(&e, &usuario, &b).await.map(|_| ())
         } else if let Some(c) = codigo {
             verificar_codigo(&e, &usuario, &c).await
-        } else if c.get("challengeId").and_then(|v| v.as_str()).is_some() && c.get("codigoEmail").and_then(|v| v.as_str()).is_some() {
-            Err(Dom::nao_portado("conferência do código de e-mail"))
+        } else if let (Some(id), Some(ce)) = (c.get("challengeId").and_then(|v| v.as_str()), c.get("codigoEmail").and_then(|v| v.as_str())) {
+            // Perdeu o celular e os códigos: a sessão aberta (senha) + o código novo do e-mail bastam.
+            let (uid, _) = codigoemail::verificar(&e, id, ce, None).await?;
+            if uid.to_string() == usuario { Ok(()) } else { Err(Dom::novo("CODIGO_INVALIDO")) }
         } else {
             Err(Dom::novo("CODIGO_AUSENTE"))
         }
@@ -544,7 +566,7 @@ pub async fn disable(State(e): State<Estado>, SessaoNormal(s): SessaoNormal, b: 
     .await;
     feito.map_err(responder_2fa)?;
     desativar(&e, &usuario).await.map_err(responder_2fa)?;
-    // O aviso por e-mail ("2FA desativado") entra com o envio de e-mail (fase 7).
+    avisar(&e, usuario.clone(), "desativado");
     Ok(Json(json!({ "ativo": false, "message": "2FA desativado." })))
 }
 

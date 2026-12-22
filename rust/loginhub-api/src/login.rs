@@ -1,15 +1,14 @@
 //! Login por e-mail e senha, sessão (emitir, renovar, encerrar, piso), delegação para o bot e link de senha: porte do
 //! `AuthController` e do `AuthService`.
 //!
-//! Portado aqui: o login da conta de e-mail (senha + 2FA TOTP/recuperação), a sessão master, refresh, logout, piso de sessão,
-//! delegação e setup-password. Ainda NÃO portado e respondendo 501 (`Dom::nao_portado`): conta de CPF (vagas, liberação,
-//! confiança, QR), código de artista, código de login por e-mail e o desafio por e-mail, que dependem de aparelhos e do
-//! envio de e-mail (fases 4b, 4c e 7 do MIGRACAO.md).
+//! Portado aqui: o login da conta de e-mail e de CPF (senha, 2FA TOTP e de recuperação, código de e-mail, código de artista, vagas,
+//! liberação e QR), a sessão master, refresh, logout, piso de sessão, delegação e setup-password. O que depende de WebAuthn
+//! (aprovar o QR e entrar pela biometria) é a fase 5.
 
 use crate::{
     aparelho::{self, eh_conta_de_cpf, tipo_da_lista, tipo_liberavel, AparelhoDoLogin, ContaDeAparelho},
     auth::hex,
-    bloqueio,
+    bloqueio, codigoartista, codigoemail,
     doisfatores,
     erro::{resposta_nao_portado, ApiErro, Dom},
     jwt::{self, mapa},
@@ -274,6 +273,13 @@ fn emitir_token_de_enrolamento(e: &Estado, u: &Usuario) -> Result<Value, Dom> {
 
 // ------------------------------------------------------------------ login
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Via {
+    Senha,
+    Codigo,
+    Artista,
+}
+
 pub struct Navegador {
     pub user_agent: Option<String>,
     pub mobile: Option<String>,
@@ -358,7 +364,7 @@ async fn login_por_liberacao(e: &Estado, u: &Usuario, ap: &AparelhoDoLogin, chav
             return Err(Dom::novo("USE_BIOMETRIA"));
         }
     }
-    let pedido = liberacao::pedir(&e.pg, u.id, u.app_id.unwrap_or(0), ap).await?;
+    let pedido = liberacao::pedir(&e.pg, u.id, &u.nome, &u.email, u.app_id.unwrap_or(0), ap).await?;
     if pedido.liberado {
         // Liberado enquanto o aparelho não perguntava (a pessoa fechou a tela): entra direto.
         let por = liberacao::consumir(&e.pg, Some(&pedido.id), u.id, ap.id.as_deref()).await?;
@@ -368,7 +374,7 @@ async fn login_por_liberacao(e: &Estado, u: &Usuario, ap: &AparelhoDoLogin, chav
 }
 
 /// Do primeiro fator provado em diante: aparelho, 2FA e sessão. Ainda NÃO portados: o código de artista e o código de login por e-mail (4c).
-async fn concluir_login(e: &Estado, u: &Usuario, dados: &Value, ip: &str, nav: &Navegador) -> Result<Value, Dom> {
+async fn concluir_login(e: &Estado, u: &Usuario, dados: &Value, ip: &str, nav: &Navegador, via: Via) -> Result<Value, Dom> {
     // A vaga sai do navegador que fez o pedido, não do nome que o app manda; Telegram e cofre só com a chave e o Origin já conferidos.
     let nome_do_app = dados.get("aparelho_nome").and_then(|n| n.as_str());
     let tipo = if nav.telegram { "telegram" } else if nav.cofre { "cofre" } else { aparelho::tipo_de(nav.user_agent.as_deref(), nav.mobile.as_deref(), nome_do_app) };
@@ -376,8 +382,12 @@ async fn concluir_login(e: &Estado, u: &Usuario, dados: &Value, ip: &str, nav: &
     let confianca = dados.get("aparelho_confianca").and_then(|c| c.as_str());
     let cpf = eh_conta_de_cpf(&u.email);
 
+    // Código de artista: a conta de e-mail do app com `login_por_codigo` passa pelo MESMO caminho da liberação (o código no lugar do CPF).
+    if via == Via::Artista && !(u.liberacao_aparelho && tipo_liberavel(tipo)) {
+        return Err(Dom::novo("CODIGO_INVALIDO"));
+    }
     // Liberação pelo hub: em app com `liberacao_aparelho`, a conta de CPF no celular, no computador e no Telegram não usa código nem vaga.
-    if u.liberacao_aparelho && cpf && tipo_liberavel(tipo) {
+    if u.liberacao_aparelho && (cpf || via == Via::Artista) && tipo_liberavel(tipo) {
         // Computador só pelo app instalado: o navegador nem abre pedido.
         if tipo == "computador" && u.computador_so_app && dados.get("aparelho_app").and_then(|a| a.as_str()) != Some("desktop") {
             aparelho::registrar(&e.pg, aparelho::Evento { app_id: u.app_id.unwrap_or(0), usuario_id: Some(u.id), conta: Some(&u.email), evento: "recusado", aparelho: Some(&ap), detalhe: Some("computador fora do app instalado") }).await;
@@ -413,8 +423,20 @@ async fn concluir_login(e: &Estado, u: &Usuario, dados: &Value, ip: &str, nav: &
     match estado {
         "desafio" => emitir_challenge(e, &u.id.to_string(), &app_texto(u), Some(&ap)),
         "enrolar" => emitir_token_de_enrolamento(e, u),
-        // Conta de e-mail sem autenticador prova a caixa de entrada depois da senha: ainda não portado (4c).
-        _ if !cpf => Err(Dom::nao_portado("código de login enviado por e-mail")),
+        // Conta de e-mail sem autenticador prova a caixa de entrada depois da senha (quem chegou pelo código de e-mail já provou).
+        _ if via == Via::Senha && !cpf => {
+            let cid = codigoemail::emitir_para_conta(e, u.id, ip).await?;
+            let mut d = emitir_challenge(e, &u.id.to_string(), &app_texto(u), Some(&ap))?;
+            let claims = jwt::ler(segredo(e)?, d["challengeToken"].as_str().unwrap_or(""), false).map_err(|_| Dom::novo("ERRO_INTERNO"))?;
+            let mut novo = claims.as_object().cloned().unwrap_or_default();
+            novo.remove("iat");
+            novo.remove("exp");
+            novo.insert("met".into(), json!("email"));
+            novo.insert("cid".into(), json!(cid));
+            d["challengeToken"] = json!(jwt::assinar(segredo(e)?, novo, CHALLENGE_TTL_SEGUNDOS));
+            d["methods"] = json!(["email"]);
+            Ok(d)
+        }
         _ => {
             let apa = aparelho::prender(&e.pg, &conta_de(u), &ap).await?;
             emitir_sessao(e, u, SESSAO_TTL_SEGUNDOS, apa.as_deref()).await
@@ -478,7 +500,7 @@ async fn autenticar(e: &Estado, c: &Value, email: &str, senha: &str, ip: &str, n
     if exige_codigo(e, u.app_id).await? {
         return Err(Dom::novo("USE_O_CODIGO"));
     }
-    concluir_login(e, u, c, ip, nav).await
+    concluir_login(e, u, c, ip, nav, Via::Senha).await
 }
 
 fn chave_do_login(c: &Value, peer: SocketAddr) -> String {
@@ -588,6 +610,159 @@ async fn responder_login(e: &Estado, d: Dom, c: &Value, ip: &str, app_num: i32) 
     }
 }
 
+// ------------------------------------------------------------------ código de artista e código de e-mail
+
+fn navegador_simples(h: &HeaderMap) -> Navegador {
+    let cab = |n: &str| h.get(n).and_then(|v| v.to_str().ok()).map(str::to_string);
+    Navegador { user_agent: cab("user-agent"), mobile: cab("sec-ch-ua-mobile"), telegram: false, cofre: false }
+}
+
+/// Login pelo código de acesso do artista: o código identifica a conta; quem decide é a liberação do aparelho (o código sozinho não abre sessão).
+async fn entrar_por_codigo_de_artista(e: &Estado, c: &Value, ip: &str, nav: &Navegador) -> Result<Value, Dom> {
+    let achado = codigoartista::achar(e, c.get("codigo").and_then(|v| v.as_str())).await?.ok_or(Dom::novo("CODIGO_INVALIDO"))?;
+    let u = usuario_por_id(e, achado.usuario_id).await?.ok_or(Dom::novo("CODIGO_INVALIDO"))?;
+    if !exige_codigo(e, u.app_id).await? {
+        return Err(Dom::novo("CODIGO_INVALIDO"));
+    }
+    checar_conta(&u)?;
+    if !u.usa_login_hub {
+        return Err(Dom::novo("APP_NAO_AUTENTICA_NO_HUB"));
+    }
+    if achado.primeiro_uso {
+        codigoartista::marcar_uso(e, &achado.id).await?;
+    }
+    concluir_login(e, &u, c, ip, nav, Via::Artista).await
+}
+
+/// POST /auth/codigo-artista: aparelho novo abre o pedido de liberação (a mesma resposta `requires2FA` + `liberacao`) e o app pergunta em
+/// `/auth/qr/estado` até o admin liberar. Código inexistente, revogado ou vencido: 401 `CODIGO_INVALIDO`.
+pub async fn codigo_artista(State(e): State<Estado>, ConnectInfo(peer): ConnectInfo<SocketAddr>, h: HeaderMap, b: Bytes) -> Result<Json<Value>, ApiErro> {
+    use StatusCode as S;
+    let ip = ip_do_cliente(&h, peer);
+    e.limites.conferir(&limite::CODIGO_ARTISTA, &ip)?;
+    let c = corpo(&b);
+    let r = |s: S, corpo: Value| ApiErro::Resposta(s, corpo);
+    let Some(normal) = c.get("codigo").and_then(|v| v.as_str()).and_then(codigoartista::normalizar_codigo) else {
+        return Err(r(S::BAD_REQUEST, json!({ "error": "Dados incompletos", "message": "Informe o código de artista." })));
+    };
+    let app_num = app_id_ou_zero(c.get("app_id"));
+    let ident = format!("codigo:{}", &normal[..4]);
+    let erro_geral = || r(S::INTERNAL_SERVER_ERROR, json!({ "error": "Erro Interno", "message": "Erro ao processar o código." }));
+    if bloqueio::esta_bloqueado(&e.pg, app_num, &ip, Some(&ident)).await.map_err(|_| erro_geral())? {
+        return Err(responder_bloqueado());
+    }
+    match entrar_por_codigo_de_artista(&e, &c, &ip, &navegador_simples(&h)).await {
+        Ok(v) => Ok(Json(v)),
+        Err(d) => Err(match d.codigo {
+            "CODIGO_INVALIDO" => {
+                let novos = bloqueio::registrar_falha(&e.pg, app_num, &ip, Some(&ident), "senha").await.unwrap_or(0);
+                if novos > 0 {
+                    return Err(responder_bloqueado());
+                }
+                r(S::UNAUTHORIZED, json!({ "error": "CODIGO_INVALIDO", "message": "Código de artista incorreto ou vencido. Peça um novo à Astral Wave." }))
+            }
+            "APP_BLOQUEADO" => r(S::FORBIDDEN, json!({ "error": "Acesso Suspenso", "message": "Sua app está inativa. Contate o suporte." })),
+            "USUARIO_BLOQUEADO" => r(S::FORBIDDEN, json!({ "error": "Conta Inativa", "message": "Seu usuário foi desativado." })),
+            "USE_O_APP_DO_COMPUTADOR" => r(S::FORBIDDEN, json!({ "error": "USE_O_APP_DO_COMPUTADOR", "message": "No computador, o sistema só abre pelo aplicativo instalado." })),
+            "USE_BIOMETRIA" => r(S::FORBIDDEN, json!({ "error": "USE_BIOMETRIA", "message": "Neste celular você entra pela biometria. Toque em \"Entrar com biometria\"." })),
+            "LIBERACAO_LIMITE" => r(S::TOO_MANY_REQUESTS, json!({ "error": "LIBERACAO_LIMITE", "message": "Já há pedidos de liberação demais para esta conta. Aguarde a Astral Wave liberar ou recusar." })),
+            "APARELHO_EM_USO" | "APARELHO_DESCONHECIDO" => responder_aparelho(&d),
+            "NAO_PORTADO" => resposta_nao_portado(&d),
+            _ => {
+                eprintln!("[AuthController] codigoArtista: {}", d.codigo);
+                erro_geral()
+            }
+        }),
+    }
+}
+
+/// O app do pedido (`painel` aponta para o app do painel do hub; senão o `app_id` do corpo, e 0 vale como ausente).
+async fn app_do_pedido(e: &Estado, c: &Value) -> Result<Option<i32>, Dom> {
+    if c.get("painel") == Some(&Value::Bool(true)) {
+        return Ok(Some(id_do_painel(e).await?));
+    }
+    Ok(Some(app_id_ou_zero(c.get("app_id"))).filter(|a| *a != 0))
+}
+
+fn email_valido(e: &str) -> bool {
+    let t = e.trim();
+    let Some((l, d)) = t.split_once('@') else { return false };
+    e.len() <= 320 && (1..=64).contains(&l.chars().count()) && (1..=255).contains(&d.chars().count()) && !l.chars().chain(d.chars()).any(|c| c.is_whitespace() || c == '@')
+}
+
+/// POST /auth/email/start: pede o código de login por e-mail. Resposta idêntica exista a conta ou não (e barrado ou não pelo limite de reenvio).
+pub async fn email_start(State(e): State<Estado>, ConnectInfo(peer): ConnectInfo<SocketAddr>, h: HeaderMap, b: Bytes) -> Result<Json<Value>, ApiErro> {
+    use StatusCode as S;
+    let ip = ip_do_cliente(&h, peer);
+    e.limites.conferir(&limite::CODIGO_EMAIL_START, &ip)?;
+    let c = corpo(&b);
+    let Some(email) = c.get("email").and_then(|v| v.as_str()).filter(|v| email_valido(v)) else {
+        return Err(ApiErro::Resposta(S::BAD_REQUEST, json!({ "error": "Dados incompletos", "message": "Informe um e-mail válido." })));
+    };
+    let falha = || ApiErro::Resposta(S::INTERNAL_SERVER_ERROR, json!({ "error": "Erro Interno", "message": "Erro ao enviar o código." }));
+    let app = app_do_pedido(&e, &c).await.map_err(|_| falha())?;
+    if bloqueio::esta_bloqueado(&e.pg, app.unwrap_or(0), &ip, Some(email)).await.map_err(|_| falha())? {
+        return Err(responder_bloqueado());
+    }
+    Ok(Json(codigoemail::iniciar(&e, email.to_string(), ip, app)))
+}
+
+/// Login por código de e-mail: o código já foi conferido; a conta passa pelas mesmas recusas e pelo mesmo fim do login por senha.
+async fn login_com_codigo_email(e: &Estado, usuario_id: i32, c: &Value, ip: &str, nav: &Navegador) -> Result<Value, Dom> {
+    let u = usuario_por_id(e, usuario_id).await?.ok_or(Dom::novo("CODIGO_INVALIDO"))?;
+    checar_conta(&u)?;
+    if !u.usa_login_hub {
+        return Err(Dom::novo("APP_NAO_AUTENTICA_NO_HUB"));
+    }
+    if eh_conta_de_cpf(&u.email) {
+        return Err(Dom::novo("CODIGO_INVALIDO"));
+    }
+    if exige_codigo(e, u.app_id).await? {
+        return Err(Dom::novo("USE_O_CODIGO"));
+    }
+    concluir_login(e, &u, c, ip, nav, Via::Codigo).await
+}
+
+/// POST /auth/email/verify: confere o código e segue o mesmo caminho do login por senha.
+pub async fn email_verify(State(e): State<Estado>, ConnectInfo(peer): ConnectInfo<SocketAddr>, h: HeaderMap, b: Bytes) -> Result<Json<Value>, ApiErro> {
+    use StatusCode as S;
+    let ip = ip_do_cliente(&h, peer);
+    let c = corpo(&b);
+    let chave = c.get("challengeId").and_then(|v| v.as_str()).map(|s| format!("c:{}", s.chars().take(40).collect::<String>())).unwrap_or_else(|| ip.clone());
+    e.limites.conferir(&limite::CODIGO_EMAIL_VERIFY, &chave)?;
+    let r = |s: S, corpo: Value| ApiErro::Resposta(s, corpo);
+    let (Some(challenge), Some(codigo)) = (c.get("challengeId").and_then(|v| v.as_str()), c.get("code").and_then(|v| v.as_str())) else {
+        return Err(r(S::BAD_REQUEST, json!({ "error": "Dados incompletos", "message": "Informe o código recebido." })));
+    };
+    let fluxo = async {
+        let app = app_do_pedido(&e, &c).await?;
+        let (uid, resolvido) = codigoemail::verificar(&e, challenge, codigo.trim(), app).await?;
+        if bloqueio::esta_bloqueado(&e.pg, resolvido.app_id.unwrap_or(0), &ip, Some(&resolvido.email)).await? {
+            return Ok::<Option<Value>, Dom>(None);
+        }
+        let sessao = login_com_codigo_email(&e, uid, &c, &ip, &navegador_simples(&h)).await?;
+        bloqueio::registrar_sucesso(&e.pg, resolvido.app_id.unwrap_or(0), &ip, Some(&resolvido.email)).await?;
+        Ok(Some(sessao))
+    };
+    match fluxo.await {
+        Ok(Some(v)) => Ok(Json(v)),
+        Ok(None) => Err(responder_bloqueado()),
+        Err(d) => Err(match d.codigo {
+            "CODIGO_INVALIDO" => r(S::UNAUTHORIZED, json!({ "error": "CODIGO_INVALIDO", "message": "Código inválido ou expirado. Peça um novo." })),
+            "AMBIGUOUS_EMAIL" => r(S::CONFLICT, json!({ "error": "AMBIGUOUS_EMAIL", "message": "Este e-mail está vinculado a mais de um aplicativo. Selecione qual deseja acessar.", "availableApps": d.extra.as_ref().and_then(|x| x.get("availableApps")).cloned().unwrap_or_else(|| json!([])) })),
+            "APP_BLOQUEADO" => r(S::FORBIDDEN, json!({ "error": "Acesso Suspenso", "message": "Sua app está inativa. Contate o suporte." })),
+            "USUARIO_BLOQUEADO" => r(S::FORBIDDEN, json!({ "error": "Conta Inativa", "message": "Seu usuário foi desativado." })),
+            "APP_NAO_AUTENTICA_NO_HUB" => r(S::FORBIDDEN, json!({ "error": "APP_NAO_AUTENTICA_NO_HUB", "message": "Este aplicativo nao usa o login do LoginHUB. Entre pelo proprio aplicativo." })),
+            "APARELHO_EM_USO" | "APARELHO_DESCONHECIDO" => responder_aparelho(&d),
+            "NAO_PORTADO" => resposta_nao_portado(&d),
+            _ => {
+                eprintln!("[AuthController] emailVerify: {}", d.codigo);
+                r(S::INTERNAL_SERVER_ERROR, json!({ "error": "Erro Interno", "message": "Erro ao processar login." }))
+            }
+        }),
+    }
+}
+
 // ------------------------------------------------------------------ 2FA: troca do desafio por sessão
 
 /// Segunda etapa: troca o desafio por sessão de verdade, com código do autenticador ou de recuperação. O estado da conta é
@@ -605,7 +780,14 @@ pub async fn verificar_segundo_fator(e: &Estado, desafio: &str, codigo: Option<&
         Some("qr") => vinculo::consumir_aprovacao(&e.pg, texto("qid").as_deref(), sub_n).await?,
         // Liberação do aparelho pelo admin: o aparelho só pergunta.
         Some("liberacao") => por_liberacao = liberacao::consumir(&e.pg, texto("lid").as_deref(), sub_n, texto("apa").as_deref()).await?,
-        Some("email") => return Err(Dom::nao_portado("desafio por código de e-mail")),
+        // Desafio de código de e-mail: só vale o código, e tem de ser o desta conta.
+        Some("email") => {
+            let (Some(cid), Some(c)) = (texto("cid"), codigo) else { return Err(Dom::novo("CODIGO_AUSENTE")) };
+            let (uid, _) = codigoemail::verificar(e, &cid, c.trim(), None).await?;
+            if uid != sub_n {
+                return Err(Dom::novo("CODIGO_INVALIDO"));
+            }
+        }
         _ => {
             if let Some(b) = backup {
                 doisfatores::consumir_backup_code(e, &sub, b).await?;

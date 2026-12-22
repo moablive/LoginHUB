@@ -1,7 +1,7 @@
 //! Liberação do aparelho pelo hub (porte do lado do LOGIN do `LiberacaoService`, db/031 a db/033): CPF + senha num aparelho novo
 //! abrem um pedido; um admin do app libera ou recusa; o aparelho pergunta em `/auth/qr/estado` e troca o pedido liberado,
 //! UMA vez, por sessão e pela chave do aparelho. O lado do admin (listar, liberar, recusar, remover) entra na fase 6, e o aviso
-//! por webhook ao app (`LOGIN_LIBERACAO_WEBHOOKS`, só o app 2) na fase 7.
+//! por webhook ao app (`LOGIN_LIBERACAO_WEBHOOKS`, só o app 2) sai por `webhook.rs`.
 
 use crate::{
     aparelho::{chave_de_confianca_valida, hash_da_confianca, igual_texto, tipo_da_lista, AparelhoDoLogin},
@@ -20,7 +20,7 @@ pub struct Pedido {
 
 /// CPF + senha certos num aparelho não confiável: devolve o pedido aberto DESTE aparelho (ou um novo) e se já foi liberado.
 /// Recusado não volta: o próximo login abre outro.
-pub async fn pedir(pg: &PgPool, conta_id: i32, app_id: i32, aparelho: &AparelhoDoLogin) -> Result<Pedido, Dom> {
+pub async fn pedir(pg: &PgPool, conta_id: i32, conta_nome: &str, conta_login: &str, app_id: i32, aparelho: &AparelhoDoLogin) -> Result<Pedido, Dom> {
     let Some(aparelho_id) = aparelho.id.as_deref() else { return Err(Dom::novo("APARELHO_DESCONHECIDO")) };
     let aberto = sqlx::query(
         "SELECT id::text AS id, aprovado_em IS NOT NULL AS liberado, GREATEST(1, floor(extract(epoch FROM (expira_em - (now() AT TIME ZONE 'utc'))))::bigint) AS resta
@@ -45,9 +45,10 @@ pub async fn pedir(pg: &PgPool, conta_id: i32, app_id: i32, aparelho: &AparelhoD
     if abertos >= MAX_ABERTOS_POR_CONTA {
         return Err(Dom::novo("LIBERACAO_LIMITE"));
     }
-    let id: String = sqlx::query_scalar(
+    let (id, agora_iso): (String, String) = sqlx::query_as(
         "INSERT INTO liberacoes_aparelho (id, usuario_id, app_id, aparelho_id, aparelho_nome, tipo, ip, expira_em)
-         VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, (now() AT TIME ZONE 'utc') + make_interval(secs => $7)) RETURNING id::text",
+         VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, (now() AT TIME ZONE 'utc') + make_interval(secs => $7))
+         RETURNING id::text, to_char(criado_em, 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')",
     )
     .bind(conta_id)
     .bind(app_id)
@@ -63,6 +64,10 @@ pub async fn pedir(pg: &PgPool, conta_id: i32, app_id: i32, aparelho: &AparelhoD
     tokio::spawn(async move {
         let _ = sqlx::query("DELETE FROM liberacoes_aparelho WHERE expira_em < (now() AT TIME ZONE 'utc') - interval '90 days'").execute(&pg2).await;
     });
+    crate::webhook::liberacao(app_id, serde_json::json!({
+        "id": id, "appId": app_id, "usuarioId": conta_id, "nome": conta_nome, "login": conta_login, "aparelhoNome": aparelho.nome,
+        "tipo": aparelho.tipo, "ip": aparelho.ip, "criadoEm": agora_iso,
+    }));
     Ok(Pedido { id, liberado: false, expires_in: PEDIDO_TTL_S })
 }
 

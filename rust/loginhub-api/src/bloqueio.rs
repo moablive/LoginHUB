@@ -1,8 +1,8 @@
 //! Lista negra do login (porte de `BloqueioService`): 3 falhas do mesmo IP ou 10 da mesma conta em 1 h bloqueiam, por app.
 //! O bloqueio não expira: sai só pelo "Liberar" do app. A contagem sem bloqueio zera no acerto e depois de 1 h parada.
-//! O aviso por webhook ao app dono (`avisarApp`) ainda não foi portado: o bloqueio vale e vai para o log.
+//! O app dono é avisado por webhook (`webhook.rs`).
 
-use crate::{erro::Dom, jwt, Estado};
+use crate::{erro::Dom, jwt, webhook, Estado};
 use sqlx::{PgPool, Row};
 
 pub const LIMITE_POR_IP: i32 = 3;
@@ -115,7 +115,9 @@ pub async fn registrar_falha(pg: &PgPool, app_id: i32, ip: &str, email: Option<&
             "UPDATE login_bloqueios SET tentativas = tentativas + 1, ultima_tentativa = (now() AT TIME ZONE 'utc'), detalhe = $4, origem = $5,
                     bloqueado_em = CASE WHEN tentativas + 1 >= $6 THEN (now() AT TIME ZONE 'utc') ELSE NULL END
              WHERE app_id = $1 AND tipo = $2 AND alvo = $3 AND liberado_em IS NULL AND bloqueado_em IS NULL
-             RETURNING tentativas, bloqueado_em IS NOT NULL AS bloqueou",
+             RETURNING id, tentativas, detalhe, origem, bloqueado_em IS NOT NULL AS bloqueou,
+                       to_char(janela_inicio, 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') AS janela, to_char(ultima_tentativa, 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') AS ultima,
+                       to_char(bloqueado_em, 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') AS bloqueado, to_char(liberado_em, 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') AS liberado, liberado_por",
         )
         .bind(app_id)
         .bind(tipo.nome())
@@ -129,6 +131,12 @@ pub async fn registrar_falha(pg: &PgPool, app_id: i32, ip: &str, email: Option<&
             if l.get::<bool, _>("bloqueou") {
                 novos += 1;
                 eprintln!("[bloqueio] app {app_id}: {} {alvo} bloqueado após {} falhas ({origem}).", tipo.nome(), l.get::<i32, _>("tentativas"));
+                webhook::bloqueio(app_id, serde_json::json!({
+                    "id": l.get::<i32, _>("id"), "appId": app_id, "tipo": tipo.nome(), "alvo": alvo, "detalhe": l.get::<Option<String>, _>("detalhe"),
+                    "origem": l.get::<String, _>("origem"), "tentativas": l.get::<i32, _>("tentativas"), "janelaInicio": l.get::<Option<String>, _>("janela"),
+                    "ultimaTentativa": l.get::<Option<String>, _>("ultima"), "bloqueadoEm": l.get::<Option<String>, _>("bloqueado"),
+                    "liberadoEm": l.get::<Option<String>, _>("liberado"), "liberadoPor": l.get::<Option<String>, _>("liberado_por"),
+                }));
             }
         }
     }
