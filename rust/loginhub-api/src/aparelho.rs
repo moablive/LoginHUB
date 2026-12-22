@@ -1,11 +1,12 @@
 //! Aparelhos da conta no login (porte de `AparelhoService`): a vaga pelo navegador, o registro de entradas, o
 //! soltar de quem estava no mesmo aparelho, a validade da sessão por aparelho e o logout.
 //!
-//! Conta de e-mail não fica presa a aparelho: o login só entra no registro. A conta de CPF (vagas, liberação, confiança, QR)
-//! ainda não foi portada e responde 501 (`Dom::nao_portado`), nunca um acerto silencioso.
+//! Conta de e-mail não fica presa a aparelho: o login só entra no registro. A conta de CPF tem vagas (celular, segundo
+//! celular do motorista, computador, Telegram, cofre): quem a ocupa recusa os outros aparelhos do mesmo tipo.
 
 use crate::erro::Dom;
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Row};
 use std::sync::atomic::{AtomicI64, Ordering};
 
@@ -110,15 +111,209 @@ pub async fn registrar(pg: &PgPool, e: Evento<'_>) {
     }
 }
 
-/// O aparelho da conta de e-mail entra no registro e o navegador passa a ser desta conta: CPF preso a ele sai (`prender`).
-/// Devolve o id a pôr no token (`apa`); conta de e-mail nunca tem.
-pub async fn prender(pg: &PgPool, user_id: i32, email: &str, app_id: i32, aparelho: &AparelhoDoLogin) -> Result<Option<String>, Dom> {
-    if eh_conta_de_cpf(email) {
-        return Err(Dom::nao_portado("vagas de aparelho da conta de CPF"));
+/// Computador (e cofre) parado por este tempo: a vaga passa para outro aparelho.
+const COMPUTADOR_EXPIRA_HORAS: i64 = 12;
+
+/// Vaga que expira (computador e cofre do hub) e vaga livre (Telegram: o bot novo assume sem recusa).
+fn vaga_expira(tipo: &str) -> bool {
+    tipo == "computador" || tipo == "cofre"
+}
+
+fn vaga_livre(tipo: &str) -> bool {
+    tipo == "telegram"
+}
+
+fn nome_da_vaga(tipo: &str) -> &'static str {
+    match tipo {
+        "celular" => "celular",
+        "celular2" => "segundo celular",
+        "computador" => "computador",
+        "telegram" => "Telegram",
+        "cofre" => "cofre do LoginHUB",
+        _ => "aparelho",
     }
-    registrar(pg, Evento { app_id, usuario_id: Some(user_id), conta: Some(email), evento: "entrou", aparelho: Some(aparelho), detalhe: Some("conta de e-mail (não fica presa)") }).await;
-    soltar_outros_no_mesmo_aparelho(pg, user_id, app_id, aparelho).await?;
-    Ok(None)
+}
+
+/// Vagas que passam pela liberação do admin: celular, segundo celular, computador e o Telegram do bot. O cofre, não.
+pub fn tipo_liberavel(tipo: &str) -> bool {
+    matches!(tipo, "celular" | "celular2" | "computador" | "telegram")
+}
+
+/// Na lista de liberados o segundo celular do motorista é só "celular": não há vaga, há aparelhos.
+pub fn tipo_da_lista(tipo: &str) -> &'static str {
+    match tipo {
+        "computador" => "computador",
+        "telegram" => "telegram",
+        _ => "celular",
+    }
+}
+
+pub fn hash_da_confianca(chave: &str) -> String {
+    crate::auth::hex(&Sha256::digest(chave.as_bytes()))
+}
+
+/// Chave de aparelho confiável: 43 caracteres base64url (32 bytes sorteados).
+pub fn chave_de_confianca_valida(c: &str) -> bool {
+    c.len() == 43 && c.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+struct Preso {
+    aparelho_id: String,
+    aparelho_nome: Option<String>,
+    ip: Option<String>,
+    confianca_hash: Option<String>,
+    parado_ha_s: i64,
+}
+
+async fn preso(pg: &PgPool, usuario_id: i32, tipo: &str) -> Result<Option<Preso>, Dom> {
+    let l = sqlx::query(
+        "SELECT aparelho_id, aparelho_nome, ip, confianca_hash, floor(extract(epoch FROM ((now() AT TIME ZONE 'utc') - ultimo_acesso)))::bigint AS parado
+         FROM usuarios_aparelho WHERE usuario_id = $1 AND tipo = $2",
+    )
+    .bind(usuario_id)
+    .bind(tipo)
+    .fetch_optional(pg)
+    .await?;
+    Ok(l.map(|l| Preso { aparelho_id: l.get("aparelho_id"), aparelho_nome: l.get("aparelho_nome"), ip: l.get("ip"), confianca_hash: l.get("confianca_hash"), parado_ha_s: l.get("parado") }))
+}
+
+fn expirado(p: &Preso, tipo: &str) -> bool {
+    vaga_expira(tipo) && p.parado_ha_s > COMPUTADOR_EXPIRA_HORAS * 3600
+}
+
+/// Recusa registrada e erro `APARELHO_EM_USO` com o nome do aparelho que ocupa a vaga.
+async fn recusar(pg: &PgPool, u: &ContaDeAparelho<'_>, aparelho: &AparelhoDoLogin, p: Option<&Preso>) -> Dom {
+    let onde = p.and_then(|p| p.aparelho_nome.clone()).unwrap_or_else(|| format!("outro {}", nome_da_vaga(&aparelho.tipo)));
+    let detalhe = format!("vaga de {} ocupada: {}", nome_da_vaga(&aparelho.tipo), onde);
+    registrar(pg, Evento { app_id: u.app_id, usuario_id: Some(u.id), conta: Some(u.email), evento: "recusado", aparelho: Some(aparelho), detalhe: Some(&detalhe) }).await;
+    Dom::com("APARELHO_EM_USO", serde_json::json!({ "aparelhoNome": p.and_then(|p| p.aparelho_nome.clone()), "tipo": aparelho.tipo }))
+}
+
+/// A conta como os serviços de aparelho a enxergam.
+pub struct ContaDeAparelho<'a> {
+    pub id: i32,
+    pub email: &'a str,
+    pub app_id: i32,
+}
+
+/// Segundo celular do motorista: com o 1º ocupado por OUTRO aparelho, o celular novo cai na vaga `celular2` se ela estiver livre ou for dele.
+async fn escolher_vaga_do_celular(pg: &PgPool, u: &ContaDeAparelho<'_>, aparelho: &mut AparelhoDoLogin) -> Result<(), Dom> {
+    let Some(id) = aparelho.id.clone().filter(|_| aparelho.tipo == "celular" && eh_conta_de_cpf(u.email)) else { return Ok(()) };
+    let Some(primeiro) = preso(pg, u.id, "celular").await? else { return Ok(()) };
+    if primeiro.aparelho_id == id {
+        return Ok(());
+    }
+    let nivel: Option<String> = sqlx::query_scalar("SELECT n.nome FROM usuarios x JOIN niveis_acesso n ON n.id = x.nivel_acesso_id WHERE x.id = $1").bind(u.id).fetch_optional(pg).await?;
+    if nivel.map(|n| n.to_lowercase() != "motorista").unwrap_or(true) {
+        return Ok(());
+    }
+    let segundo = preso(pg, u.id, "celular2").await?;
+    if segundo.map(|s| s.aparelho_id == id).unwrap_or(true) {
+        aparelho.tipo = "celular2".into();
+    }
+    Ok(())
+}
+
+/// Pode este aparelho entrar nesta conta? `APARELHO_EM_USO` (com o nome de quem ocupa) ou `APARELHO_DESCONHECIDO` (app velho, sem id).
+/// Conta de e-mail passa sempre. Pode trocar a vaga do celular para `celular2`.
+pub async fn conferir(pg: &PgPool, u: &ContaDeAparelho<'_>, aparelho: &mut AparelhoDoLogin) -> Result<(), Dom> {
+    if !eh_conta_de_cpf(u.email) {
+        return Ok(());
+    }
+    if aparelho.id.is_none() {
+        registrar(pg, Evento { app_id: u.app_id, usuario_id: Some(u.id), conta: Some(u.email), evento: "recusado", aparelho: Some(aparelho), detalhe: Some("app sem id de aparelho") }).await;
+        return Err(Dom::novo("APARELHO_DESCONHECIDO"));
+    }
+    escolher_vaga_do_celular(pg, u, aparelho).await?;
+    let p = preso(pg, u.id, &aparelho.tipo).await?;
+    if let Some(p) = &p {
+        if Some(&p.aparelho_id) != aparelho.id.as_ref() && !expirado(p, &aparelho.tipo) && !vaga_livre(&aparelho.tipo) {
+            return Err(recusar(pg, u, aparelho, Some(p)).await);
+        }
+    }
+    Ok(())
+}
+
+/// Login completo: ocupa a vaga (ou renova a do mesmo aparelho) e registra. Devolve o id a pôr no token (`apa`); conta de e-mail não tem.
+pub async fn prender(pg: &PgPool, u: &ContaDeAparelho<'_>, aparelho: &AparelhoDoLogin) -> Result<Option<String>, Dom> {
+    if !eh_conta_de_cpf(u.email) {
+        // Conta de e-mail não fica presa, mas o login entra no registro; o navegador agora é desta conta: CPF preso a ele sai.
+        registrar(pg, Evento { app_id: u.app_id, usuario_id: Some(u.id), conta: Some(u.email), evento: "entrou", aparelho: Some(aparelho), detalhe: Some("conta de e-mail (não fica presa)") }).await;
+        soltar_outros_no_mesmo_aparelho(pg, u.id, u.app_id, aparelho).await?;
+        return Ok(None);
+    }
+    let Some(id) = aparelho.id.as_deref() else { return Ok(None) };
+    let anterior = preso(pg, u.id, &aparelho.tipo).await?;
+    // O próprio insert decide: RETURNING vazio ⟺ vaga de outro aparelho (ou computador não expirado) ⟹ recusa, sem janela entre gravar e conferir.
+    let condicao = if vaga_livre(&aparelho.tipo) {
+        String::new()
+    } else if vaga_expira(&aparelho.tipo) {
+        format!(" WHERE usuarios_aparelho.aparelho_id = $5 OR usuarios_aparelho.ultimo_acesso < (now() AT TIME ZONE 'utc') - make_interval(hours => {COMPUTADOR_EXPIRA_HORAS}::int)")
+    } else {
+        " WHERE usuarios_aparelho.aparelho_id = $5".to_string()
+    };
+    let sql = format!(
+        "INSERT INTO usuarios_aparelho (usuario_id, tipo, app_id, aparelho_id, aparelho_nome, ip, desde, ultimo_acesso)
+         VALUES ($1, $2, $3, $5, $4, $6, (now() AT TIME ZONE 'utc'), (now() AT TIME ZONE 'utc'))
+         ON CONFLICT (usuario_id, tipo) DO UPDATE SET app_id = $3, aparelho_id = $5, aparelho_nome = $4, ip = $6, ultimo_acesso = (now() AT TIME ZONE 'utc'),
+           desde = CASE WHEN usuarios_aparelho.aparelho_id = excluded.aparelho_id THEN usuarios_aparelho.desde ELSE excluded.desde END,
+           confianca_hash = CASE WHEN usuarios_aparelho.aparelho_id = excluded.aparelho_id THEN usuarios_aparelho.confianca_hash ELSE NULL END{condicao}
+         RETURNING aparelho_id"
+    );
+    let gravou = sqlx::query(&sql).bind(u.id).bind(&aparelho.tipo).bind(u.app_id).bind(&aparelho.nome).bind(id).bind(&aparelho.ip).fetch_optional(pg).await?;
+    if gravou.is_none() {
+        let atual = preso(pg, u.id, &aparelho.tipo).await?;
+        return Err(recusar(pg, u, aparelho, atual.as_ref()).await);
+    }
+    if let Some(a) = anterior.as_ref().filter(|a| a.aparelho_id != id) {
+        let nome = aparelho.nome.clone().unwrap_or_else(|| "outro aparelho".into());
+        let detalhe = if vaga_livre(&aparelho.tipo) {
+            format!("{} trocado — vaga passou para {}", nome_da_vaga(&aparelho.tipo), aparelho.nome.clone().unwrap_or_else(|| "outro Telegram".into()))
+        } else {
+            format!("{} parado há mais de {COMPUTADOR_EXPIRA_HORAS} h — vaga passou para {nome}", nome_da_vaga(&aparelho.tipo))
+        };
+        let saiu = AparelhoDoLogin { id: Some(a.aparelho_id.clone()), nome: a.aparelho_nome.clone(), ip: a.ip.clone(), tipo: aparelho.tipo.clone() };
+        registrar(pg, Evento { app_id: u.app_id, usuario_id: Some(u.id), conta: Some(u.email), evento: "saiu", aparelho: Some(&saiu), detalhe: Some(&detalhe) }).await;
+    }
+    // Mesmo aparelho preso na OUTRA vaga desta conta: sai, senão ele ocupa as duas e o celular de verdade é recusado.
+    sqlx::query("DELETE FROM usuarios_aparelho WHERE usuario_id = $1 AND aparelho_id = $2 AND tipo <> $3").bind(u.id).bind(id).bind(&aparelho.tipo).execute(pg).await?;
+    registrar(pg, Evento { app_id: u.app_id, usuario_id: Some(u.id), conta: Some(u.email), evento: "entrou", aparelho: Some(aparelho), detalhe: None }).await;
+    soltar_outros_no_mesmo_aparelho(pg, u.id, u.app_id, aparelho).await?;
+    Ok(Some(id.to_string()))
+}
+
+/// Aparelho confiável (db/021): já concluiu um login completo nesta conta, ocupa a vaga dela e apresenta a chave que o hub lhe deu.
+pub async fn confiavel(pg: &PgPool, u: &ContaDeAparelho<'_>, aparelho: &AparelhoDoLogin, chave: Option<&str>) -> Result<bool, Dom> {
+    let (Some(id), Some(chave)) = (aparelho.id.as_deref(), chave) else { return Ok(false) };
+    if !eh_conta_de_cpf(u.email) || vaga_livre(&aparelho.tipo) || !chave_de_confianca_valida(chave) {
+        return Ok(false);
+    }
+    let Some(p) = preso(pg, u.id, &aparelho.tipo).await? else { return Ok(false) };
+    let Some(h) = p.confianca_hash.filter(|h| h.len() == 64) else { return Ok(false) };
+    Ok(p.aparelho_id == id && igual_texto(&hash_da_confianca(chave), &h))
+}
+
+/// Registra o aparelho como confiável logo depois do login completo e devolve a chave, que sai UMA vez (aqui fica só o hash).
+pub async fn confiar(pg: &PgPool, u: &ContaDeAparelho<'_>, aparelho: &AparelhoDoLogin) -> Result<Option<String>, Dom> {
+    let Some(id) = aparelho.id.as_deref() else { return Ok(None) };
+    if !eh_conta_de_cpf(u.email) || vaga_livre(&aparelho.tipo) {
+        return Ok(None);
+    }
+    let mut b = [0u8; 32];
+    getrandom::fill(&mut b).map_err(|_| Dom::novo("ERRO_INTERNO"))?;
+    let chave = base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, b);
+    let marcou = sqlx::query("UPDATE usuarios_aparelho SET confianca_hash = $4 WHERE usuario_id = $1 AND tipo = $2 AND aparelho_id = $3 RETURNING usuario_id")
+        .bind(u.id)
+        .bind(&aparelho.tipo)
+        .bind(id)
+        .bind(hash_da_confianca(&chave))
+        .fetch_optional(pg)
+        .await?;
+    Ok(marcou.map(|_| chave))
+}
+
+pub fn igual_texto(a: &str, b: &str) -> bool {
+    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
 /// Aparelho compartilhado: quem conclui o login aqui substituiu a sessão de quem estava antes, no mesmo app e na mesma vaga.

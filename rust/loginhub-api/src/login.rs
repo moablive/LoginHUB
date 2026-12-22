@@ -7,13 +7,13 @@
 //! envio de e-mail (fases 4b, 4c e 7 do MIGRACAO.md).
 
 use crate::{
-    aparelho::{self, eh_conta_de_cpf, AparelhoDoLogin},
+    aparelho::{self, eh_conta_de_cpf, tipo_da_lista, tipo_liberavel, AparelhoDoLogin, ContaDeAparelho},
     auth::hex,
     bloqueio,
     doisfatores,
     erro::{resposta_nao_portado, ApiErro, Dom},
     jwt::{self, mapa},
-    limite,
+    liberacao, limite, vinculo,
     principal::{impressao_da_chave, MASTER_LOGIN_EMAIL, MASTER_SUB},
     Estado,
 };
@@ -138,12 +138,13 @@ pub struct Usuario {
     pub usa_login_hub: bool,
     pub aparelho_confiavel: bool,
     pub liberacao_aparelho: bool,
+    pub computador_so_app: bool,
     pub status: Option<String>,
     pub role_nome: Option<String>,
 }
 
 const SELECT_USUARIO: &str = "SELECT u.id, u.nome, u.email, u.senha_hash, u.app_id, a.nome AS app_nome, a.status AS app_status, a.usa_login_hub,
-        a.aparelho_confiavel, a.liberacao_aparelho, u.status, n.nome AS role_nome
+        a.aparelho_confiavel, a.liberacao_aparelho, a.computador_so_app, u.status, n.nome AS role_nome
     FROM usuarios u JOIN aplicativos a ON a.id = u.app_id JOIN niveis_acesso n ON n.id = u.nivel_acesso_id";
 
 fn usuario_da_linha(l: &sqlx::postgres::PgRow) -> Usuario {
@@ -158,6 +159,7 @@ fn usuario_da_linha(l: &sqlx::postgres::PgRow) -> Usuario {
         usa_login_hub: l.get("usa_login_hub"),
         aparelho_confiavel: l.get("aparelho_confiavel"),
         liberacao_aparelho: l.get("liberacao_aparelho"),
+        computador_so_app: l.get("computador_so_app"),
         status: l.get("status"),
         role_nome: l.get("role_nome"),
     }
@@ -250,16 +252,10 @@ fn checar_conta(u: &Usuario) -> Result<(), Dom> {
 
 /// Passe de etapa única para a verificação de 2FA. Não abre nenhuma rota.
 fn emitir_challenge(e: &Estado, usuario: &str, app_id: &str, aparelho: Option<&AparelhoDoLogin>) -> Result<Value, Dom> {
-    let mut claims = mapa(vec![("sub", json!(usuario)), ("app_id", json!(app_id)), ("action", json!("2fa-challenge"))]);
-    if let Some(a) = aparelho {
-        if let Some(id) = &a.id {
-            claims.insert("apa".into(), json!(id));
-        }
-        if let Some(n) = &a.nome {
-            claims.insert("apn".into(), json!(n));
-        }
-        claims.insert("apt".into(), json!(a.tipo));
-    }
+    let claims = match aparelho {
+        Some(a) => claims_do_aparelho(usuario, app_id, a),
+        None => mapa(vec![("sub", json!(usuario)), ("app_id", json!(app_id)), ("action", json!("2fa-challenge"))]),
+    };
     let token = jwt::assinar(segredo(e)?, claims, CHALLENGE_TTL_SEGUNDOS);
     Ok(json!({ "requires2FA": true, "challengeToken": token, "expiresIn": CHALLENGE_TTL_SEGUNDOS, "methods": ["totp", "backup"] }))
 }
@@ -285,22 +281,144 @@ pub struct Navegador {
     pub cofre: bool,
 }
 
-/// Do primeiro fator provado em diante: aparelho, 2FA e sessão. Só a conta de e-mail por senha está portada.
+fn conta_de(u: &Usuario) -> ContaDeAparelho<'_> {
+    ContaDeAparelho { id: u.id, email: &u.email, app_id: u.app_id.unwrap_or(0) }
+}
+
+fn app_texto(u: &Usuario) -> String {
+    u.app_id.map(|i| i.to_string()).unwrap_or_else(|| "0".into())
+}
+
+/// Desafio da aprovação por QR: o computador mostra o QR e o número; o celular vinculado aprova com a biometria e o computador troca o
+/// desafio por sessão em `/auth/qr/estado`.
+async fn emitir_challenge_qr(e: &Estado, u: &Usuario, ap: &AparelhoDoLogin) -> Result<Value, Dom> {
+    let qr = vinculo::criar_aprovacao(&e.pg, u.id, u.app_id.unwrap_or(0), ap).await?;
+    let mut claims = claims_do_aparelho(&u.id.to_string(), &app_texto(u), ap);
+    claims.insert("met".into(), json!("qr"));
+    claims.insert("qid".into(), json!(qr.id));
+    let token = jwt::assinar(segredo(e)?, claims, qr.expires_in + 30);
+    Ok(json!({ "requires2FA": true, "challengeToken": token, "expiresIn": qr.expires_in, "methods": ["qr"], "qr": { "url": qr.url, "numero": qr.numero, "expiresIn": qr.expires_in } }))
+}
+
+/// Desafio da liberação do aparelho: o aparelho mostra "esperando a liberação" e pergunta em `/auth/qr/estado`. O passe vive 30 min
+/// (o pedido, 24 h): vencido, o aparelho refaz CPF + senha e cai no MESMO pedido.
+fn emitir_challenge_liberacao(e: &Estado, u: &Usuario, ap: &AparelhoDoLogin, pedido: &liberacao::Pedido) -> Result<Value, Dom> {
+    let ttl = pedido.expires_in.min(1800);
+    let mut claims = claims_do_aparelho(&u.id.to_string(), &app_texto(u), ap);
+    claims.insert("met".into(), json!("liberacao"));
+    claims.insert("lid".into(), json!(pedido.id));
+    let token = jwt::assinar(segredo(e)?, claims, ttl);
+    Ok(json!({ "requires2FA": true, "challengeToken": token, "expiresIn": ttl, "methods": ["liberacao"], "liberacao": { "id": pedido.id, "expiresIn": pedido.expires_in } }))
+}
+
+fn claims_do_aparelho(usuario: &str, app: &str, ap: &AparelhoDoLogin) -> serde_json::Map<String, Value> {
+    let mut c = mapa(vec![("sub", json!(usuario)), ("app_id", json!(app)), ("action", json!("2fa-challenge"))]);
+    if let Some(id) = &ap.id {
+        c.insert("apa".into(), json!(id));
+    }
+    if let Some(n) = &ap.nome {
+        c.insert("apn".into(), json!(n));
+    }
+    c.insert("apt".into(), json!(ap.tipo));
+    c
+}
+
+/// Sessão de aparelho liberado: presa a ele (`apa`), sem vaga. Celular liberado sem biometria, em app com passkey: a tela cadastra antes de entrar.
+async fn sessao_liberada(e: &Estado, u: &Usuario, ap: &AparelhoDoLogin, chave_nova: Option<String>) -> Result<Value, Dom> {
+    let detalhe = if chave_nova.is_some() { "aparelho liberado agora" } else { "aparelho liberado" };
+    aparelho::registrar(&e.pg, aparelho::Evento { app_id: u.app_id.unwrap_or(0), usuario_id: Some(u.id), conta: Some(&u.email), evento: "entrou", aparelho: Some(ap), detalhe: Some(detalhe) }).await;
+    let mut sessao = emitir_sessao(e, u, SESSAO_TTL_SEGUNDOS, ap.id.as_deref()).await?;
+    if let Some(c) = chave_nova {
+        sessao["aparelho_confianca"] = json!(c);
+    }
+    if tipo_da_lista(&ap.tipo) == "celular" && !liberacao::tem_biometria(&e.pg, u.id, ap.id.as_deref()).await? && vinculo::passkey_disponivel(&e.pg, u.app_id).await {
+        sessao["aparelho_biometria"] = json!("cadastrar");
+    }
+    Ok(sessao)
+}
+
+/// Pedido liberado virando sessão: o aparelho entra na lista de liberados e recebe a chave dele, uma vez.
+async fn sessao_de_aparelho_recem_liberado(e: &Estado, u: &Usuario, ap: &AparelhoDoLogin, por: Option<&str>) -> Result<Value, Dom> {
+    let chave = liberacao::registrar_liberado(&e.pg, u.id, u.app_id.unwrap_or(0), ap, por).await?;
+    sessao_liberada(e, u, ap, Some(chave)).await
+}
+
+/// CPF + senha certos num aparelho de app com liberação (db/031 e db/032).
+async fn login_por_liberacao(e: &Estado, u: &Usuario, ap: &AparelhoDoLogin, chave: Option<&str>, refazer_biometria: bool) -> Result<Value, Dom> {
+    if ap.id.is_none() {
+        aparelho::registrar(&e.pg, aparelho::Evento { app_id: u.app_id.unwrap_or(0), usuario_id: Some(u.id), conta: Some(&u.email), evento: "recusado", aparelho: Some(ap), detalhe: Some("app sem id de aparelho") }).await;
+        return Err(Dom::novo("APARELHO_DESCONHECIDO"));
+    }
+    if liberacao::liberado(&e.pg, u.id, ap, chave).await? {
+        // Aparelho liberado com biometria: a senha sozinha não entra mais nele. Quem perdeu a biometria passa por uma liberação nova.
+        if !liberacao::tem_biometria(&e.pg, u.id, ap.id.as_deref()).await? {
+            return sessao_liberada(e, u, ap, None).await;
+        }
+        if !refazer_biometria {
+            return Err(Dom::novo("USE_BIOMETRIA"));
+        }
+    }
+    let pedido = liberacao::pedir(&e.pg, u.id, u.app_id.unwrap_or(0), ap).await?;
+    if pedido.liberado {
+        // Liberado enquanto o aparelho não perguntava (a pessoa fechou a tela): entra direto.
+        let por = liberacao::consumir(&e.pg, Some(&pedido.id), u.id, ap.id.as_deref()).await?;
+        return sessao_de_aparelho_recem_liberado(e, u, ap, por.as_deref()).await;
+    }
+    emitir_challenge_liberacao(e, u, ap, &pedido)
+}
+
+/// Do primeiro fator provado em diante: aparelho, 2FA e sessão. Ainda NÃO portados: o código de artista e o código de login por e-mail (4c).
 async fn concluir_login(e: &Estado, u: &Usuario, dados: &Value, ip: &str, nav: &Navegador) -> Result<Value, Dom> {
     // A vaga sai do navegador que fez o pedido, não do nome que o app manda; Telegram e cofre só com a chave e o Origin já conferidos.
     let nome_do_app = dados.get("aparelho_nome").and_then(|n| n.as_str());
     let tipo = if nav.telegram { "telegram" } else if nav.cofre { "cofre" } else { aparelho::tipo_de(nav.user_agent.as_deref(), nav.mobile.as_deref(), nome_do_app) };
-    let ap = aparelho::normalizar(dados.get("aparelho_id"), dados.get("aparelho_nome"), Some(ip), tipo);
+    let mut ap = aparelho::normalizar(dados.get("aparelho_id"), dados.get("aparelho_nome"), Some(ip), tipo);
+    let confianca = dados.get("aparelho_confianca").and_then(|c| c.as_str());
+    let cpf = eh_conta_de_cpf(&u.email);
 
-    if eh_conta_de_cpf(&u.email) {
-        return Err(Dom::nao_portado("login da conta de CPF (vagas, liberação e aprovação por QR)"));
+    // Liberação pelo hub: em app com `liberacao_aparelho`, a conta de CPF no celular, no computador e no Telegram não usa código nem vaga.
+    if u.liberacao_aparelho && cpf && tipo_liberavel(tipo) {
+        // Computador só pelo app instalado: o navegador nem abre pedido.
+        if tipo == "computador" && u.computador_so_app && dados.get("aparelho_app").and_then(|a| a.as_str()) != Some("desktop") {
+            aparelho::registrar(&e.pg, aparelho::Evento { app_id: u.app_id.unwrap_or(0), usuario_id: Some(u.id), conta: Some(&u.email), evento: "recusado", aparelho: Some(&ap), detalhe: Some("computador fora do app instalado") }).await;
+            return Err(Dom::novo("USE_O_APP_DO_COMPUTADOR"));
+        }
+        return login_por_liberacao(e, u, &ap, confianca, dados.get("refazer_biometria") == Some(&Value::Bool(true))).await;
     }
-    let app = u.app_id.map(|i| i.to_string()).unwrap_or_else(|| "0".into());
-    match doisfatores::estado_do_login(e, u.id).await? {
-        "desafio" => emitir_challenge(e, &u.id.to_string(), &app, Some(&ap)),
+
+    aparelho::conferir(&e.pg, &conta_de(u), &mut ap).await?;
+
+    // Vincular dispositivo: conta de CPF com o celular vinculado (ou de app que já virou) não usa mais o autenticador.
+    let (bio_ativa, bio_vinculada) = vinculo::biometria_ativa(&e.pg, u.id, &u.email, u.app_id).await?;
+    if bio_ativa {
+        if matches!(tipo, "celular" | "celular2" | "cofre") {
+            return Err(Dom::novo(if bio_vinculada { "USE_BIOMETRIA" } else { "SEM_VINCULO" }));
+        }
+        if !bio_vinculada {
+            return Err(Dom::novo("SEM_VINCULO"));
+        }
+        if tipo == "computador" && u.aparelho_confiavel && aparelho::confiavel(&e.pg, &conta_de(u), &ap, confianca).await? {
+            let apa = aparelho::prender(&e.pg, &conta_de(u), &ap).await?;
+            return emitir_sessao(e, u, SESSAO_TTL_SEGUNDOS, apa.as_deref()).await;
+        }
+        return emitir_challenge_qr(e, u, &ap).await;
+    }
+
+    let estado = doisfatores::estado_do_login(e, u.id).await?;
+    // Aparelho confiável: o que já concluiu um login completo nesta conta e apresenta a chave dele entra só com a senha (só com 2FA ativo).
+    if estado == "desafio" && u.aparelho_confiavel && aparelho::confiavel(&e.pg, &conta_de(u), &ap, confianca).await? {
+        let apa = aparelho::prender(&e.pg, &conta_de(u), &ap).await?;
+        return emitir_sessao(e, u, SESSAO_TTL_SEGUNDOS, apa.as_deref()).await;
+    }
+    match estado {
+        "desafio" => emitir_challenge(e, &u.id.to_string(), &app_texto(u), Some(&ap)),
         "enrolar" => emitir_token_de_enrolamento(e, u),
-        // Conta de e-mail sem autenticador prova a caixa de entrada depois da senha: ainda não portado.
-        _ => Err(Dom::nao_portado("código de login enviado por e-mail")),
+        // Conta de e-mail sem autenticador prova a caixa de entrada depois da senha: ainda não portado (4c).
+        _ if !cpf => Err(Dom::nao_portado("código de login enviado por e-mail")),
+        _ => {
+            let apa = aparelho::prender(&e.pg, &conta_de(u), &ap).await?;
+            emitir_sessao(e, u, SESSAO_TTL_SEGUNDOS, apa.as_deref()).await
+        }
     }
 }
 
@@ -480,31 +598,81 @@ pub async fn verificar_segundo_fator(e: &Estado, desafio: &str, codigo: Option<&
     let (true, Some(sub)) = (claims.get("action").and_then(|a| a.as_str()) == Some("2fa-challenge"), sub) else { return Err(Dom::novo("CHALLENGE_INVALIDO")) };
     let texto = |k: &str| claims.get(k).and_then(|v| v.as_str()).map(str::to_string);
 
+    let sub_n: i32 = sub.parse().map_err(|_| Dom::novo("ERRO_INTERNO"))?;
+    let mut por_liberacao: Option<String> = None;
     match texto("met").as_deref() {
-        Some("qr") => return Err(Dom::nao_portado("aprovação por QR")),
-        Some("liberacao") => return Err(Dom::nao_portado("liberação de aparelho")),
+        // Aprovação pelo celular vinculado: o computador só pergunta.
+        Some("qr") => vinculo::consumir_aprovacao(&e.pg, texto("qid").as_deref(), sub_n).await?,
+        // Liberação do aparelho pelo admin: o aparelho só pergunta.
+        Some("liberacao") => por_liberacao = liberacao::consumir(&e.pg, texto("lid").as_deref(), sub_n, texto("apa").as_deref()).await?,
         Some("email") => return Err(Dom::nao_portado("desafio por código de e-mail")),
-        _ => {}
-    }
-    if let Some(b) = backup {
-        doisfatores::consumir_backup_code(e, &sub, b).await?;
-    } else if let Some(c) = codigo {
-        doisfatores::verificar_codigo(e, &sub, c).await?;
-    } else {
-        return Err(Dom::novo("CODIGO_AUSENTE"));
+        _ => {
+            if let Some(b) = backup {
+                doisfatores::consumir_backup_code(e, &sub, b).await?;
+            } else if let Some(c) = codigo {
+                doisfatores::verificar_codigo(e, &sub, c).await?;
+            } else {
+                return Err(Dom::novo("CODIGO_AUSENTE"));
+            }
+        }
     }
 
-    let id: i32 = sub.parse().map_err(|_| Dom::novo("ERRO_INTERNO"))?;
-    let u = usuario_por_id(e, id).await?.ok_or(Dom::novo("USUARIO_INVALIDO"))?;
+    let u = usuario_por_id(e, sub_n).await?.ok_or(Dom::novo("USUARIO_INVALIDO"))?;
     checar_conta(&u)?;
-    // Login completo: o aparelho fica preso à conta de CPF (ou é recusado). A vaga veio assinada no desafio (`apt`).
+    let normalizado = |tipo: &str| aparelho::normalizar(texto("apa").map(Value::from).as_ref(), texto("apn").map(Value::from).as_ref(), Some(ip), tipo);
+    // Liberação: o aparelho vai para a lista de liberados, fora das vagas.
+    if texto("met").as_deref() == Some("liberacao") {
+        let ap = normalizado(tipo_da_lista(texto("apt").as_deref().unwrap_or("celular")));
+        return sessao_de_aparelho_recem_liberado(e, &u, &ap, por_liberacao.as_deref()).await;
+    }
+    // Login completo: o aparelho fica preso à conta de CPF (ou é recusado, se outro concluiu o login entre a senha e o código).
     let tipo = match texto("apt").as_deref() {
         Some(t @ ("computador" | "telegram" | "cofre" | "celular2")) => t.to_string(),
         _ => "celular".to_string(),
     };
-    let ap = aparelho::normalizar(texto("apa").map(Value::from).as_ref(), texto("apn").map(Value::from).as_ref(), Some(ip), &tipo);
-    let apa = aparelho::prender(&e.pg, u.id, &u.email, u.app_id.unwrap_or(0), &ap).await?;
-    emitir_sessao(e, &u, SESSAO_TTL_SEGUNDOS, apa.as_deref()).await
+    let mut ap = normalizado(&tipo);
+    aparelho::conferir(&e.pg, &conta_de(&u), &mut ap).await?;
+    let apa = aparelho::prender(&e.pg, &conta_de(&u), &ap).await?;
+    let mut sessao = emitir_sessao(e, &u, SESSAO_TTL_SEGUNDOS, apa.as_deref()).await?;
+    // App com `aparelho_confiavel`: o aparelho fica registrado e recebe a chave para os próximos logins dele entrarem só com CPF + CPF.
+    if u.aparelho_confiavel {
+        if let Some(chave) = aparelho::confiar(&e.pg, &conta_de(&u), &ap).await? {
+            sessao["aparelho_confianca"] = json!(chave);
+        }
+    }
+    Ok(sessao)
+}
+
+/// POST /auth/qr/estado: o computador (QR) ou o celular (liberação) pergunta se já pode trocar o desafio por sessão.
+pub async fn qr_estado(State(e): State<Estado>, ConnectInfo(peer): ConnectInfo<SocketAddr>, h: HeaderMap, b: Bytes) -> Result<(HeaderMap, (StatusCode, Json<Value>)), ApiErro> {
+    use StatusCode as S;
+    let ip = ip_do_cliente(&h, peer);
+    e.limites.conferir(&limite::QR_ESTADO, &ip)?;
+    let r = |s: S, corpo: Value| ApiErro::Resposta(s, corpo);
+    let invalido = r(S::UNAUTHORIZED, json!({ "error": "CHALLENGE_INVALIDO", "message": "O pedido expirou. Comece de novo." }));
+    let Some(token) = texto_se_verdade(corpo(&b).get("challengeToken")).filter(|t| corpo(&b).get("challengeToken").map(|v| v.is_string()).unwrap_or(false) && !t.is_empty()) else { return Err(invalido) };
+    let mut cab = HeaderMap::new();
+    cab.insert(axum::http::header::CACHE_CONTROL, axum::http::HeaderValue::from_static("no-store"));
+    match verificar_segundo_fator(&e, &token, None, None, &ip).await {
+        Ok(v) => Ok((cab, (S::OK, Json(v)))),
+        // QR e liberação do aparelho esperam do mesmo jeito.
+        Err(d) if matches!(d.codigo, "QR_PENDENTE" | "LIBERACAO_PENDENTE") => Ok((cab, (S::ACCEPTED, Json(json!({ "pendente": true }))))),
+        Err(d) => Err(match d.codigo {
+            "CHALLENGE_INVALIDO" => invalido,
+            "QR_INVALIDO" => r(S::GONE, json!({ "error": "QR_INVALIDO", "message": "Este QR não vale mais. Gere outro no computador." })),
+            "QR_RECUSADO" => r(S::FORBIDDEN, json!({ "error": "QR_RECUSADO", "message": "A entrada foi recusada no celular." })),
+            "LIBERACAO_RECUSADA" => r(S::FORBIDDEN, json!({ "error": "LIBERACAO_RECUSADA", "message": "O escritório recusou a liberação deste aparelho." })),
+            "APARELHO_EM_USO" => ApiErro::Resposta(S::CONFLICT, json!({ "error": "APARELHO_EM_USO", "aparelhoNome": d.extra.as_ref().and_then(|x| x.get("aparelhoNome")).cloned(), "tipo": d.extra.as_ref().and_then(|x| x.get("tipo")).cloned(), "message": "A vaga deste celular está com outro aparelho. Peça ao escritório um link novo." })),
+            "APARELHO_DESCONHECIDO" => r(S::CONFLICT, json!({ "error": "APARELHO_DESCONHECIDO", "message": "Atualize o aplicativo e abra o link de novo." })),
+            "USUARIO_INVALIDO" => r(S::NOT_FOUND, json!({ "error": "USUARIO_INVALIDO", "message": "Conta não encontrada." })),
+            "USUARIO_BLOQUEADO" | "APP_BLOQUEADO" | "APP_NAO_AUTENTICA_NO_HUB" => r(S::FORBIDDEN, json!({ "error": d.codigo, "message": "Acesso bloqueado. Fale com o escritório." })),
+            "NAO_PORTADO" => resposta_nao_portado(&d),
+            _ => {
+                eprintln!("[VinculoController] estadoQr: {}", d.codigo);
+                r(S::INTERNAL_SERVER_ERROR, json!({ "error": "Erro Interno" }))
+            }
+        }),
+    }
 }
 
 // ------------------------------------------------------------------ logout, piso e refresh

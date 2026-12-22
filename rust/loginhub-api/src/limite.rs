@@ -32,6 +32,7 @@ pub const ENVIO_ABRIR: Cota = Cota { nome: "cofre-envio-abrir", janela_s: 10 * 6
 pub const LOGIN: Cota = Cota { nome: "login", janela_s: 15 * 60, max: 10 };
 pub const VERIFICACAO_2FA: Cota = Cota { nome: "2fa-verify", janela_s: 15 * 60, max: 5 };
 pub const GESTAO_2FA: Cota = Cota { nome: "2fa-gestao", janela_s: 15 * 60, max: 10 };
+pub const QR_ESTADO: Cota = Cota { nome: "qr-estado", janela_s: 15 * 60, max: 600 };
 pub const STATUS_2FA: Cota = Cota { nome: "2fa-status", janela_s: 15 * 60, max: 60 };
 
 impl Limitador {

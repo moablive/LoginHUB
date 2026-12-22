@@ -13,6 +13,7 @@ mod conta;
 mod doisfatores;
 mod item;
 mod jwt;
+mod liberacao;
 mod limite;
 mod login;
 mod envio;
@@ -20,6 +21,7 @@ mod erro;
 mod principal;
 mod sessao;
 mod validar;
+mod vinculo;
 
 use axum::{extract::State, routing::{delete, get, post, put}, Json, Router};
 use serde_json::{json, Value};
@@ -145,6 +147,7 @@ async fn main() {
         .route("/api", get(saude))
         .route("/api/auth/login", post(login::login))
         .route("/api/auth/logout", post(login::logout))
+        .route("/api/auth/qr/estado", post(login::qr_estado))
         .route("/api/auth/refresh", post(login::refresh))
         .route("/api/auth/session-floor", get(login::piso_de_sessao))
         .route("/api/auth/setup-password", post(login::definir_senha))
