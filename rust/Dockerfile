@@ -5,7 +5,9 @@ WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY loginhub-core loginhub-core
 COPY loginhub-store loginhub-store
+COPY loginhub-sync loginhub-sync
 COPY loginhub-api loginhub-api
+COPY hub-pass hub-pass
 RUN cargo build --release -p loginhub-api
 
 FROM alpine:3.22

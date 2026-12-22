@@ -1041,6 +1041,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "loginhub-sync"
+version = "0.1.0"
+dependencies = [
+ "loginhub-store",
+ "serde_json",
+ "ureq",
+]
+
+[[package]]
 name = "matchit"
 version = "0.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"

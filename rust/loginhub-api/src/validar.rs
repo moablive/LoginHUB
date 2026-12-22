@@ -67,6 +67,14 @@ pub fn nome(valor: Option<&Value>, max: usize, padrao: &str) -> String {
     if t.is_empty() { padrao.to_string() } else { t }
 }
 
+/// `se_versao` opcional: inteiro de 0 a 2^31-1 (ausente ou nulo = escrita sem condição).
+pub fn se_versao(v: Option<&Value>) -> Result<Option<i32>, ApiErro> {
+    match v {
+        None | Some(Value::Null) => Ok(None),
+        Some(x) => x.as_i64().filter(|n| (0..=i32::MAX as i64).contains(n)).map(|n| Some(n as i32)).ok_or_else(|| ApiErro::Validacao("se_versao inválido.".into())),
+    }
+}
+
 #[cfg(test)]
 mod testes {
     use super::*;
@@ -105,5 +113,15 @@ mod testes {
         assert_eq!(nome(Some(&json!("  ")), 120, "Aparelho"), "Aparelho");
         assert_eq!(nome(Some(&json!("  máquina ")), 120, "Aparelho"), "máquina");
         assert_eq!(nome(Some(&json!("x".repeat(200))), 120, "Aparelho").chars().count(), 120);
+    }
+
+    #[test]
+    fn se_versao_aceita_so_inteiro_nao_negativo() {
+        assert!(matches!(se_versao(None), Ok(None)));
+        assert!(matches!(se_versao(Some(&json!(null))), Ok(None)));
+        assert!(matches!(se_versao(Some(&json!(3))), Ok(Some(3))));
+        assert!(se_versao(Some(&json!(-1))).is_err());
+        assert!(se_versao(Some(&json!("3"))).is_err());
+        assert!(se_versao(Some(&json!(1.5))).is_err());
     }
 }

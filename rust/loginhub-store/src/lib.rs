@@ -176,6 +176,23 @@ impl Store {
         tx.commit()
     }
 
+    /// Mostra no app o texto que o usuário escreveu (e ainda não foi aceito) por cima da cópia do servidor,
+    /// sem mexer na fila nem na versão.
+    pub fn sobrepor_item_local(&mut self, id: &str, cofre_id: &str, dados: &str) -> Resultado<()> {
+        self.c.execute(
+            "INSERT INTO itens (id, cofre_id, dados, versao) VALUES (?1, ?2, ?3, 0)
+             ON CONFLICT(id) DO UPDATE SET dados = excluded.dados, cofre_id = excluded.cofre_id",
+            params![id, cofre_id, dados],
+        )?;
+        Ok(())
+    }
+
+    /// Tira da cópia local um item cujo apagamento ainda está na fila.
+    pub fn esconder_item_local(&mut self, id: &str) -> Resultado<()> {
+        self.c.execute("DELETE FROM itens WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
     pub fn fila(&self) -> Resultado<Vec<Op>> {
         let mut q = self.c.prepare("SELECT seq, tipo, item_id, cofre_id, dados, versao_base, conflito FROM fila ORDER BY seq")?;
         let linhas = q.query_map([], |r| {

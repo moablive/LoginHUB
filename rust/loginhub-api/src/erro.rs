@@ -10,6 +10,8 @@ pub enum ApiErro {
     SemAlcance(String),
     Duplicado(String),
     SemPermissao(String),
+    /// Escrita condicional (`se_versao`) recusada: o item mudou no servidor desde a versão em que o app se baseou.
+    Conflito(i32),
     SemCredencial,
     AparelhoRevogado,
     NaoRevogaOutro,
@@ -24,6 +26,7 @@ impl IntoResponse for ApiErro {
             ApiErro::SemAlcance(m) => (StatusCode::FORBIDDEN, json!({ "error": "APARELHO_SEM_ALCANCE", "message": m })),
             ApiErro::Duplicado(m) => (StatusCode::CONFLICT, json!({ "message": m })),
             ApiErro::SemPermissao(m) => (StatusCode::FORBIDDEN, json!({ "error": "SEM_PERMISSAO", "message": m })),
+            ApiErro::Conflito(v) => (StatusCode::CONFLICT, json!({ "error": "CONFLITO", "message": "O item mudou no servidor depois da sua cópia.", "versao": v })),
             ApiErro::SemCredencial => (StatusCode::UNAUTHORIZED, json!({ "error": "COFRE_SEM_CREDENCIAL", "message": "Entre de novo para usar o cofre." })),
             ApiErro::AparelhoRevogado => (StatusCode::UNAUTHORIZED, json!({ "error": "APARELHO_REVOGADO", "message": "Este aparelho não está mais aprovado. Rode hub-pass login." })),
             ApiErro::NaoRevogaOutro => (StatusCode::FORBIDDEN, json!({ "error": "APARELHO_NAO_REVOGA_OUTRO", "message": "Revogue outras máquinas pelo navegador." })),

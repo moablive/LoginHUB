@@ -3,13 +3,14 @@
 
 use crate::{auth::Aparelho, erro::ApiErro, validar, Estado};
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{header, HeaderMap, HeaderValue},
     Json,
 };
 use loginhub_core::pareamento::codigo_do_pedido;
 use serde_json::{json, Map, Value};
 use sqlx::{PgPool, Row};
+use std::collections::HashMap;
 
 /// ISO-8601 com milissegundos e `Z`, como o `Date` do JavaScript.
 const ISO: &str = "to_char({c}, 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')";
@@ -146,6 +147,7 @@ pub async fn salvar_item(State(e): State<Estado>, a: Aparelho, Path(id): Path<St
     if corpo.get("anexos").is_some_and(|v| !v.is_null()) {
         return Err(ApiErro::Validacao("anexos ainda não são suportados nesta API (Rust).".into()));
     }
+    let se_versao = validar::se_versao(corpo.get("se_versao"))?;
     if !pode_no_cofre(&a, &cofre_id) {
         return Err(ApiErro::NaoEncontrado("Cofre não encontrado.".into()));
     }
@@ -160,6 +162,7 @@ pub async fn salvar_item(State(e): State<Estado>, a: Aparelho, Path(id): Path<St
         if !pode_no_cofre(&a, &origem) {
             return Err(ApiErro::NaoEncontrado("Item não encontrado.".into()));
         }
+        conferir_versao(&mut tx, &e, &id, se_versao).await?;
         if origem != cofre_id {
             let dono_origem = travar_cofre(&mut tx, &origem).await?;
             if dono_origem.as_deref() != Some(a.dono.as_str()) {
@@ -190,8 +193,29 @@ pub async fn salvar_item(State(e): State<Estado>, a: Aparelho, Path(id): Path<St
         }
         sqlx::query("INSERT INTO cofre_itens (id, cofre_id, dados) VALUES ($1::uuid, $2::uuid, $3)").bind(&id).bind(&cofre_id).bind(&dados).execute(&mut *tx).await?;
     }
+    let versao = versao_do_item(&mut tx, &e, &id).await?;
     tx.commit().await?;
-    Ok(ok())
+    Ok(Json(match versao {
+        Some(v) => json!({ "ok": true, "versao": v }),
+        None => json!({ "ok": true }),
+    }))
+}
+
+/// Versão atual do item (coluna do db/035); `None` quando o banco ainda não tem a coluna.
+async fn versao_do_item(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, e: &Estado, id: &str) -> Result<Option<i32>, ApiErro> {
+    if !e.tem_versao {
+        return Ok(None);
+    }
+    Ok(sqlx::query_scalar("SELECT versao FROM cofre_itens WHERE id = $1::uuid FOR UPDATE").bind(id).fetch_optional(&mut **tx).await?)
+}
+
+/// Escrita condicional: com `se_versao`, só passa se o item ainda está na versão em que o app se baseou.
+async fn conferir_versao(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, e: &Estado, id: &str, se_versao: Option<i32>) -> Result<(), ApiErro> {
+    let Some(esperada) = se_versao else { return Ok(()) };
+    match versao_do_item(tx, e, id).await? {
+        Some(atual) if atual != esperada => Err(ApiErro::Conflito(atual)),
+        _ => Ok(()),
+    }
 }
 
 async fn travar_cofre(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, cofre_id: &str) -> Result<Option<String>, ApiErro> {
@@ -199,8 +223,9 @@ async fn travar_cofre(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, cofre_id: 
 }
 
 /// DELETE /cofre/itens/:id
-pub async fn apagar_item(State(e): State<Estado>, a: Aparelho, Path(id): Path<String>) -> Result<Json<Value>, ApiErro> {
+pub async fn apagar_item(State(e): State<Estado>, a: Aparelho, Path(id): Path<String>, Query(q): Query<HashMap<String, String>>) -> Result<Json<Value>, ApiErro> {
     let id = validar::uuid(Some(&id), "id")?;
+    let se_versao = validar::se_versao(q.get("se_versao").map(|v| json!(v.parse::<i64>().unwrap_or(-1))).as_ref())?;
     let nao = || ApiErro::NaoEncontrado("Item não encontrado.".into());
     let item = sqlx::query("SELECT i.cofre_id::text AS cofre_id, c.dono FROM cofre_itens i JOIN cofre_cofres c ON c.id = i.cofre_id WHERE i.id = $1::uuid").bind(&id).fetch_optional(&e.pg).await?.ok_or_else(nao)?;
     // A máquina só alcança cofres do próprio dono.
@@ -208,6 +233,8 @@ pub async fn apagar_item(State(e): State<Estado>, a: Aparelho, Path(id): Path<St
         return Err(nao());
     }
     let mut tx = e.pg.begin().await?;
+    sqlx::query_scalar::<_, String>("SELECT id::text FROM cofre_itens WHERE id = $1::uuid FOR UPDATE").bind(&id).fetch_optional(&mut *tx).await?;
+    conferir_versao(&mut tx, &e, &id, se_versao).await?;
     sqlx::query("DELETE FROM cofre_anexos WHERE item_id = $1::uuid").bind(&id).execute(&mut *tx).await?;
     sqlx::query("DELETE FROM cofre_itens WHERE id = $1::uuid").bind(&id).execute(&mut *tx).await?;
     tx.commit().await?;
