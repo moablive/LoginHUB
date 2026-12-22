@@ -175,6 +175,12 @@ services:
       - HUB_TELEGRAM_KEY=${HUB_TELEGRAM_KEY:-}
       # Origens extras do CORS (fora de astralwavelabel.com) e o app que guarda as fotos das contas.
       - CORS_EXTRA_ORIGINS=${CORS_EXTRA_ORIGINS:-}
+      # Venda por assinatura (Mercado Pago) e os módulos que o hub libera no app vendido (ENTITLEMENT_URL_<id>/KEY_<id>).
+      # A conferência de 30 min só liga com VENDA_CONFERENCIA=1 (enquanto a Node a roda, o Rust não age em paralelo).
+      - MP_ACCESS_TOKEN=${MP_ACCESS_TOKEN:-}
+      - ENTITLEMENT_URL_4=${ENTITLEMENT_URL_4:-}
+      - ENTITLEMENT_KEY_4=${ENTITLEMENT_KEY_4:-}
+      - VENDA_CONFERENCIA=${VENDA_CONFERENCIA_RS:-}
       - LOGIN_FOTOS_URLS=${LOGIN_FOTOS_URLS:-}
       - UI_PUBLIC_URL=${UI_PUBLIC_URL:-}
       # Avisos do hub ao app dono (só o app 2 usa): bloqueio de login e pedido de liberação de aparelho.

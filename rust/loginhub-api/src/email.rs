@@ -322,3 +322,182 @@ pub fn convite(app_nome: &str, plataforma_url: &str, app_logo: Option<&str>, nom
 "#
     )
 }
+
+/// `valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })`: `R$ 1.234,50`, com o espaço sem quebra depois do símbolo.
+pub fn dinheiro_br(valor: f64) -> String {
+    let centavos = (valor.abs() * 100.0).round() as u64;
+    let (inteiro, frac) = (centavos / 100, centavos % 100);
+    let digitos = inteiro.to_string();
+    let mut com_pontos = String::new();
+    for (i, c) in digitos.chars().enumerate() {
+        if i > 0 && (digitos.len() - i) % 3 == 0 {
+            com_pontos.push('.');
+        }
+        com_pontos.push(c);
+    }
+    format!("{}R$\u{a0}{com_pontos},{frac:02}", if valor < 0.0 { "-" } else { "" })
+}
+
+/// `x.toLocaleString('pt-BR', { maximumFractionDigits: 2 })`.
+fn numero_br(x: f64) -> String {
+    let arredondado = (x * 100.0).round() / 100.0;
+    let mut t = format!("{arredondado:.2}");
+    while t.ends_with('0') {
+        t.pop();
+    }
+    if t.ends_with('.') {
+        t.pop();
+    }
+    t.replace('.', ",")
+}
+
+fn botao_do_email(href: &str, texto: &str, cor: &str) -> String {
+    format!("\n                <p style=\"margin:0 0 24px;text-align:center;\">\n                  <a href=\"{href}\"\n                     style=\"display:inline-block;background:{cor};color:#ffffff;text-decoration:none;padding:14px 28px;border-radius:8px;font-weight:bold;\">\n                    {texto}\n                  </a>\n                </p>")
+}
+
+fn passo_do_email(numero: u32, titulo: &str, corpo: &str) -> String {
+    format!("\n                  <tr>\n                    <td width=\"36\" valign=\"top\" style=\"padding:0 0 16px;\">\n                      <div style=\"width:26px;height:26px;line-height:26px;border-radius:13px;background:#111113;color:#c6f135;font-weight:bold;font-size:13px;text-align:center;\">{numero}</div>\n                    </td>\n                    <td valign=\"top\" style=\"padding:2px 0 16px;color:#334155;font-size:14px;line-height:1.55;\">\n                      <strong style=\"color:#0f172a;\">{titulo}</strong><br />{corpo}\n                    </td>\n                  </tr>")
+}
+
+pub struct AssinaturaEmail<'a> {
+    pub app_nome: &'a str,
+    pub plataforma_url: &'a str,
+    pub bot_url: Option<&'a str>,
+    pub app_logo: Option<&'a str>,
+    pub nome: Option<&'a str>,
+    pub email: &'a str,
+    pub valor: f64,
+    pub reativada: bool,
+}
+
+/// E-mail de quem acabou de assinar um app: conta nova (botão com o `__MAGIC_LINK__`) ou assinatura reativada (só "Entrar").
+pub fn assinatura(i: &AssinaturaEmail) -> String {
+    let app = escapar_html(i.app_nome);
+    let base = i.plataforma_url.trim_end_matches('/');
+    let bot = i.bot_url.filter(|b| !b.is_empty()).map(escapar_html).unwrap_or_default();
+    let saudacao = i.nome.filter(|n| !n.is_empty()).map(|n| format!("Olá, <strong>{}</strong>!", escapar_html(n))).unwrap_or_else(|| "Olá!".into());
+    let logo = i.app_logo.filter(|l| !l.is_empty()).map(|l| format!("<img src=\"{}\" alt=\"{app}\" height=\"80\" style=\"height:80px;width:auto;display:block;margin:0 auto 12px;border:0;\" />", escapar_html(l))).unwrap_or_default();
+    let abertura = if i.reativada {
+        format!("Sua assinatura do <strong>{app}</strong> está ativa de novo. Sua conta é a mesma de antes, com a mesma senha.")
+    } else {
+        format!("Sua assinatura do <strong>{app}</strong> está ativa. Falta só definir a sua senha para começar.")
+    };
+    let acao = if i.reativada { botao_do_email(&format!("{base}/login"), &format!("Entrar no {app}"), "#111113") } else { botao_do_email(&format!("{base}/setup-password?token=__MAGIC_LINK__"), "Definir minha senha", "#111113") };
+    let email = escapar_html(i.email);
+    let sem_https = |u: &str| u.strip_prefix("https://").or_else(|| u.strip_prefix("http://")).unwrap_or(u).to_string();
+    let mut passos = vec![if i.reativada {
+        passo_do_email(1, "Entre com o seu e-mail", &format!("Seu login é <strong>{email}</strong>. Esqueceu a senha? Responda este e-mail que enviamos um link novo."))
+    } else {
+        passo_do_email(1, "Defina a senha", &format!("Seu login é <strong>{email}</strong>. O botão acima abre a página da senha. Em cada acesso enviamos um código de 6 dígitos para este e-mail: é a sua verificação em duas etapas, sem aplicativo extra."))
+    }];
+    passos.push(passo_do_email(2, "Instale o aplicativo", &format!("Abra <a href=\"{base}/\" style=\"color:#2563eb;font-weight:bold;\">{}</a> no celular ou no computador e toque em <strong>Instalar</strong>. No iPhone: Compartilhar → Adicionar à Tela de Início.", sem_https(base))));
+    if !bot.is_empty() {
+        passos.push(passo_do_email(3, "Conecte o bot do Telegram", &format!("Lance gastos por mensagem, áudio ou foto do comprovante: <a href=\"{bot}\" style=\"color:#2563eb;font-weight:bold;\">{}</a>. Para ligar o bot à sua conta, entre no aplicativo e abra Configurações → Telegram.", sem_https(&bot))));
+    }
+    let passos = passos.join("");
+    let autenticador = if i.reativada { String::new() } else { "\n                <p style=\"margin:0 0 16px;padding:12px 16px;background:#eff6ff;border-left:3px solid #2563eb;color:#1e3a5f;font-size:13px;line-height:1.5;\">\n                  <strong>Sem aplicativo extra.</strong> Para entrar, enviamos um código de 6 dígitos para este e-mail; é só digitá-lo.\n                </p>".to_string() };
+    let rodape = if i.reativada { "Se você não reconhece esta assinatura, responda este e-mail." } else { "O link da senha é de uso único e expira em 24 horas. Se ele expirar, responda este e-mail que enviamos outro." };
+    let titulo = if i.reativada { "Assinatura reativada".to_string() } else { format!("Bem-vindo(a) ao {app}") };
+    let valor = dinheiro_br(i.valor);
+    format!(
+        r#"
+<!doctype html>
+<html lang="pt-BR">
+  <body style="margin:0;padding:0;background:#f3f4ee;font-family:Arial,Helvetica,sans-serif;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="padding:32px 16px;">
+      <tr>
+        <td align="center">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:16px;overflow:hidden;">
+            <tr>
+              <td style="background:#c6f135;height:6px;line-height:6px;font-size:0;">&nbsp;</td>
+            </tr>
+            <tr>
+              <td style="background:#ffffff;padding:28px 24px 8px;text-align:center;">
+                {logo}
+                <h1 style="margin:0;color:#0f172a;font-size:22px;">{titulo}</h1>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:20px 28px 28px;color:#334155;font-size:15px;line-height:1.6;">
+                <p style="margin:0 0 16px;">{saudacao}</p>
+                <p style="margin:0 0 24px;">{abertura}</p>
+                {acao}
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 8px;">
+                  {passos}
+                </table>
+                {autenticador}
+                <p style="margin:0 0 16px;padding:12px 16px;background:#f8fafc;border-radius:8px;color:#475569;font-size:13px;line-height:1.5;">
+                  <strong>Sua assinatura:</strong> {valor} por mês, cobrados
+                  automaticamente no cartão pelo Mercado Pago. Para cancelar, responda este
+                  e-mail ou cancele na sua conta do Mercado Pago, em Assinaturas.
+                </p>
+                <p style="margin:0;color:#64748b;font-size:13px;">{rodape}</p>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>
+"#
+    )
+}
+
+/// E-mail de quem se cadastrou como afiliado pela página de venda: o link dela e quanto ganha por indicação.
+pub fn afiliado(app_nome: &str, app_logo: Option<&str>, nome: &str, link: &str, comissao_pct: f64, valor: f64) -> String {
+    let app = escapar_html(app_nome);
+    let link = escapar_html(link);
+    let pct = numero_br(comissao_pct);
+    let ganho = dinheiro_br((valor * comissao_pct).round() / 100.0);
+    let logo = app_logo.filter(|l| !l.is_empty()).map(|l| format!("<img src=\"{}\" alt=\"{app}\" height=\"80\" style=\"height:80px;width:auto;display:block;margin:0 auto 12px;border:0;\" />", escapar_html(l))).unwrap_or_default();
+    let nome = escapar_html(nome);
+    let valor_br = dinheiro_br(valor);
+    format!(
+        r#"
+<!doctype html>
+<html lang="pt-BR">
+  <body style="margin:0;padding:0;background:#f3f4ee;font-family:Arial,Helvetica,sans-serif;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="padding:32px 16px;">
+      <tr>
+        <td align="center">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:16px;overflow:hidden;">
+            <tr>
+              <td style="background:#c6f135;height:6px;line-height:6px;font-size:0;">&nbsp;</td>
+            </tr>
+            <tr>
+              <td style="background:#ffffff;padding:28px 24px 8px;text-align:center;">
+                {logo}
+                <h1 style="margin:0;color:#0f172a;font-size:22px;">Seu link de afiliado do {app}</h1>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:20px 28px 28px;color:#334155;font-size:15px;line-height:1.6;">
+                <p style="margin:0 0 16px;">Olá, <strong>{nome}</strong>!</p>
+                <p style="margin:0 0 20px;">
+                  Seu cadastro de afiliado está ativo. Divulgue o link abaixo: quem assinar o
+                  <strong>{app}</strong> por ele conta como indicação sua.
+                </p>
+                <p style="margin:0 0 20px;padding:14px 16px;background:#f8fafc;border-radius:8px;text-align:center;word-break:break-all;">
+                  <a href="{link}" style="color:#2563eb;font-weight:bold;">{link}</a>
+                </p>
+                <p style="margin:0 0 16px;padding:12px 16px;background:#eff6ff;border-left:3px solid #2563eb;color:#1e3a5f;font-size:13px;line-height:1.5;">
+                  <strong>Quanto você ganha:</strong> {pct}% de cada mensalidade paga pelos seus indicados, todo mês,
+                  enquanto a assinatura estiver ativa. Com a mensalidade de hoje ({valor_br}), são
+                  {ganho} por assinante por mês.
+                </p>
+                <p style="margin:0;color:#64748b;font-size:13px;">
+                  O repasse é feito por Pix. Para combinar a chave e tirar dúvidas, responda este e-mail.
+                  Se você não fez este cadastro, responda avisando.
+                </p>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>
+"#
+    )
+}

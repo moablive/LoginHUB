@@ -36,6 +36,8 @@ pub const CODIGO_ARTISTA: Cota = Cota { nome: "codigo-artista", janela_s: 15 * 6
 pub const CODIGO_EMAIL_START: Cota = Cota { nome: "codigo-email-start", janela_s: 15 * 60, max: 20 };
 pub const CODIGO_EMAIL_VERIFY: Cota = Cota { nome: "codigo-email-verify", janela_s: 15 * 60, max: 15 };
 pub const QR_ESTADO: Cota = Cota { nome: "qr-estado", janela_s: 15 * 60, max: 600 };
+pub const CHECKOUT: Cota = Cota { nome: "checkout", janela_s: 15 * 60, max: 8 };
+pub const VENDA_LEITURA: Cota = Cota { nome: "venda-leitura", janela_s: 60, max: 40 };
 pub const STATUS_2FA: Cota = Cota { nome: "2fa-status", janela_s: 15 * 60, max: 60 };
 
 impl Limitador {

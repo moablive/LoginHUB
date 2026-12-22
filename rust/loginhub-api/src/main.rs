@@ -31,6 +31,7 @@ mod erro;
 mod principal;
 mod sessao;
 mod validar;
+mod venda;
 mod vinculo;
 mod webauthn;
 mod webhook;
@@ -155,6 +156,7 @@ async fn main() {
     let (tem_geracao, tem_versao) = (coluna("cofre_cofres", "geracao").await, coluna("cofre_itens", "versao").await);
     let estado = Estado { pg, versao: var("APP_VERSION", "0.0.0"), build: var("APP_BUILD_DATE", ""), tem_geracao, tem_versao, limites: Default::default(), jwt_secret: opcional("JWT_SECRET"), master_key: opcional("MASTER_API_KEY").or_else(|| opcional("MASTER_KEY")), cfg: std::sync::Arc::new(config()) };
 
+    venda::iniciar_conferencia(estado.clone());
     let app = Router::new()
         .route("/api", get(saude))
         .route("/api/auth/login", post(login::login))
@@ -227,6 +229,22 @@ async fn main() {
         .route("/api/admin/master-passkeys/registro/verificar", post(admin_org::master_registro_verificar))
         .route("/api/admin/master-passkeys", get(admin_org::master_listar))
         .route("/api/admin/master-passkeys/{id}", delete(admin_org::master_revogar))
+        .route("/api/venda/apps/{app}/plano", get(venda::rota_plano))
+        .route("/api/venda/apps/{app}/assinar", post(venda::rota_assinar))
+        .route("/api/venda/apps/{app}/afiliados", post(venda::rota_cadastrar_afiliado))
+        .route("/api/venda/assinaturas/{ref}", get(venda::rota_confirmar))
+        .route("/api/venda/webhook-mp", axum::routing::any(venda::rota_webhook))
+        .route("/api/venda/servico/apps/{app}/usuarios/{usuario}/plano", get(venda::rota_servico_plano))
+        .route("/api/venda/servico/apps/{app}/usuarios/{usuario}/trocar", post(venda::rota_servico_trocar))
+        .route("/api/venda/servico/apps/{app}/usuarios/{usuario}/cancelar", post(venda::rota_servico_cancelar))
+        .route("/api/admin/apps/{id}/vendas", get(venda::rota_painel))
+        .route("/api/admin/apps/{id}/plano", put(venda::rota_salvar_plano))
+        .route("/api/admin/apps/{id}/afiliados", post(venda::rota_criar_afiliado))
+        .route("/api/admin/afiliados/{id}", put(venda::rota_atualizar_afiliado).delete(venda::rota_apagar_afiliado))
+        .route("/api/admin/afiliados/{id}/pagar-comissoes", post(venda::rota_pagar_comissoes))
+        .route("/api/admin/assinaturas/conferir", post(venda::rota_conferir))
+        .route("/api/admin/assinaturas/{id}/cancelar", post(venda::rota_cancelar))
+        .route("/api/admin/assinaturas/{id}/reenviar-acesso", post(venda::rota_reenviar))
         .route("/api/admin/eu", get(admin::eu))
         .route("/api/admin/apps", get(admin::listar_apps).post(admin::criar_app))
         .route("/api/admin/apps/{id}", get(admin::app_por_id).put(admin::atualizar_app).delete(admin::apagar_app))

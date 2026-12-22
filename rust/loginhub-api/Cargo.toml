@@ -13,6 +13,7 @@ aes-gcm = "0.10"
 axum = "0.8"
 base64 = "0.22"
 bcrypt = "0.15"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
 ciborium = "0.2"
 ed25519-dalek = "2"
 getrandom = "0.3"
@@ -28,4 +29,5 @@ sha1 = "0.10"
 sha2 = "0.10"
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres"] }
 ureq = { version = "2", features = ["json"] }
+unicode-normalization = "0.1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal"] }
