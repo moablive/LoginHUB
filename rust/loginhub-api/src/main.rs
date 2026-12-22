@@ -5,14 +5,20 @@
 //! comparado com o da API Node antes de qualquer tráfego real passar por aqui.
 
 mod anexo;
+mod aparelho;
 mod auth;
+mod bloqueio;
 mod cofre;
 mod conta;
+mod doisfatores;
 mod item;
+mod jwt;
 mod limite;
+mod login;
 mod envio;
 mod erro;
 mod principal;
+mod sessao;
 mod validar;
 
 use axum::{extract::State, routing::{delete, get, post, put}, Json, Router};
@@ -35,6 +41,39 @@ pub struct Estado {
     /// Segredo do JWT de sessão e chave master (ambos opcionais: sem eles só a máquina aprovada entra).
     pub jwt_secret: Option<String>,
     pub master_key: Option<String>,
+    pub cfg: std::sync::Arc<Config>,
+}
+
+/// Configuração do login e do 2FA vinda do ambiente (os mesmos nomes da API Node).
+#[derive(Default)]
+pub struct Config {
+    /// `TWOFA_ENC_KEY`: 32 bytes em hex ou base64, que cifra o segredo TOTP.
+    pub twofa_key: Option<String>,
+    /// `HUB_DELEGATION_KEY` (liga a sessão delegada ao bot), `HUB_DELEGATION_ALLOWED_APPS`, `HUB_DELEGATION_TTL` e `HUB_DELEGATION_REQUIRE_2FA`.
+    pub delegacao_key: Option<String>,
+    pub delegacao_apps: Vec<i32>,
+    pub delegacao_ttl: Option<i64>,
+    pub delegacao_exige_2fa: bool,
+    /// `TRUST_EDGE_DELEGATION`: desliga a recusa da borda pública da Cloudflare na delegação.
+    pub trust_edge: bool,
+    /// `HUB_TELEGRAM_KEY`: a vaga do Telegram no login de CPF.
+    pub telegram_key: Option<String>,
+    /// `UI_PUBLIC_URL`: o endereço da tela do hub (confere o Origin do "Meu cofre").
+    pub ui_url: String,
+}
+
+fn config() -> Config {
+    let liga = |n: &str| opcional(n).map(|v| matches!(v.to_lowercase().as_str(), "1" | "true" | "yes" | "on")).unwrap_or(false);
+    Config {
+        twofa_key: opcional("TWOFA_ENC_KEY"),
+        delegacao_key: opcional("HUB_DELEGATION_KEY"),
+        delegacao_apps: opcional("HUB_DELEGATION_ALLOWED_APPS").map(|v| v.split(',').filter_map(|n| n.trim().parse::<i32>().ok()).filter(|n| *n > 0).collect()).unwrap_or_default(),
+        delegacao_ttl: opcional("HUB_DELEGATION_TTL").and_then(|v| v.trim().parse::<f64>().ok()).filter(|t| *t > 0.0).map(|t| t as i64),
+        delegacao_exige_2fa: liga("HUB_DELEGATION_REQUIRE_2FA"),
+        trust_edge: liga("TRUST_EDGE_DELEGATION"),
+        telegram_key: opcional("HUB_TELEGRAM_KEY"),
+        ui_url: var("UI_PUBLIC_URL", "https://loginhub.astralwavelabel.com"),
+    }
 }
 
 fn var(nome: &str, padrao: &str) -> String {
@@ -100,10 +139,25 @@ async fn main() {
         }
     };
     let (tem_geracao, tem_versao) = (coluna("cofre_cofres", "geracao").await, coluna("cofre_itens", "versao").await);
-    let estado = Estado { pg, versao: var("APP_VERSION", "0.0.0"), build: var("APP_BUILD_DATE", ""), tem_geracao, tem_versao, limites: Default::default(), jwt_secret: opcional("JWT_SECRET"), master_key: opcional("MASTER_API_KEY").or_else(|| opcional("MASTER_KEY")) };
+    let estado = Estado { pg, versao: var("APP_VERSION", "0.0.0"), build: var("APP_BUILD_DATE", ""), tem_geracao, tem_versao, limites: Default::default(), jwt_secret: opcional("JWT_SECRET"), master_key: opcional("MASTER_API_KEY").or_else(|| opcional("MASTER_KEY")), cfg: std::sync::Arc::new(config()) };
 
     let app = Router::new()
         .route("/api", get(saude))
+        .route("/api/auth/login", post(login::login))
+        .route("/api/auth/logout", post(login::logout))
+        .route("/api/auth/refresh", post(login::refresh))
+        .route("/api/auth/session-floor", get(login::piso_de_sessao))
+        .route("/api/auth/setup-password", post(login::definir_senha))
+        .route("/api/auth/service/delegate", post(login::delegar))
+        .route("/api/auth/2fa/verify", post(doisfatores::verify))
+        .route("/api/auth/2fa/verify-backup", post(doisfatores::verify_backup))
+        .route("/api/auth/2fa/status", get(doisfatores::status))
+        .route("/api/auth/2fa/setup", post(doisfatores::setup))
+        .route("/api/auth/2fa/verify-setup", post(doisfatores::verify_setup))
+        .route("/api/auth/2fa/email-code", post(doisfatores::email_code))
+        .route("/api/auth/2fa/disable", post(doisfatores::disable))
+        .route("/api/auth/2fa/backup-codes", get(doisfatores::backup_codes).post(doisfatores::backup_codes))
+        .route("/api/cofre/conta-do-app", get(doisfatores::conta_do_app_rota))
         .route("/api/cofre", get(cofre::estado))
         .route("/api/cofre/conta", post(conta::criar_conta).put(conta::trocar_senha))
         .route("/api/cofre/cofres/{id}", put(cofre::salvar_cofre).delete(conta::apagar_cofre))

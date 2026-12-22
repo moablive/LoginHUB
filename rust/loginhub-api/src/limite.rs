@@ -28,6 +28,11 @@ pub const ANEXO_ENVIO: Cota = Cota { nome: "cofre-anexo-envio", janela_s: 60, ma
 pub const ANEXO_BAIXA: Cota = Cota { nome: "cofre-anexo-baixa", janela_s: 60, max: 60 };
 pub const ENVIO: Cota = Cota { nome: "cofre-envio", janela_s: 60, max: 30 };
 pub const ENVIO_ABRIR: Cota = Cota { nome: "cofre-envio-abrir", janela_s: 10 * 60, max: 40 };
+// Login e 2FA (iguais aos de `middlewares`): por conta em disputa, não por IP, porque as APIs dos apps chegam todas pelo mesmo gateway.
+pub const LOGIN: Cota = Cota { nome: "login", janela_s: 15 * 60, max: 10 };
+pub const VERIFICACAO_2FA: Cota = Cota { nome: "2fa-verify", janela_s: 15 * 60, max: 5 };
+pub const GESTAO_2FA: Cota = Cota { nome: "2fa-gestao", janela_s: 15 * 60, max: 10 };
+pub const STATUS_2FA: Cota = Cota { nome: "2fa-status", janela_s: 15 * 60, max: 60 };
 
 impl Limitador {
     pub fn conferir(&self, c: &Cota, chave: &str) -> Result<(), ApiErro> {

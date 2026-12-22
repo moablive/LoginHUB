@@ -60,3 +60,40 @@ impl From<sqlx::Error> for ApiErro {
         ApiErro::Interno
     }
 }
+
+/// Erro de domínio do login e do 2FA: o mesmo código de texto que os serviços da API Node lançam (`throw new Error('CODIGO_INVALIDO')`),
+/// que cada rota traduz em HTTP do seu jeito. `extra` leva dados do erro (a lista de apps do `AMBIGUOUS_EMAIL`, o nome do aparelho).
+#[derive(Debug)]
+pub struct Dom {
+    pub codigo: &'static str,
+    pub extra: Option<serde_json::Value>,
+}
+
+impl Dom {
+    pub fn novo(codigo: &'static str) -> Self {
+        Dom { codigo, extra: None }
+    }
+
+    pub fn com(codigo: &'static str, extra: serde_json::Value) -> Self {
+        Dom { codigo, extra: Some(extra) }
+    }
+
+    /// Caminho da API Node que ainda não foi portado (aparelhos, liberação, QR, código por e-mail): 501, nunca um acerto silencioso.
+    pub fn nao_portado(o_que: &str) -> Self {
+        Dom::com("NAO_PORTADO", json!({ "o_que": o_que }))
+    }
+}
+
+impl From<sqlx::Error> for Dom {
+    fn from(e: sqlx::Error) -> Self {
+        let codigo = e.as_database_error().and_then(|d| d.code().map(|c| c.to_string())).unwrap_or_else(|| "sem código".into());
+        eprintln!("[api] erro do banco {codigo}");
+        Dom::novo("ERRO_INTERNO")
+    }
+}
+
+/// 501 para os caminhos ainda não portados.
+pub fn resposta_nao_portado(d: &Dom) -> ApiErro {
+    let o_que = d.extra.as_ref().and_then(|e| e.get("o_que")).and_then(|v| v.as_str()).unwrap_or("?");
+    ApiErro::Resposta(StatusCode::NOT_IMPLEMENTED, json!({ "error": "NAO_PORTADO", "message": format!("Ainda não portado para a API Rust: {o_que}.") }))
+}

@@ -150,6 +150,12 @@ services:
       # Sessão: a API Rust confere o JWT e a chave master como a Node (22/12/2026). Só estes dois segredos do .env.
       - JWT_SECRET=${JWT_SECRET}
       - MASTER_API_KEY=${MASTER_API_KEY}
+      # Login e 2FA (23/12/2026): a chave que cifra o segredo TOTP, a delegação ao bot, a chave do Telegram e o endereço da tela do hub.
+      - TWOFA_ENC_KEY=${TWOFA_ENC_KEY:-}
+      - HUB_DELEGATION_KEY=${HUB_DELEGATION_KEY:-}
+      - HUB_DELEGATION_ALLOWED_APPS=${HUB_DELEGATION_ALLOWED_APPS:-}
+      - HUB_TELEGRAM_KEY=${HUB_TELEGRAM_KEY:-}
+      - UI_PUBLIC_URL=${UI_PUBLIC_URL:-}
       - APP_VERSION=${APP_VERSION:-0.0.0}
       - APP_BUILD_DATE=${APP_BUILD_DATE:-}
     networks:
