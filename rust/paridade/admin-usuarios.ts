@@ -21,6 +21,7 @@ const PASTA_2FA = '/app/2fa-operador';
 const pg = new Pool({ host: process.env.DB_HOST, port: Number(process.env.DB_PORT ?? 5432), database: process.env.DB_NAME, user: process.env.DB_USER, password: process.env.DB_PASSWORD });
 const q = async (sql: string, p: unknown[] = []) => (await pg.query(sql, p)).rows as any[];
 
+const senhaDe = (n: string): string => createHash('sha256').update(`${marca}-${n}`).digest('hex').slice(0, 20);
 const apps: Record<string, number> = {};
 const users: Record<string, number> = {};
 const cpfs: string[] = [];
@@ -118,7 +119,7 @@ async function main() {
     await passo('convite: app inexistente', 'POST', '/admin/users', { app_id: 999999, email: `rsteste-a-${marca}@exemplo.invalid` });
     await passo('convite: app ilegível', 'POST', '/admin/users', { app_id: 'abc', email: `rsteste-a-${marca}@exemplo.invalid` });
     registrar('i1', await passo('convite: link mágico', 'POST', '/admin/users', { app_id: apps.g, email: `rsteste-i1-${marca}@exemplo.invalid`, nome: 'Pessoa Um', telefone: '11911112222' }));
-    registrar('i2', await passo('convite: com senha', 'POST', '/admin/users', { app_id: String(apps.g), email: `rsteste-i2-${marca}@exemplo.invalid`, nome: 'Pessoa Dois', password: 'Senha-Boa-2', role: 'admin' }));
+    registrar('i2', await passo('convite: com senha', 'POST', '/admin/users', { app_id: String(apps.g), email: `rsteste-i2-${marca}@exemplo.invalid`, nome: 'Pessoa Dois', password: senhaDe('2'), role: 'admin' }));
     registrar('i3', await passo('convite: e-mail do app em HTML próprio', 'POST', '/admin/users', { app_id: apps.g, email: `rsteste-i3-${marca}@exemplo.invalid`, emailHtml: '<p><a href="https://ug.exemplo.invalid//setup-password?token=__MAGIC_LINK__">Abrir</a></p>' }));
     await passo('convite: e-mail repetido', 'POST', '/admin/users', { app_id: apps.g, email: `rsteste-i1-${marca}@exemplo.invalid` });
     const cpfG = cpfDe(`7${marca.slice(-6)}01`);
@@ -127,7 +128,7 @@ async function main() {
     registrar('cg', await passo('convite: conta de CPF (2FA obrigatório)', 'POST', '/admin/users', { app_id: apps.g, email: cpfG, nome: 'Cpf G', password: cpfG }));
     registrar('cx', await passo('convite: conta de CPF em app sem login no hub', 'POST', '/admin/users', { app_id: apps.x, email: cpfX, nome: 'Cpf X', password: cpfX }));
     registrar('k1', await passo('convite: app de código de artista', 'POST', '/admin/users', { app_id: apps.k, email: `rsteste-k1-${marca}@exemplo.invalid`, nome: 'Artista Um' }));
-    registrar('k2', await passo('convite: app de código com senha', 'POST', '/admin/users', { app_id: apps.k, email: `rsteste-k2-${marca}@exemplo.invalid`, password: 'Senha-Boa-3' }));
+    registrar('k2', await passo('convite: app de código com senha', 'POST', '/admin/users', { app_id: apps.k, email: `rsteste-k2-${marca}@exemplo.invalid`, password: senhaDe('3') }));
 
     // ---------- operador por CPF
     const cpfOp = cpfDe(`7${marca.slice(-6)}03`);
