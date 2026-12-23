@@ -570,7 +570,7 @@ pub fn CofrePagina(modo: Modo, #[prop(optional)] ao_sair: Option<Callback<()>>) 
                         <small class="peq">{move || if c.offline.get() { format!("Sem internet · cópia de {}", quando_sincronizou()) } else if !quando_sincronizou().is_empty() { format!("Sincronizado {}", quando_sincronizou()) } else { String::new() }}</small></div></div>
                     <nav class="nav" aria-label="Cofres e categorias">
                         <div class="nav-titulo-linha"><p class="nav-titulo">"Cofres"</p>
-                            <button type="button" class="nav-ordenar" id="cofres-ordenar" aria-pressed=move || ordenando.get().to_string() title="Mudar a ordem dos cofres" disabled=move || c.offline.get() on:click=move |_| ordenando.update(|o| *o = !*o)>{move || if ordenando.get() { "Concluir" } else { "Ordenar" }}</button></div>
+                            <button type="button" class="nav-ordenar" id="cofres-ordenar" aria-pressed=move || ordenando.get().to_string() aria-label=move || if ordenando.get() { "Concluir a ordem dos cofres" } else { "Ordenar os cofres" } title=move || if ordenando.get() { "Concluir" } else { "Ordenar os cofres" } disabled=move || c.offline.get() on:click=move |_| ordenando.update(|o| *o = !*o)>{move || if ordenando.get() { view! { <span>"Concluir"</span> }.into_any() } else { icone("ordenar").into_any() }}</button></div>
                         <Show when=move || erro_ordem.get().is_some()><p class="erro" role="alert">{move || erro_ordem.get().unwrap_or_default()}</p></Show>
                         {move || {
                             let algum_pai = linhas_cofres().iter().any(|l| l.7 > 0);
