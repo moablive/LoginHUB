@@ -32,3 +32,20 @@ pub async fn get(caminho: &str, token: Option<&str>) -> Result<(u16, Value), Str
 pub fn mensagem(corpo: &Value, padrao: &str) -> String {
     corpo.get("message").and_then(|m| m.as_str()).unwrap_or(padrao).to_string()
 }
+
+/// PUT, PATCH ou DELETE com corpo JSON (o DELETE leva o corpo vazio).
+pub async fn enviar(metodo: &str, caminho: &str, corpo: &Value, token: Option<&str>) -> Result<(u16, Value), String> {
+    let url = format!("{BASE}{caminho}");
+    let mut r = match metodo {
+        "PUT" => Request::put(&url),
+        "PATCH" => Request::patch(&url),
+        "DELETE" => Request::delete(&url),
+        _ => Request::post(&url),
+    }
+    .header("content-type", "application/json");
+    if let Some(t) = token {
+        r = r.header("authorization", &format!("Bearer {t}"));
+    }
+    let r = if metodo == "DELETE" { r.build() } else { r.body(corpo.to_string()) }.map_err(|e| e.to_string())?;
+    resposta(r.send().await.map_err(|e| e.to_string())?).await
+}

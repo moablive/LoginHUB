@@ -9,7 +9,7 @@ server {
   # A API do hub no mesmo endereço da tela; o prefixo /api é preservado.
   location ^~ /api {
     resolver 127.0.0.11 valid=30s;
-    set $loginhub_api http://server_loginhub_backend:3000;
+    set $loginhub_api ${API_UPSTREAM};
     proxy_pass $loginhub_api$request_uri;
     proxy_http_version 1.1;
     proxy_set_header Host              $host;

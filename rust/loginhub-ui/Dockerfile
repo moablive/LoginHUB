@@ -21,5 +21,7 @@ RUN --mount=type=cache,target=/src/target --mount=type=cache,target=/usr/local/c
 
 FROM nginx:alpine
 COPY --from=construtor /dist /usr/share/nginx/html
-COPY loginhub-ui/nginx.conf /etc/nginx/conf.d/default.conf
+# O endereço da API entra por variável (padrão: o container de produção); o ambiente de teste aponta para a API de teste.
+ENV API_UPSTREAM=http://server_loginhub_backend:3000 NGINX_ENVSUBST_FILTER=API_
+COPY loginhub-ui/nginx.conf.template /etc/nginx/templates/default.conf.template
 EXPOSE 80

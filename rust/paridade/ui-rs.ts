@@ -1,3 +1,4 @@
+import { semear } from './semente.ts';
 /**
  * Teste da tela do LoginHUB em Rust num Chrome de verdade (o do Mac, sem janela), dirigido pelo protocolo DevTools.
  * Cobre: a tela monta, senha errada mostra a mensagem da API, a chave master entra, o painel lista os apps e "Sair" volta à entrada.
@@ -17,6 +18,7 @@ const cmd = (method: string, params: object = {}) => new Promise<any>((ok) => { 
 const js = async (expr: string) => (await cmd('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true })).result?.value;
 const esperar = async (expr: string, ms = 8000) => { const fim = Date.now() + ms; while (Date.now() < fim) { if (await js(expr)) return true; await new Promise((r) => setTimeout(r, 150)); } return false; };
 
+await semear(tela, chave);
 const resultados: Array<[string, boolean, unknown?]> = [];
 const confere = (nome: string, ok: boolean, detalhe?: unknown) => resultados.push([nome, ok, ok ? undefined : detalhe]);
 const preencher = (id: string, valor: string) => js(`(() => { const e = document.getElementById(${JSON.stringify(id)}); e.value = ${JSON.stringify(valor)}; e.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
@@ -35,7 +37,33 @@ await preencher('email', 'master@infra.local');
 await preencher('senha', chave);
 await js(`document.querySelector('button[type=submit]').click()`);
 confere('a chave master entra e vai ao painel', await esperar(`location.pathname === '/'`), await js('location.href'));
-confere('o painel lista os apps do hub', await esperar(`document.querySelectorAll('.grade .app').length > 3`), await js(`document.querySelectorAll('.grade .app').length`));
+confere('o painel lista os apps do hub', await esperar(`document.querySelectorAll('.linha-app').length > 3`), await js(`document.querySelectorAll('.linha-app').length`));
+// Painel: resumo, busca, status e exclusão (com um app descartável criado pela API, no ambiente de teste).
+const total = (await js(`document.querySelectorAll('.linha-app').length`)) as number;
+confere('o resumo conta os cadastrados', (await js(`Number(document.getElementById('n-cadastrados').innerText)`)) === total, await js(`document.getElementById('n-cadastrados').innerText`));
+await preencher('busca', 'sul alimentos teste');
+confere('a busca filtra por nome', await esperar(`document.querySelectorAll('.linha-app').length === 1`), await js(`document.querySelectorAll('.linha-app').length`));
+await preencher('busca', 'zzzz-nada');
+confere('a busca sem resultado avisa', await esperar(`document.body.innerText.includes('Nenhum resultado')`), await js('document.body.innerText'));
+await preencher('busca', '');
+const nomeApp = `Rsteste Painel ${Date.now()}`;
+const novo = await fetch(`${tela}/api/admin/apps`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': chave, 'x-real-ip': '10.250.3.3' }, body: JSON.stringify({ nome: nomeApp, documento: '12345678000190', email: 'rsteste-painel@exemplo.invalid', telefone: '(51) 99702-2905' }) });
+confere('(preparo) app descartável criado', novo.status < 300, novo.status);
+await js(`location.reload()`);
+await esperar(`document.querySelectorAll('.linha-app').length > 3`);
+await preencher('busca', nomeApp);
+await esperar(`document.querySelectorAll('.linha-app').length === 1`);
+const linha = `document.querySelector('.linha-app')`;
+confere('mostra a linha do app novo com 0 usuários', (await js(`${linha}.innerText.includes('0 usuários')`)) === true, await js(`${linha}?.innerText`));
+await js(`${linha}.querySelector('button.mini.ok-bt').click()`);
+confere('alternar status: ativo → inativo', await esperar(`${linha}.innerText.includes('inativo')`), await js(`${linha}.innerText`));
+await js(`${linha}.querySelector('button.perigo').click()`);
+confere('excluir pede confirmação', await esperar(`!!document.getElementById('confirmar-exclusao')`), await js('document.body.innerText'));
+await js(`document.getElementById('confirmar-exclusao').click()`);
+confere('confirmar apaga o app da lista', await esperar(`document.querySelectorAll('.linha-app').length === 0`), await js('document.body.innerText'));
+const restou = ((await (await fetch(`${tela}/api/admin/apps`, { headers: { 'x-api-key': chave, 'x-real-ip': '10.250.3.4' } })).json()) as any[]).some((a) => a.nome === nomeApp);
+confere('e a API não tem mais o app', !restou, restou);
+await preencher('busca', '');
 const guardou = await js(`!!localStorage.getItem('loginhub.rs.token')`);
 confere('a sessão fica guardada no navegador', guardou === true, guardou);
 await js(`[...document.querySelectorAll('button')].find((b) => b.innerText.trim() === 'Sair').click()`);

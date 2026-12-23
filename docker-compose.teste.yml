@@ -1,0 +1,57 @@
+# =============================================================================
+# LoginHUB — ambiente de TESTE descartável (banco próprio login_hub_teste, chaves sorteadas na hora).
+# Serve para testar as telas em Rust (rust/paridade/ui-rs*.ts) sem tocar em dado real. Sobe e derruba pelo ~/sh/loginhub-teste-*.sh;
+# nunca recebe tráfego público (sem rota na Cloudflare).
+#   docker compose -p loginhub-teste -f docker-compose.teste.yml up -d
+# =============================================================================
+name: loginhub-teste
+
+services:
+  lh-teste-api:
+    image: loginhub-api
+    container_name: loginhub_teste_api
+    restart: "no"
+    user: "1000:1000"
+    labels:
+      awl.camada: "back"
+      awl.tecnologia: "rust"
+      awl.cloudflare: "nao"
+      awl.painel: "ignorar"
+    ports:
+      - "127.0.0.1:3015:3000"
+    environment:
+      - TZ=America/Sao_Paulo
+      - PORT=3000
+      - DB_HOST=server_db_postgres
+      - DB_PORT=5432
+      - DB_NAME=login_hub_teste
+      - DB_USER=admin_root
+      - DB_PASSWORD=${DB_PASSWORD}
+      - JWT_SECRET=${TESTE_JWT_SECRET}
+      - MASTER_API_KEY=${TESTE_MASTER_KEY}
+      - TWOFA_ENC_KEY=${TESTE_TWOFA_ENC_KEY}
+      - OPERADOR_2FA_DIR=/tmp
+      - VENDA_CONFERENCIA=0
+      - APP_VERSION=teste
+    networks:
+      - awl_network
+
+  lh-teste-ui:
+    image: loginhub-ui-rs
+    container_name: loginhub_teste_ui
+    restart: "no"
+    labels:
+      awl.camada: "front"
+      awl.tecnologia: "rust"
+      awl.cloudflare: "nao"
+      awl.painel: "ignorar"
+    ports:
+      - "127.0.0.1:3018:80"
+    environment:
+      - API_UPSTREAM=http://loginhub_teste_api:3000
+    networks:
+      - awl_network
+
+networks:
+  awl_network:
+    external: true

@@ -7,14 +7,17 @@
 import { createHmac } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { abrir } from './cdp.ts';
+import { BANCO, semear } from './semente.ts';
 
-const [portaCdp, tela, chave, marca, appId] = process.argv.slice(2) as [string, string, string, string, string];
+const [portaCdp, tela, chave, marca] = process.argv.slice(2) as [string, string, string, string];
 const resultados: Array<[string, boolean, unknown?]> = [];
 const confere = (nome: string, ok: boolean, detalhe?: unknown) => resultados.push([nome, ok, ok ? undefined : detalhe]);
 
 const base32 = (s: string) => { const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'; let bits = ''; for (const c of s.replace(/=+$/, '').toUpperCase()) bits += A.indexOf(c).toString(2).padStart(5, '0'); const b: number[] = []; for (let i = 0; i + 8 <= bits.length; i += 8) b.push(parseInt(bits.slice(i, i + 8), 2)); return Buffer.from(b); };
 const totp = (segredo: string, passo = 0) => { const t = Buffer.alloc(8); t.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000) + passo)); const h = createHmac('sha1', base32(segredo)).update(t).digest(); const o = h[h.length - 1]! & 15; return String(((h.readUInt32BE(o) & 0x7fffffff) % 1_000_000)).padStart(6, '0'); };
 
+const apps = await semear(tela, chave);
+const appId = String(apps[0].id);
 const email = `rsteste-ui-${marca}@exemplo.invalid`;
 const senha = `Ui-${marca}-Rust-9`;
 const convite = await fetch(`${tela}/api/admin/users`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': chave, 'x-real-ip': '10.250.1.1' }, body: JSON.stringify({ app_id: Number(appId), email, name: 'Rsteste UI', role: 'user' }) });
@@ -24,7 +27,7 @@ confere('o convite devolve o passe do link de definir a senha', convite.status <
 if (!token) { console.log(JSON.stringify(resultados)); process.exit(0); }
 
 // Convite que exige 2FA (é o que o painel faz ao convidar admin): marca a conta como obrigatória antes de abrir o link.
-execFileSync('docker', ['exec', 'server_db_postgres', 'psql', '-U', 'admin_root', '-d', 'login_hub', '-qc', `insert into usuarios_2fa (usuario_id, ativo, obrigatorio) select id, false, true from usuarios where email = '${email}'`]);
+execFileSync('docker', ['exec', 'server_db_postgres', 'psql', '-U', 'admin_root', '-d', BANCO, '-qc', `insert into usuarios_2fa (usuario_id, ativo, obrigatorio) select id, false, true from usuarios where email = '${email}'`]);
 
 const b = await abrir(portaCdp);
 await b.ir(`${tela}/setup-password?token=${encodeURIComponent(token)}`);

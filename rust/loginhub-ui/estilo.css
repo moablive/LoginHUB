@@ -55,3 +55,21 @@ select { padding: 12px; border-radius: 10px; border: 1px solid var(--borda); bac
 .mono { font-family: ui-monospace, monospace; word-break: break-all; }
 .mono.grande { font-size: 22px; letter-spacing: .15em; }
 button.mini { width: auto; padding: 6px 10px; font-size: 12px; margin: 0; background: transparent; color: var(--acento, #2563eb); border: 1px solid var(--borda); }
+.painel { max-width: 1080px; }
+.painel .peq { margin: 0; }
+.acoes { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.botao.pequeno, a.botao.pequeno { display: inline-block; width: auto; margin: 0; padding: 6px 12px; font-size: 13px; }
+.resumo { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.tile { border: 1px solid var(--borda); border-radius: 12px; padding: 12px 14px; }
+.tile b { font-size: 26px; }
+.busca { margin-bottom: 16px; }
+.grupo { margin-bottom: 20px; }
+.grupo-nome { font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--suave); display: flex; gap: 8px; align-items: center; }
+.selo { display: inline-block; background: rgba(127, 127, 127, .18); border-radius: 999px; padding: 2px 8px; font-size: 12px; white-space: nowrap; }
+.linha-app { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--borda); border-radius: 12px; margin-bottom: 8px; flex-wrap: wrap; }
+.linha-app .meio { flex: 1; min-width: 180px; }
+.logo-app { width: 48px; height: 48px; border-radius: 12px; object-fit: contain; padding: 4px; background: #fff; border: 1px solid var(--borda); }
+.logo-app.escuro { background: #000; }
+.logo-app.inicial { display: grid; place-items: center; background: rgba(37, 99, 235, .15); color: #2563eb; font-weight: 700; }
+.mini.ok-bt { color: #16a34a; }
+.veu { position: fixed; inset: 0; background: rgba(0, 0, 0, .5); display: grid; place-items: center; padding: 16px; z-index: 10; }

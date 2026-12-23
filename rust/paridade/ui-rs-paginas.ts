@@ -5,10 +5,12 @@
  *   node --experimental-strip-types ui-rs-paginas.ts <porta DevTools> <endereço da tela> <chave master>
  */
 import { abrir } from './cdp.ts';
+import { semear } from './semente.ts';
 
 const [portaCdp, tela, chave] = process.argv.slice(2) as [string, string, string];
 const resultados: Array<[string, boolean, unknown?]> = [];
 const confere = (nome: string, ok: boolean, detalhe?: unknown) => resultados.push([nome, ok, ok ? undefined : detalhe]);
+await semear(tela, chave);
 const b = await abrir(portaCdp);
 
 await b.ir(`${tela}/login`);
