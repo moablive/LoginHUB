@@ -187,15 +187,17 @@ confere('editar o item grava a mudança', await b.esperar(`[...document.querySel
 await b.preencher('cofre-busca', 'github');
 confere('a busca filtra a lista', await b.esperar(`document.querySelectorAll('#cofre-itens .item-linha').length === 1`), await texto());
 
-// Imagem do cofre por URL: o lápis do cofre na barra lateral abre o editor; a imagem (do próprio host, sem CORS a liberar) vira o ícone.
-await b.js(`document.querySelector('.chip-editar')?.click()`);
+// Imagem do cofre por URL: o botão "Editar o cofre" do cabeçalho da lista abre o editor; a imagem (do próprio host, sem CORS a liberar) vira o ícone.
+await b.js(`document.querySelector('.cofre-lateral .chip-linha .chip')?.click()`);
+await b.esperar(`!!document.querySelector('.lista-cab .acoes')`);
+await b.js(`[...document.querySelectorAll('.lista-cab .acoes button')].find((x) => x.innerText.includes('Editar o cofre'))?.click()`);
 confere('o lápis do cofre abre o editor do cofre', await existe('cf-url-imagem'), await texto());
 await b.preencher('cf-url-imagem', `${ORIGEM}/favicon.svg`);
 await clica('cf-usar-url');
 confere('a URL vira a imagem do cofre (prévia no editor)', await b.esperar(`!!document.querySelector('.folha .ed-quadro img')`), await texto());
 await clica('cf-salvar');
 confere('depois de salvar, a barra lateral mostra a imagem no lugar do emoji', await b.esperar(`!!document.querySelector('.chip-linha .ico-cofre .ico-img')`), await b.js(`document.querySelector('.cofre-lateral')?.innerHTML.slice(0, 300)`));
-await b.js(`document.querySelector('.chip-editar')?.click()`);
+await b.js(`[...document.querySelectorAll('.lista-cab .acoes button')].find((x) => x.innerText.includes('Editar o cofre'))?.click()`);
 await existe('cf-url-imagem');
 await b.preencher('cf-url-imagem', 'isto-nao-e-url');
 await clica('cf-usar-url');
@@ -231,8 +233,10 @@ await b.preencher('cofre-busca', '');
 
 // ---- cofre pai e sub-cofres: editor novo (prévia ao vivo, "Dentro de", ícone/cor em grades) e a hierarquia na barra
 const linhasCofres = () => b.js(`[...document.querySelectorAll('.cofre-lateral .chip-linha')].map((l) => ({ n: l.querySelector('.chip-nome').innerText.trim(), sub: l.classList.contains('subcofre') }))`) as Promise<Array<{ n: string; sub: boolean }>>;
-const editarCofre = (nome: string) => b.js(`[...document.querySelectorAll('.chip-linha')].find((l) => l.querySelector('.chip-nome')?.innerText.trim() === ${JSON.stringify(nome)})?.querySelector('[aria-label="Editar o cofre"]')?.click()`);
-const subDe = (nome: string) => b.js(`[...document.querySelectorAll('.chip-linha')].find((l) => l.querySelector('.chip-nome')?.innerText.trim() === ${JSON.stringify(nome)})?.querySelector('[aria-label="Novo sub-cofre"]')?.click()`);
+// editar e criar sub-cofre moram no cabeçalho da lista (com o cofre aberto), não mais na linha da barra
+const abrirCofre = async (nome: string) => { await b.js(`[...document.querySelectorAll('.chip-linha')].find((l) => l.querySelector('.chip-nome')?.innerText.trim() === ${JSON.stringify(nome)})?.querySelector('.chip')?.click()`); await b.esperar(`document.querySelector('.lista-cab h2')?.innerText.trim() === ${JSON.stringify(nome)}`); };
+const editarCofre = async (nome: string) => { await abrirCofre(nome); await b.js(`[...document.querySelectorAll('.lista-cab .acoes button')].find((x) => x.innerText.includes('Editar o cofre'))?.click()`); };
+const subDe = async (nome: string) => { await abrirCofre(nome); await b.js(`document.getElementById('cofre-novo-sub')?.click()`); };
 const escolhePai = (nome: string) => b.js(`(() => { const s = document.getElementById('cf-pai'); const o = [...s.options].find((x) => x.text === ${JSON.stringify(nome)}); if (!o) return false; s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
 const opcoesPai = () => b.js(`[...document.getElementById('cf-pai').options].map((o) => o.text)`) as Promise<string[]>;
 const fechaFolha = () => b.js(`document.querySelector('.folha-topo button')?.click()`);
@@ -304,7 +308,7 @@ await fechaFolha();
     await b.js(`document.querySelector('.cofre-lateral .chip-linha .chip-nome').innerText = 'Um cofre com um nome muito, muito comprido mesmo, daqueles que estouram a barra lateral'`);
     confere('com um nome de cofre muito longo a barra não alarga e o botão Ordenar continua inteiro à vista', (await b.js(`(() => { const x = document.getElementById('cofres-ordenar').getBoundingClientRect(), a = document.querySelector('.cofre-lateral').getBoundingClientRect(), n = document.querySelector('.cofre-lateral .nav').getBoundingClientRect(); return x.right <= a.right && x.left >= a.left && n.right <= a.right + 1; })()`)) === true);
     await clica('cofres-ordenar');
-    confere('no modo ordenar aparecem as setas e some o lápis', await b.esperar(`document.querySelectorAll('.chip-ordem').length > 0 && document.querySelectorAll('.cofre-lateral .chip-linha .chip-editar:not(.chip-ordem)').length === 0 && document.getElementById('cofres-ordenar').innerText.trim() === 'Concluir' && document.getElementById('cofres-ordenar').getAttribute('aria-pressed') === 'true'`), await texto());
+    confere('no modo ordenar aparecem as setas (e a linha do cofre nunca tem lápis nem +)', await b.esperar(`document.querySelectorAll('.chip-ordem').length > 0 && document.querySelectorAll('.cofre-lateral .chip-linha .chip-editar:not(.chip-ordem)').length === 0 && document.getElementById('cofres-ordenar').innerText.trim() === 'Concluir' && document.getElementById('cofres-ordenar').getAttribute('aria-pressed') === 'true'`), await texto());
     // clique de verdade no ponto da tela: a seta que está na frente tem de ser a certa (antes as duas ficavam sobrepostas e "Subir" era inalcançável)
     // a barra pode estar fechada (gaveta) na largura do teste: abre para o clique de verdade ter onde cair
     await b.js(`(() => { if (document.querySelector('.cofre-lateral').getBoundingClientRect().left < 0) document.querySelector('.menu-btn')?.click(); })()`);
@@ -318,7 +322,7 @@ await fechaFolha();
         confere('subir o segundo devolve a ordem', await b.esperar(`(() => { const n = ${principais}; return n[0] === ${JSON.stringify(antes[0])} && n[1] === ${JSON.stringify(antes[1])}; })()`), JSON.stringify(await b.js(principais)));
     }
     await clica('cofres-ordenar');
-    confere('Concluir volta os lápis e esconde as setas', await b.esperar(`document.querySelectorAll('.chip-ordem').length === 0 && document.querySelectorAll('.cofre-lateral .chip-linha .chip-editar').length > 0`), await texto());
+    confere('Concluir esconde as setas e a linha continua sem lápis nem +', await b.esperar(`document.querySelectorAll('.chip-ordem').length === 0 && document.querySelectorAll('.cofre-lateral .chip-linha .chip-editar').length === 0 && document.querySelectorAll('.cofre-lateral .chip-linha .chip-sub').length === 0`), await texto());
 }
 await editarCofre('NETWORK');
 await existe('cf-pai');

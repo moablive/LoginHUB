@@ -577,7 +577,6 @@ pub fn CofrePagina(modo: Modo, #[prop(optional)] ao_sair: Option<Callback<()>>) 
                             linhas_cofres().into_iter().map(|(id, nome, icone_c, cor, papel, imagem_c, nivel, filhos)| {
                             let id2 = id.clone();
                             let id3 = id.clone();
-                            let id4 = id.clone();
                             let id5 = id.clone();
                             let id6 = id.clone();
                             let id_ord = id.clone();
@@ -588,7 +587,6 @@ pub fn CofrePagina(modo: Modo, #[prop(optional)] ao_sair: Option<Callback<()>>) 
                             let seta = if filhos > 0 {
                                 view! { <button type="button" class="chip-seta" aria-label=move || if recolhidos.with(|r| r.contains(&id5)) { "Mostrar os sub-cofres" } else { "Esconder os sub-cofres" } aria-expanded=move || (!recolhidos.with(|r| r.contains(&id6))).to_string() on:click={ let id = id.clone(); move |_| recolhidos.update(|r| { if let Some(p) = r.iter().position(|x| *x == id) { r.remove(p); } else { r.push(id.clone()); } })}>{icone("seta")}</button> }.into_any()
                             } else if algum_pai && nivel == 0 { view! { <span class="chip-seta vazio" aria-hidden="true"></span> }.into_any() } else { ().into_any() };
-                            let id_sub = id.clone();
                             view! { <div class=if nivel == 1 { "chip-linha subcofre" } else { "chip-linha" } style=format!("--c:{cor}")>
                                 {seta}
                                 <button type="button" class=move || if cofre_atual.get().as_deref() == Some(&id2) { "chip ativo" } else { "chip" } style=format!("--c:{cor}") on:click=move |_| { cofre_atual.set(Some(id3.clone())); menu.set(false); }>
@@ -596,9 +594,7 @@ pub fn CofrePagina(modo: Modo, #[prop(optional)] ao_sair: Option<Callback<()>>) 
                                 {(!compart && ordenando.get()).then(|| { let (u, d) = (id_ord.clone(), id_ord.clone()); view! { <span class="ordem-botoes">
                                     <button type="button" class="chip-editar chip-ordem" aria-label="Subir" title="Subir" on:click=move |_| { let u = u.clone(); rodar(ocupado_ordem, erro_ordem, "Não foi possível reordenar.", async move { c.mover_cofre(&u, -1).await }) }>"▲"</button>
                                     <button type="button" class="chip-editar chip-ordem" aria-label="Descer" title="Descer" on:click=move |_| { let d = d.clone(); rodar(ocupado_ordem, erro_ordem, "Não foi possível reordenar.", async move { c.mover_cofre(&d, 1).await }) }>"▼"</button></span> } })}
-                                {(!compart && !ordenando.get()).then(|| view! { <button type="button" class="chip-editar" title="Editar o cofre: nome, ícone, cor, imagem ou cofre pai" aria-label="Editar o cofre" disabled=move || c.offline.get() on:click=move |_| editor_cofre.set(Some(Some(id4.clone())))>{icone("editar")}</button> })}
-                                {(!compart && nivel == 0 && !ordenando.get()).then(|| view! { <button type="button" class="chip-editar chip-sub" title="Novo sub-cofre dentro deste" aria-label="Novo sub-cofre" disabled=move || c.offline.get() on:click=move |_| { pai_novo.set(Some(id_sub.clone())); editor_cofre.set(Some(None)); }>{icone("mais")}</button> })}
-                            </div> }
+                                </div> }
                         }).collect_view() }}
                         <button type="button" class="chip novo" id="novo-cofre" disabled=move || c.offline.get() on:click=move |_| { pai_novo.set(None); editor_cofre.set(Some(None)); }><span class="ico-cofre" aria-hidden="true">{icone("mais")}</span><span class="chip-nome">"+ Novo cofre"</span></button>
                         <p class="nav-titulo">"Categorias"</p>
