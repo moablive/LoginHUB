@@ -1,171 +1,57 @@
 # =============================================================================
-# LoginHUB — stack com hot reload.
+# LoginHUB — stack de produção (desde 22/12/2026: API em Rust, tela estática, sem Node em execução).
 #
-# O código NÃO vem da imagem: vem do host, por bind mount (`.:/app`). Salvar um
-# arquivo no editor recompila e recarrega dentro do container, sem rebuild.
+#   login-hub-api  → API em Rust (axum + sqlx, pasta rust/), container server_loginhub_backend. A rota 7 da Cloudflare
+#                    (api-auth.astralwavelabel.com) e os apps que chamam o hub pela rede (OmegaShell, MovingUP, o site da label, o
+#                    NaoTeEsquece) falam com `server_loginhub_backend:3000`: o nome e a porta não mudaram na troca.
+#   login-hub-ui   → a tela (Vue), construída em arquivos estáticos e servida por nginx (apps/ui/Dockerfile). Node só no build.
+#   login-hub-lp   → página de venda (home do hub), estática, servida por nginx (pasta lp/).
 #
-#   login-hub-packages → tsc -w dos packages/* (schema, database, api-client,
-#                        services, middlewares). É quem alimenta os outros dois.
-#   login-hub-api      → ts-node-dev --respawn (reinicia o express a cada save)
-#   login-hub-ui       → vite dev server (HMR no browser)
-#
-# Todos usam a mesma imagem `loginhub-base`, construída pelo Dockerfile da raiz.
+# O backend em TypeScript (Express) saiu na troca; a tag git `pre-troca-rust` guarda o código dele e o backup do banco ficou em
+# /mnt/nvme2tb/backups/loginhub-pre-rust-*. Plano e histórico: rust/MIGRACAO.md.
 # =============================================================================
 
-# Nome fixo da stack: sem ele o compose usa o nome da pasta (LBS_LoginHUB de 19/10 a
-# 04/11/2026, quando o LoginHUB morou na LifeBusinessSuit; hoje server/LoginHUB).
+# Nome fixo da stack: sem ele o compose usa o nome da pasta (LBS_LoginHUB de 19/10 a 04/11/2026, quando o LoginHUB morou
+# na LifeBusinessSuit; hoje server/LoginHUB).
 name: loginhub
 
-# Bloco reutilizado pelos três serviços.
-#
-# Cada node_modules vira volume anônimo para NÃO ser encoberto pelo do host: o
-# host é glibc (rollup-linux-x64-gnu) e o container é Alpine/musl
-# (rollup-linux-x64-musl) — misturar os dois quebra o vite no boot.
-#
-# `packages/*/dist` de propósito NÃO está mascarado: é por ele que o watcher do
-# serviço `packages` publica o build para a api e a ui (e para o tsc do host).
-x-monorepo-volumes: &monorepo-volumes
-  - .:/app
-  - /app/node_modules
-  - /app/apps/api/node_modules
-  - /app/apps/ui/node_modules
-  - /app/packages/api-client/node_modules
-  - /app/packages/auth-kit/node_modules
-  - /app/packages/database/node_modules
-  - /app/packages/middlewares/node_modules
-  - /app/packages/schema/node_modules
-  - /app/packages/services/node_modules
-
 services:
-  # --- Watchers dos pacotes compartilhados -----------------------------------
-  # Os packages/* compilam para dist/ (main: dist/index.js), então nem a api nem
-  # a ui enxergam uma alteração em packages/*/src antes do tsc rodar. Este
-  # serviço faz o build inicial, marca /tmp/packages-ready (o healthcheck que
-  # segura api e ui) e fica em watch.
-  login-hub-packages:
-    build: .
-    image: loginhub-base
-    container_name: server_loginhub_packages
-    restart: always
-    # Regra 14 do Ômega: camada e tecnologia (tela Gocker do Escritórios 3D)
-    labels:
-      awl.camada: "back"
-      awl.tecnologia: "node"
-    command: sh -c "npm run build:packages && touch /tmp/packages-ready && npm run watch:packages"
-    volumes: *monorepo-volumes
-    networks:
-      - awl_network
-    healthcheck:
-      test: ["CMD-SHELL", "test -f /tmp/packages-ready"]
-      interval: 5s
-      timeout: 3s
-      retries: 60
-      start_period: 10s
-
-  # --- Backend ---------------------------------------------------------------
+  # --- Backend em Rust -------------------------------------------------------
+  # Rust de propósito, a pedido do dono (Regra 20 do Ômega abre exceção para código nativo: o núcleo de criptografia é o mesmo do
+  # CLI hub-pass e do app). Porte e provas de paridade: rust/MIGRACAO.md.
   login-hub-api:
-    build: .
-    image: loginhub-base
+    build:
+      context: ./rust
+    image: loginhub-api
     container_name: server_loginhub_backend
     restart: always
     # Regra 14 do Ômega: camada e tecnologia (tela Gocker do Escritórios 3D)
     labels:
       awl.camada: "back"
-      awl.tecnologia: "node"
-    command: npm run dev -w api
-
-    # Porta do host só para debug direto (http://IP:3005/api). O tráfego real
-    # entra pelo túnel Cloudflare, que resolve server_loginhub_backend:3000
-    # dentro da awl_network.
+      awl.tecnologia: "rust"
+    # Roda como o dono da pasta do projeto (awlsrv): o operador por CPF grava o 2FA em 2fa-operador/ (700).
+    user: "1000:1000"
+    # Porta do host só para debug direto (http://IP:3005/api). O tráfego real entra pelo túnel Cloudflare, que resolve
+    # server_loginhub_backend:3000 dentro da awl_network.
     ports:
       - "3005:3000"
-
-    environment:
-      # Continua 'production' de propósito: o container é público (túnel
-      # Cloudflare) e o handler padrão do express vaza stack trace quando
-      # NODE_ENV != production. O hot reload não depende disso.
-      - NODE_ENV=production
-      - TZ=America/Sao_Paulo
-      - PORT=3000
-
-      # Conexão de Banco (Forçando a rede interna Docker)
-      - DB_HOST=server_db_postgres
-      - DB_PORT=5432
-      - DB_NAME=login_hub
-      - DB_USER=admin_root
-
-      # Versao do build, gerada por scripts/bump-version.mjs e lida pelo health
-      # check publico (GET /api). O `:-0.0.0` evita derrubar o compose quando o
-      # .env ainda nao tem a chave — e e o valor que o front sabe ignorar.
-      - APP_VERSION=${APP_VERSION:-0.0.0}
-      - APP_BUILD_DATE=${APP_BUILD_DATE:-}
-
-    # Carrega o arquivo para ler os segredos (${DB_PASSWORD}, JWT_SECRET, SMTP...)
-    env_file:
-      - .env
-
-    volumes: *monorepo-volumes
-
-    depends_on:
-      login-hub-packages:
-        condition: service_healthy
-
-    networks:
-      - awl_network
-
-    healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://localhost:3000/api"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      # ts-node-dev transpila na primeira subida; sem folga o container é
-      # marcado unhealthy antes do express escutar.
-      start_period: 60s
-
-  # --- Backend em Rust (21/12/2026) ------------------------------------------
-  # A API nova (axum + sqlx, pasta rust/) roda AO LADO da API Node, no mesmo banco e na mesma rede, até a troca:
-  # cada endpoint dela é comparado com o da Node antes de qualquer tráfego real passar por aqui. Porta do host só
-  # para teste direto (http://IP:3007/api); sem rota na Cloudflare por enquanto. Recebe a senha do banco e, para conferir sessão, o
-  # JWT_SECRET e a MASTER_API_KEY (nada de SMTP etc. do .env).
-  login-hub-api-rs:
-    build:
-      context: ./rust
-    image: loginhub-api-rs
-    container_name: server_loginhub_backend_rs
-    restart: always
-    # Regra 14 do Ômega: camada e tecnologia (tela Gocker do Escritórios 3D)
-    labels:
-      awl.camada: "back"
-      awl.tecnologia: "rust"
-    # Roda como o dono da pasta do projeto (awlsrv): o operador por CPF grava o 2FA em 2fa-operador/ (700), como a Node faz como root.
-    user: "1000:1000"
-    ports:
-      - "3007:3000"
     volumes:
       - ./2fa-operador:/2fa-operador
     environment:
-      - OPERADOR_2FA_DIR=/2fa-operador
-      - CODIGO_ARTISTA_DIAS=${CODIGO_ARTISTA_DIAS:-}
-      # E-mail (23/12/2026): o mesmo SMTP da Node, com o remetente próprio do app 2 (SMTP_APP_<id>_*).
-      - SMTP_HOST=${SMTP_HOST:-}
-      - SMTP_SERVER=${SMTP_SERVER:-}
-      - SMTP_PORT=${SMTP_PORT:-}
-      - SMTP_USER=${SMTP_USER:-}
-      - SMTP_PASS=${SMTP_PASS:-}
-      - SMTP_APP_2_FROM=${SMTP_APP_2_FROM:-}
-      - SMTP_APP_2_USER=${SMTP_APP_2_USER:-}
-      - SMTP_APP_2_PASS=${SMTP_APP_2_PASS:-}
       - TZ=America/Sao_Paulo
       - PORT=3000
+      - OPERADOR_2FA_DIR=/2fa-operador
+      - CODIGO_ARTISTA_DIAS=${CODIGO_ARTISTA_DIAS:-}
+      # Conexão de banco (rede interna do Docker)
       - DB_HOST=server_db_postgres
       - DB_PORT=5432
       - DB_NAME=login_hub
       - DB_USER=admin_root
       - DB_PASSWORD=${DB_PASSWORD}
-      # Sessão: a API Rust confere o JWT e a chave master como a Node (22/12/2026). Só estes dois segredos do .env.
+      # Sessão: o JWT de sessão e a chave master.
       - JWT_SECRET=${JWT_SECRET}
       - MASTER_API_KEY=${MASTER_API_KEY}
-      # Login e 2FA (23/12/2026): a chave que cifra o segredo TOTP, a delegação ao bot, a chave do Telegram e o endereço da tela do hub.
+      # Login e 2FA: a chave que cifra o segredo TOTP, a delegação ao bot, a chave do Telegram e o endereço da tela do hub.
       - TWOFA_ENC_KEY=${TWOFA_ENC_KEY:-}
       - HUB_DELEGATION_KEY=${HUB_DELEGATION_KEY:-}
       - HUB_DELEGATION_ALLOWED_APPS=${HUB_DELEGATION_ALLOWED_APPS:-}
@@ -175,18 +61,28 @@ services:
       - HUB_TELEGRAM_KEY=${HUB_TELEGRAM_KEY:-}
       # Origens extras do CORS (fora de astralwavelabel.com) e o app que guarda as fotos das contas.
       - CORS_EXTRA_ORIGINS=${CORS_EXTRA_ORIGINS:-}
+      - LOGIN_FOTOS_URLS=${LOGIN_FOTOS_URLS:-}
       # Venda por assinatura (Mercado Pago) e os módulos que o hub libera no app vendido (ENTITLEMENT_URL_<id>/KEY_<id>).
-      # A conferência de 30 min só liga com VENDA_CONFERENCIA=1 (enquanto a Node a roda, o Rust não age em paralelo).
+      # A conferência de 30 minutos roda aqui (VENDA_CONFERENCIA=0 desliga).
       - MP_ACCESS_TOKEN=${MP_ACCESS_TOKEN:-}
       - ENTITLEMENT_URL_4=${ENTITLEMENT_URL_4:-}
       - ENTITLEMENT_KEY_4=${ENTITLEMENT_KEY_4:-}
-      - VENDA_CONFERENCIA=${VENDA_CONFERENCIA_RS:-}
-      - LOGIN_FOTOS_URLS=${LOGIN_FOTOS_URLS:-}
+      - VENDA_CONFERENCIA=${VENDA_CONFERENCIA:-1}
       - UI_PUBLIC_URL=${UI_PUBLIC_URL:-}
       # Avisos do hub ao app dono (só o app 2 usa): bloqueio de login e pedido de liberação de aparelho.
       - LOGIN_BLOQUEIO_WEBHOOKS=${LOGIN_BLOQUEIO_WEBHOOKS:-}
       - LOGIN_BLOQUEIO_WEBHOOK_KEY=${LOGIN_BLOQUEIO_WEBHOOK_KEY:-}
       - LOGIN_LIBERACAO_WEBHOOKS=${LOGIN_LIBERACAO_WEBHOOKS:-}
+      # E-mail: o SMTP do hub, com o remetente próprio do app 2 (SMTP_APP_<id>_*).
+      - SMTP_HOST=${SMTP_HOST:-}
+      - SMTP_SERVER=${SMTP_SERVER:-}
+      - SMTP_PORT=${SMTP_PORT:-}
+      - SMTP_USER=${SMTP_USER:-}
+      - SMTP_PASS=${SMTP_PASS:-}
+      - SMTP_APP_2_FROM=${SMTP_APP_2_FROM:-}
+      - SMTP_APP_2_USER=${SMTP_APP_2_USER:-}
+      - SMTP_APP_2_PASS=${SMTP_APP_2_PASS:-}
+      # Versão do build, lida pelo health check público (GET /api).
       - APP_VERSION=${APP_VERSION:-0.0.0}
       - APP_BUILD_DATE=${APP_BUILD_DATE:-}
     networks:
@@ -199,65 +95,40 @@ services:
       retries: 3
       start_period: 15s
 
-  # --- Frontend --------------------------------------------------------------
+  # --- Frontend (bundle estático + nginx) -------------------------------------
+  # O nginx escuta na 80 (a mesma porta de sempre), então a rota do túnel (server_loginhub_frontend:80) e o mapeamento 3006
+  # continuam valendo. O nginx.conf faz o proxy de /api para server_loginhub_backend:3000 e entrega `/` e `/assine/` à página de venda.
   login-hub-ui:
-    build: .
-    image: loginhub-base
+    build:
+      context: .
+      dockerfile: apps/ui/Dockerfile
+      args:
+        # Todas públicas por definição: o prefixo VITE_ é o que manda o Vite publicá-las dentro do bundle. Segredo nenhum entra aqui.
+        VITE_API_URL: ${VITE_API_URL}
+        VITE_SUL_ALIMENTOS_API_URL: ${VITE_SUL_ALIMENTOS_API_URL:-}
+        VITE_ASTRALWAVE_API_URL: ${VITE_ASTRALWAVE_API_URL:-}
+        VITE_APP_VERSION: ${APP_VERSION:-0.0.0}
+        VITE_APP_BUILD_DATE: ${APP_BUILD_DATE:-}
+    image: loginhub-ui-prod
     container_name: server_loginhub_frontend
     restart: always
     # Regra 14 do Ômega: camada e tecnologia (tela Gocker do Escritórios 3D)
     labels:
       awl.camada: "front"
       awl.tecnologia: "vue"
-
-    # O vite escuta na 80 dentro do container — a MESMA porta que o nginx usava.
-    # Assim a rota do túnel (server_loginhub_frontend:80) e o mapeamento 3006
-    # continuam valendo sem mexer no painel da Cloudflare.
-    # --strictPort: se a 80 estiver ocupada o serviço falha alto, em vez de
-    # subir silenciosamente na 81 e devolver 502 no túnel.
-    command: npm run dev -w ui -- --host 0.0.0.0 --port 80 --strictPort
-
     ports:
       - "3006:80"
-
     environment:
       - TZ=America/Sao_Paulo
-
-      # As VITE_* (VITE_API_URL, VITE_SUL_ALIMENTOS_API_URL...)
-      # não são mais build args: o vite lê o .env da raiz em runtime
-      # (envDir do vite.config.ts) e também o process.env vindo do env_file
-      # abaixo. Basta editar o .env e reiniciar o serviço — sem rebuild.
-
-      # O proxy /api do dev server substitui o que o nginx fazia
-      # (apps/ui/nginx.conf): painel e API dividem o mesmo hostname público.
-      - API_PROXY_TARGET=http://server_loginhub_backend:3000
-
-      # HMR atrás do túnel: o browser fala HTTPS/443 com a Cloudflare, não a 80
-      # interna do vite. Sem isto o client tenta wss://<host>:80 e o hot reload
-      # nunca conecta (a página funciona, mas exige F5).
-      - VITE_HMR_CLIENT_PORT=443
-      - VITE_HMR_PROTOCOL=wss
-
-      # Mesmo numero que a api recebe como APP_VERSION, com o prefixo que o
-      # vite expoe ao browser (badge no canto + aviso de "nova versao").
-      # Como aqui o front e servido pelo `vite dev`, e nao por um build
-      # congelado na imagem, basta o container reiniciar para o valor trocar.
-      - VITE_APP_VERSION=${APP_VERSION:-0.0.0}
-      - VITE_APP_BUILD_DATE=${APP_BUILD_DATE:-}
-
-    env_file:
-      - .env
-
-    volumes: *monorepo-volumes
-
-    depends_on:
-      login-hub-packages:
-        condition: service_healthy
-      login-hub-api:
-        condition: service_started
-
     networks:
       - awl_network
+    # `127.0.0.1` e não `localhost`: o nginx.conf escuta só em IPv4.
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:80/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
   # --- Página de venda (home do hub) ------------------------------------------
   # Vue 3 + Vite + Tailwind v4 estática (pasta lp/, fora dos workspaces npm), servida por nginx.
