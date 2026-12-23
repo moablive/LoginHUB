@@ -240,37 +240,83 @@ pub fn dados_do_cofre(c: &CofreAberto) -> Map<String, Value> {
     m
 }
 
-/// Marca de e-mail reconhecida pelo domínio do usuário (`fulano@gmail.com`) ou, na falta dele, pelo endereço do site (`mail.google.com`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MarcaEmail {
+/// Uma marca conhecida do catálogo (`marcas.rs`, gerado): cor oficial, desenho 24x24 (vazio = só a inicial) e como reconhecê-la.
+pub struct Marca {
+    pub id: &'static str,
+    pub nome: &'static str,
+    pub hex: &'static str,
+    pub caminho: &'static str,
+    pub hosts: &'static [&'static str],
+    pub palavras: &'static [&'static str],
+}
+
+/// O ícone de marca de um item de login.
+#[derive(Clone, Copy)]
+pub enum IconeDeMarca {
     Gmail,
     Outlook,
+    Catalogo(&'static Marca),
 }
 
-fn dominio_confere(dominio: &str, bases: &[&str]) -> bool {
-    bases.iter().any(|b| dominio == *b || dominio.strip_suffix(b).is_some_and(|resto| resto.ends_with('.')))
+fn sem_acento(t: &str) -> String {
+    t.chars().map(|c| match c { 'á' | 'à' | 'â' | 'ã' | 'ä' => 'a', 'é' | 'è' | 'ê' | 'ë' => 'e', 'í' | 'ì' | 'î' | 'ï' => 'i', 'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o', 'ú' | 'ù' | 'û' | 'ü' => 'u', 'ç' => 'c', c => c }).collect()
 }
 
-fn marca_do_dominio(dominio: &str) -> Option<MarcaEmail> {
-    let d = dominio.trim().trim_end_matches('.').to_lowercase();
-    if d.is_empty() { return None; }
-    // Gmail: gmail.com, googlemail.com (e subdomínios); Outlook: outlook.*, hotmail.*, live.* (conta Microsoft) e os endereços do webmail.
-    if dominio_confere(&d, &["gmail.com", "googlemail.com", "mail.google.com"]) { return Some(MarcaEmail::Gmail); }
+/// `" palavra1 palavra2 "`: minúsculas, sem acento, só letras e números separados por um espaço (para achar frases inteiras no título).
+fn palavras_do_titulo(t: &str) -> String {
+    let mut r = String::from(" ");
+    for p in sem_acento(&t.to_lowercase()).split(|c: char| !c.is_alphanumeric()).filter(|p| !p.is_empty()) {
+        r.push_str(p);
+        r.push(' ');
+    }
+    r
+}
+
+fn host_do_endereco(url: &str) -> String {
+    let sem_esquema = url.trim().split("://").last().unwrap_or("");
+    let h = sem_esquema.split(['/', '?', '#']).next().unwrap_or("").rsplit('@').next().unwrap_or("").split(':').next().unwrap_or("").to_lowercase();
+    h.strip_prefix("www.").map(String::from).unwrap_or(h)
+}
+
+fn host_confere(host: &str, base: &str) -> bool {
+    host == base || host.strip_suffix(base).is_some_and(|r| r.ends_with('.'))
+}
+
+const HOSTS_GMAIL: [&str; 3] = ["mail.google.com", "gmail.com", "googlemail.com"];
+const HOSTS_OUTLOOK: [&str; 7] = ["outlook.com", "outlook.live.com", "outlook.office.com", "outlook.office365.com", "hotmail.com", "live.com", "outlook.com.br"];
+
+fn dominio_do_usuario(usuario: &str) -> Option<IconeDeMarca> {
+    let d = usuario.trim().rsplit_once('@')?.1.trim().to_lowercase();
+    if HOSTS_GMAIL.iter().any(|h| host_confere(&d, h)) { return Some(IconeDeMarca::Gmail); }
     let primeiro = d.split('.').next().unwrap_or("");
-    if matches!(primeiro, "outlook" | "hotmail" | "live" | "msn") || dominio_confere(&d, &["outlook.com", "hotmail.com", "live.com", "outlook.office.com", "outlook.office365.com"]) { return Some(MarcaEmail::Outlook); }
+    if matches!(primeiro, "outlook" | "hotmail" | "live" | "msn") || HOSTS_OUTLOOK.iter().any(|h| host_confere(&d, h)) { return Some(IconeDeMarca::Outlook); }
     None
 }
 
-/// Item de login cujo usuário é um e-mail Gmail/Outlook (pelo que vem depois do `@`) ganha o ícone da marca sozinho; sem e-mail, vale o host do site.
-pub fn marca_de_email(usuario: &str, url: &str) -> Option<MarcaEmail> {
-    let u = usuario.trim();
-    if let Some((_, dom)) = u.rsplit_once('@') {
-        if let Some(m) = marca_do_dominio(dom) { return Some(m); }
+/// Qual ícone de marca o item de login ganha sozinho. O que o item É vale primeiro: o endereço do site e, depois, as palavras do título
+/// (um login do AnyDesk com conta Gmail continua sendo AnyDesk). Só quando o item é um e-mail (título com "e-mail", "mail", "webmail"…)
+/// e nenhuma marca foi reconhecida, o domínio do usuário (`@gmail.com`, `@outlook.com`…) escolhe entre Gmail e Outlook.
+pub fn marca_do_item(titulo: &str, usuario: &str, url: &str) -> Option<IconeDeMarca> {
+    let host = host_do_endereco(url);
+    if !host.is_empty() {
+        if HOSTS_GMAIL.iter().any(|h| host_confere(&host, h)) { return Some(IconeDeMarca::Gmail); }
+        if HOSTS_OUTLOOK.iter().any(|h| host_confere(&host, h)) { return Some(IconeDeMarca::Outlook); }
+        let melhor = super::marcas::MARCAS.iter().flat_map(|m| m.hosts.iter().filter(|h| host_confere(&host, h)).map(move |h| (h.len(), m))).max_by_key(|(n, _)| *n);
+        if let Some((_, m)) = melhor { return Some(IconeDeMarca::Catalogo(m)); }
     }
-    let sem_esquema = url.trim().split("://").last().unwrap_or("");
-    let host = sem_esquema.split(['/', '?', '#']).next().unwrap_or("").split('@').last().unwrap_or("").split(':').next().unwrap_or("");
-    // Só endereços de e-mail da marca (não `google.com` ou `microsoft.com` em geral).
-    match marca_do_dominio(host) { Some(MarcaEmail::Gmail) if host.contains("mail") => Some(MarcaEmail::Gmail), Some(MarcaEmail::Outlook) => Some(MarcaEmail::Outlook), _ => None }
+    let t = palavras_do_titulo(titulo);
+    let tem = |p: &str| { let q = palavras_do_titulo(p); t.contains(&q) };
+    if tem("gmail") { return Some(IconeDeMarca::Gmail); }
+    if tem("outlook") || tem("hotmail") { return Some(IconeDeMarca::Outlook); }
+    let melhor = super::marcas::MARCAS.iter().flat_map(|m| m.palavras.iter().filter(|p| tem(p)).map(move |p| (p.len(), m))).max_by_key(|(n, _)| *n);
+    let titulo_de_email = ["email", "e mail", "mail", "webmail", "correio"].iter().any(|p| tem(p));
+    if let Some((_, m)) = melhor {
+        // "E-mail Google" / "Conta de e-mail Microsoft": a conta de e-mail é Gmail ou Outlook (pelo domínio do usuário); sem domínio, fica a marca geral.
+        if titulo_de_email && matches!(m.id, "google" | "microsoft") { return dominio_do_usuario(usuario).or(Some(IconeDeMarca::Catalogo(m))); }
+        return Some(IconeDeMarca::Catalogo(m));
+    }
+    if ["email", "e mail", "mail", "webmail", "correio"].iter().any(|p| tem(p)) { return dominio_do_usuario(usuario); }
+    None
 }
 
 /// O pai que vale para a tela: só de um nível e só entre cofres próprios. Pai que sumiu, que é o próprio cofre ou que também é sub-cofre = raiz.
@@ -414,25 +460,44 @@ mod testes {
     }
 
     #[test]
-    fn marca_do_email_pelo_dominio() {
-        use MarcaEmail::*;
-        assert_eq!(marca_de_email("ana@gmail.com", ""), Some(Gmail));
-        assert_eq!(marca_de_email("Ana@GMAIL.COM", ""), Some(Gmail));
-        assert_eq!(marca_de_email("ana@googlemail.com", ""), Some(Gmail));
-        assert_eq!(marca_de_email("ana@outlook.com", ""), Some(Outlook));
-        assert_eq!(marca_de_email("sul@outlook.com.br", ""), Some(Outlook));
-        assert_eq!(marca_de_email("x@hotmail.com", ""), Some(Outlook));
-        assert_eq!(marca_de_email("x@live.com", ""), Some(Outlook));
-        assert_eq!(marca_de_email("x@notgmail.com", ""), None);
-        assert_eq!(marca_de_email("x@gmail.com.evil.io", ""), None);
-        assert_eq!(marca_de_email("x@empresa.com.br", ""), None);
-        assert_eq!(marca_de_email("sem-arroba", ""), None);
-        assert_eq!(marca_de_email("", ""), None);
-        // sem e-mail: o endereço do webmail
-        assert_eq!(marca_de_email("ana", "https://mail.google.com/mail/u/0"), Some(Gmail));
-        assert_eq!(marca_de_email("ana", "outlook.live.com/mail"), Some(Outlook));
-        assert_eq!(marca_de_email("ana", "https://www.google.com"), None);
-        // o e-mail de outro provedor vence o site
-        assert_eq!(marca_de_email("ana@empresa.com", "https://mail.google.com"), Some(Gmail));
+    fn marca_do_item_pelo_que_o_item_e() {
+        let nome = |t: &str, u: &str, url: &str| match marca_do_item(t, u, url) { Some(IconeDeMarca::Gmail) => "gmail".to_string(), Some(IconeDeMarca::Outlook) => "outlook".to_string(), Some(IconeDeMarca::Catalogo(m)) => m.id.to_string(), None => String::new() };
+        // o app vale mais que o e-mail do usuário
+        assert_eq!(nome("AnyDesk", "ana@gmail.com", ""), "anydesk");
+        assert_eq!(nome("Anydesk escritório", "ana@gmail.com", "https://my.anydesk.com/login"), "anydesk");
+        assert_eq!(nome("Conta X", "ana@gmail.com", "https://app.anydesk.com"), "anydesk");
+        assert_eq!(nome("Netflix", "ana@outlook.com", ""), "netflix");
+        // login qualquer com e-mail no usuário NÃO vira Gmail
+        assert_eq!(nome("Banco Xyz", "ana@gmail.com", ""), "");
+        assert_eq!(nome("Sistema da loja", "ana@outlook.com.br", "https://loja.exemplo.com.br"), "");
+        // e-mail de verdade
+        assert_eq!(nome("Gmail", "ana@empresa.com", ""), "gmail");
+        assert_eq!(nome("E-mail pessoal", "ana@gmail.com", ""), "gmail");
+        assert_eq!(nome("Email da Sul", "sul@outlook.com.br", ""), "outlook");
+        assert_eq!(nome("Hotmail antigo", "", ""), "outlook");
+        assert_eq!(nome("Webmail", "x@hotmail.com", ""), "outlook");
+        assert_eq!(nome("Conta", "ana", "https://mail.google.com/mail/u/0"), "gmail");
+        assert_eq!(nome("Conta", "ana", "outlook.live.com/mail"), "outlook");
+        assert_eq!(nome("E-mail Google", "ana@gmail.com", ""), "gmail");
+        assert_eq!(nome("E-mail Microsoft", "ana@outlook.com.br", ""), "outlook");
+        assert_eq!(nome("Conta Google", "ana@gmail.com", ""), "google");
+        assert_eq!(nome("E-mail", "ana@notgmail.com", ""), "");
+        assert_eq!(nome("E-mail", "ana@gmail.com.evil.io", ""), "");
+        assert_eq!(nome("! => e-Mail | Proton", "x@proton.me", ""), "proton");
+        // catálogo: host (o mais específico) e título (sem acento, frase inteira)
+        assert_eq!(nome("Drive", "", "https://drive.google.com"), "googledrive");
+        assert_eq!(nome("Google Drive da empresa", "", ""), "googledrive");
+        assert_eq!(nome("Google", "", ""), "google");
+        assert_eq!(nome("Itaú PJ", "", ""), "itau");
+        assert_eq!(nome("Mercado Livre", "", ""), "mercadolivre");
+        assert_eq!(nome("Mercado Pago", "", ""), "mercadopago");
+        assert_eq!(nome("GitHub | moablive", "", ""), "github");
+        assert_eq!(nome("Cloudflare", "", "https://dash.cloudflare.com"), "cloudflare");
+        assert_eq!(nome("AWS Console", "", ""), "aws");
+        assert_eq!(nome("Spotify", "", ""), "spotify");
+        // palavra inteira: "metal" não é "meta", "notgithub" não é github
+        assert_eq!(nome("Metal Pesado", "", ""), "");
+        assert_eq!(nome("notgithub", "", ""), "");
+        assert_eq!(nome("Conta", "", "https://github.com.evil.io"), "");
     }
 }

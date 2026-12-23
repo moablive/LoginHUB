@@ -9,6 +9,7 @@ pub mod cofre;
 pub mod compartilhar;
 pub mod cripto;
 pub mod envio;
+pub mod marcas;
 pub mod pareamento;
 pub mod totp;
 

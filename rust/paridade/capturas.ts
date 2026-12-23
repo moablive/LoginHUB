@@ -98,8 +98,8 @@ const logins: Array<[string, string, string, string, string]> = [
     ['Banco do Brasil', 'ana.souza', 'https://bb.com.br', '', 'Agência 1234'],
     ['Gmail', 'ana.souza@gmail.com', 'https://mail.google.com', 'GEZDGNBVGY3TQOJQ', ''],
     ['AWS Console', 'admin-aws', 'https://console.aws.amazon.com', '', ''],
-    ['Wi-Fi do escritório', 'escritorio', '', '', 'Roteador no 2º andar'],
-    ['Outlook', 'ana.souza@outlook.com', 'https://spotify.com', '', ''],
+    ['AnyDesk', 'ana.souza@gmail.com', '', '', 'Acesso remoto do escritório'],
+    ['Outlook', 'ana.souza@outlook.com', 'https://outlook.live.com', '', ''],
 ];
 for (const [titulo, usuario, url, totp, notas] of logins) {
     await clica('novo-item'); await clica('novo-login'); await existe('form-item');

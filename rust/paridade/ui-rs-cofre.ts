@@ -183,19 +183,25 @@ confere('editar o item grava a mudança', await b.esperar(`[...document.querySel
     confere('a edição preserva o campo que a tela não conhece ({futuro:{x:1}})', it?.futuro?.x === 1 && it.senha === 'senha-ts', it);
 }
 
-// ---- ícone automático de e-mail: Gmail e Outlook pelo domínio do usuário
-for (const [titulo, usuario] of [['Conta Google', 'ana.teste@gmail.com'], ['Conta Microsoft', 'ana.teste@outlook.com.br'], ['Outro e-mail', 'ana.teste@empresa.com.br']]) {
+// ---- ícone automático da marca: o que o item É (site/título) vale mais que o e-mail do usuário; Gmail/Outlook só para item de e-mail
+for (const [titulo, usuario, url] of [['E-mail Google', 'ana.teste@gmail.com', ''], ['E-mail Microsoft', 'ana.teste@outlook.com.br', ''], ['AnyDesk', 'ana.teste@gmail.com', ''], ['Acesso remoto', 'ana.teste@outlook.com', 'https://my.anydesk.com/login'], ['Banco Xyz', 'ana.teste@gmail.com', ''], ['Itaú PJ', 'ana.teste', '']]) {
     await clica('novo-item'); await clica('novo-login'); await existe('form-item');
     await b.preencher('f-titulo', titulo); await b.preencher('f-usuario', usuario); await clica('f-gerar');
+    if (url) await b.preencher('f-url', url);
     await clica('f-salvar');
     await b.esperar(`[...document.querySelectorAll('#cofre-itens .item-botao')].some((x) => x.innerText.includes(${JSON.stringify(titulo)}))`);
 }
-const marcaDe = (titulo: string) => b.js(`[...document.querySelectorAll('#cofre-itens .item-botao')].find((x) => x.innerText.includes(${JSON.stringify(titulo)}))?.querySelector('.ico-item')?.getAttribute('data-marca') ?? ''`);
-confere('e-mail @gmail ganha o ícone do Gmail sozinho', (await marcaDe('Conta Google')) === 'gmail', await marcaDe('Conta Google'));
-confere('e-mail @outlook ganha o ícone do Outlook sozinho', (await marcaDe('Conta Microsoft')) === 'outlook', await marcaDe('Conta Microsoft'));
-confere('e-mail de outro domínio continua com a inicial do título', (await marcaDe('Outro e-mail')) === '' && (await b.js(`[...document.querySelectorAll('#cofre-itens .item-botao')].find((x) => x.innerText.includes('Outro e-mail')).querySelector('.ico-item').innerText.trim()`)) === 'O');
-confere('o ícone do Gmail é o envelope colorido (SVG) sobre fundo branco e o do Outlook é azul', (await b.js(`(() => { const q = (t) => [...document.querySelectorAll('#cofre-itens .item-botao')].find((x) => x.innerText.includes(t)).querySelector('.ico-item'); const g = q('Conta Google'), o = q('Conta Microsoft'); return !!g.querySelector('svg path') && getComputedStyle(g).backgroundColor === 'rgb(255, 255, 255)' && !!o.querySelector('svg circle') && getComputedStyle(o).backgroundColor === 'rgb(15, 108, 189)'; })()`)) === true);
-await b.js(`[...document.querySelectorAll('#cofre-itens .item-botao')].find((x) => x.innerText.includes('Conta Google')).click()`);
+const linhaDe = (titulo: string) => `[...document.querySelectorAll('#cofre-itens .item-botao')].find((x) => x.querySelector('b')?.innerText.trim() === ${JSON.stringify(titulo)})?.querySelector('.ico-item')`;
+const marcaDe = (titulo: string) => b.js(`${linhaDe(titulo)}?.getAttribute('data-marca') ?? ''`);
+confere('item de e-mail @gmail ganha o ícone do Gmail', (await marcaDe('E-mail Google')) === 'gmail', await marcaDe('E-mail Google'));
+confere('item de e-mail @outlook ganha o ícone do Outlook', (await marcaDe('E-mail Microsoft')) === 'outlook', await marcaDe('E-mail Microsoft'));
+confere('AnyDesk com conta Gmail continua sendo AnyDesk (o app vale mais que o e-mail)', (await marcaDe('AnyDesk')) === 'anydesk', await marcaDe('AnyDesk'));
+confere('o site my.anydesk.com identifica o AnyDesk mesmo com e-mail Outlook e título genérico', (await marcaDe('Acesso remoto')) === 'anydesk', await marcaDe('Acesso remoto'));
+confere('login qualquer com e-mail Gmail no usuário não vira Gmail (fica com a inicial)', (await marcaDe('Banco Xyz')) === '' && (await b.js(`${linhaDe('Banco Xyz')}?.innerText.trim()`)) === 'B');
+confere('marca do catálogo sem logo livre (Itaú) usa a cor da marca e a inicial', (await marcaDe('Itaú PJ')) === 'itau' && (await b.js(`(() => { const e = ${linhaDe('Itaú PJ')}; return e.innerText.trim() === 'I' && getComputedStyle(e).backgroundColor === 'rgb(236, 112, 0)'; })()`)) === true);
+confere('o logo do AnyDesk é um desenho (SVG) branco sobre a cor da marca', (await b.js(`(() => { const e = ${linhaDe('AnyDesk')}; const p = e.querySelector('svg path'); return !!p && p.getAttribute('fill') === '#ffffff' && getComputedStyle(e).backgroundColor === 'rgb(239, 68, 59)'; })()`)) === true);
+confere('o ícone do Gmail é o envelope colorido sobre branco e o do Outlook é azul', (await b.js(`(() => { const g = ${linhaDe('E-mail Google')}, o = ${linhaDe('E-mail Microsoft')}; return !!g.querySelector('svg path') && getComputedStyle(g).backgroundColor === 'rgb(255, 255, 255)' && !!o.querySelector('svg circle') && getComputedStyle(o).backgroundColor === 'rgb(15, 108, 189)'; })()`)) === true);
+await b.js(`${linhaDe('E-mail Google')}.closest('button').click()`);
 confere('o detalhe do item também mostra o ícone da marca', await b.esperar(`document.querySelector('.detalhe-topo .ico-item[data-marca="gmail"]')`), await texto());
 
 // ---- busca

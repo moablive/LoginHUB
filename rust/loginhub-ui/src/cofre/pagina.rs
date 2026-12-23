@@ -61,9 +61,10 @@ fn ico_item(i: &ItemAberto, grande: bool) -> impl IntoView {
         return view! { <span class=format!("{classe} com-imagem") aria-hidden="true"><img class="ico-img" src=propria alt="" /></span> }.into_any();
     }
     if tipo == "login" {
-        match nucleo_cofre::marca_de_email(&i.texto("usuario"), &i.texto("url")) {
-            Some(nucleo_cofre::MarcaEmail::Gmail) => return view! { <span class=format!("{classe} marca-email marca-gmail") data-marca="gmail" aria-hidden="true">{marca_gmail()}</span> }.into_any(),
-            Some(nucleo_cofre::MarcaEmail::Outlook) => return view! { <span class=format!("{classe} marca-email marca-outlook") data-marca="outlook" aria-hidden="true">{marca_outlook()}</span> }.into_any(),
+        match nucleo_cofre::marca_do_item(&titulo, &i.texto("usuario"), &i.texto("url")) {
+            Some(nucleo_cofre::IconeDeMarca::Gmail) => return view! { <span class=format!("{classe} marca-email marca-gmail") data-marca="gmail" aria-hidden="true">{marca_gmail()}</span> }.into_any(),
+            Some(nucleo_cofre::IconeDeMarca::Outlook) => return view! { <span class=format!("{classe} marca-email marca-outlook") data-marca="outlook" aria-hidden="true">{marca_outlook()}</span> }.into_any(),
+            Some(nucleo_cofre::IconeDeMarca::Catalogo(m)) => return marca_do_catalogo(m, classe).into_any(),
             None => {}
         }
     }
@@ -74,6 +75,21 @@ fn ico_item(i: &ItemAberto, grande: bool) -> impl IntoView {
         _ => titulo.trim().chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_else(|| "?".into()).into_any(),
     };
     view! { <span class=classe style=format!("background:{cor}") aria-hidden="true">{miolo}</span> }.into_any()
+}
+
+/// Marca do catálogo: o logo oficial em branco sobre a cor da marca (marca clara = logo colorido sobre branco); sem desenho, a inicial do nome.
+fn marca_do_catalogo(m: &'static nucleo_cofre::Marca, classe: &'static str) -> impl IntoView {
+    let canal = |i: usize| u8::from_str_radix(m.hex.get(i..i + 2).unwrap_or("00"), 16).unwrap_or(0) as f64 / 255.0;
+    let luz = 0.2126 * canal(0) + 0.7152 * canal(2) + 0.0722 * canal(4);
+    let clara = luz > 0.62;
+    let (fundo, traco) = if clara { ("#ffffff".to_string(), format!("#{}", m.hex)) } else { (format!("#{}", m.hex), "#ffffff".to_string()) };
+    let miolo = if m.caminho.is_empty() {
+        m.nome.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default().into_any()
+    } else {
+        view! { <svg viewBox="0 0 24 24" class="marca-svg" focusable="false"><path fill=traco d=m.caminho /></svg> }.into_any()
+    };
+    let estilo = if clara { format!("background:{fundo};color:{};box-shadow:inset 0 0 0 1px rgba(15,23,42,.16)", format!("#{}", m.hex)) } else { format!("background:{fundo}") };
+    view! { <span class=format!("{classe} marca-app") data-marca=m.id title=m.nome style=estilo aria-hidden="true">{miolo}</span> }
 }
 
 /// O envelope colorido do Gmail (desenhado aqui: nada é buscado na internet para mostrar o ícone).
