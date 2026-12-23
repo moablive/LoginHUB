@@ -1,14 +1,16 @@
 # =============================================================================
-# LoginHUB — stack de produção (desde 22/12/2026: API em Rust, tela estática, sem Node em execução).
+# LoginHUB — stack de produção (desde 22/12/2026: API em Rust; desde a troca final, tela e página de venda também em Rust, sem Node).
 #
 #   login-hub-api  → API em Rust (axum + sqlx, pasta rust/), container server_loginhub_backend. A rota 7 da Cloudflare
 #                    (api-auth.astralwavelabel.com) e os apps que chamam o hub pela rede (OmegaShell, MovingUP, o site da label, o
-#                    NaoTeEsquece) falam com `server_loginhub_backend:3000`: o nome e a porta não mudaram na troca.
-#   login-hub-ui   → a tela (Vue), construída em arquivos estáticos e servida por nginx (apps/ui/Dockerfile). Node só no build.
-#   login-hub-lp   → página de venda (home do hub), estática, servida por nginx (pasta lp/).
+#                    NaoTeEsquece) falam com `server_loginhub_backend:3000`: o nome e a porta não mudaram.
+#   login-hub-ui   → a tela em Rust (Leptos → WebAssembly, rust/loginhub-ui) servida por nginx, container server_loginhub_frontend (rota 8
+#                    da Cloudflare: server_loginhub_frontend:80). O mesmo nginx faz o proxy de /api para a API e entrega `/` (exato) e
+#                    `/assine/` à página de venda.
+#   login-hub-lp   → página de venda (home do hub) em Rust (rust/loginhub-lp), estática, servida por nginx, container server_loginhub_lp.
 #
-# O backend em TypeScript (Express) saiu na troca; a tag git `pre-troca-rust` guarda o código dele e o backup do banco ficou em
-# /mnt/nvme2tb/backups/loginhub-pre-rust-*. Plano e histórico: rust/MIGRACAO.md.
+# A tela Vue e a página de venda Vue saíram na troca final; a tag git `pre-tela-rust` guarda o código delas e o backup do banco ficou em
+# /mnt/nvme2tb/backups/loginhub-pre-tela-rust-*. O backend em TypeScript saiu antes (tag `pre-troca-rust`). Histórico: rust/MIGRACAO.md.
 # =============================================================================
 
 # Nome fixo da stack: sem ele o compose usa o nome da pasta (LBS_LoginHUB de 19/10 a 04/11/2026, quando o LoginHUB morou
@@ -95,83 +97,59 @@ services:
       retries: 3
       start_period: 15s
 
-  # --- Frontend (bundle estático + nginx) -------------------------------------
-  # O nginx escuta na 80 (a mesma porta de sempre), então a rota do túnel (server_loginhub_frontend:80) e o mapeamento 3006
-  # continuam valendo. O nginx.conf faz o proxy de /api para server_loginhub_backend:3000 e entrega `/` e `/assine/` à página de venda.
+  # --- Tela em Rust (Leptos/WebAssembly + nginx) --------------------------------
+  # O nginx escuta na 80 (a mesma porta de sempre), então a rota do túnel (server_loginhub_frontend:80) e o mapeamento 3006 continuam
+  # valendo. Proxy de /api para a API (API_UPSTREAM) e entrega de `/` (exato) e `/assine/` à página de venda (LP_UPSTREAM); os padrões da
+  # imagem já são os containers de produção.
   login-hub-ui:
     build:
-      context: .
-      dockerfile: apps/ui/Dockerfile
-      args:
-        # Todas públicas por definição: o prefixo VITE_ é o que manda o Vite publicá-las dentro do bundle. Segredo nenhum entra aqui.
-        VITE_API_URL: ${VITE_API_URL}
-        VITE_SUL_ALIMENTOS_API_URL: ${VITE_SUL_ALIMENTOS_API_URL:-}
-        VITE_ASTRALWAVE_API_URL: ${VITE_ASTRALWAVE_API_URL:-}
-        VITE_APP_VERSION: ${APP_VERSION:-0.0.0}
-        VITE_APP_BUILD_DATE: ${APP_BUILD_DATE:-}
-    image: loginhub-ui-prod
+      context: ./rust
+      dockerfile: loginhub-ui/Dockerfile
+    image: loginhub-ui-rs
     container_name: server_loginhub_frontend
     restart: always
     # Regra 14 do Ômega: camada e tecnologia (tela Gocker do Escritórios 3D)
     labels:
       awl.camada: "front"
-      awl.tecnologia: "vue"
+      awl.tecnologia: "rust"
     ports:
       - "3006:80"
     environment:
       - TZ=America/Sao_Paulo
     networks:
       - awl_network
-    # `127.0.0.1` e não `localhost`: o nginx.conf escuta só em IPv4.
+    # `127.0.0.1` e não `localhost`: o nginx escuta só em IPv4. /login é o index da tela (a `/` é da página de venda).
     healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:80/"]
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:80/login"]
       interval: 30s
       timeout: 5s
       retries: 3
       start_period: 10s
 
-  # --- Tela em Rust (Leptos/WebAssembly), em teste ao lado da tela atual ---------
-  # Começou em 23/12/2026 como esqueleto (entrada com 2º fator e lista de apps). Vai crescendo página a página (rust/MIGRACAO.md) até
-  # trocar a tela Vue. Sem rota na Cloudflare: acesso direto na porta 3008 do host.
-  login-hub-ui-rs:
+  # --- Página de venda (home do hub), em Rust ---------------------------------------
+  # Leptos/WebAssembly + CSS do Tailwind gerado no build (pasta rust/loginhub-lp). O nginx do hub repassa `/` (exato) e `/assine/` para cá; a
+  # venda usa o /api/venda do próprio hub. Sem porta no host nem rota própria na Cloudflare.
+  login-hub-lp:
     build:
       context: ./rust
-      dockerfile: loginhub-ui/Dockerfile
-    image: loginhub-ui-rs
-    container_name: server_loginhub_frontend_rs
-    restart: always
-    labels:
-      awl.camada: "front"
-      awl.tecnologia: "rust"
-    ports:
-      - "3008:80"
-    environment:
-      - TZ=America/Sao_Paulo
-    networks:
-      - awl_network
-    healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:80/"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 10s
-
-  # --- Página de venda (home do hub) ------------------------------------------
-  # Vue 3 + Vite + Tailwind v4 estática (pasta lp/, fora dos workspaces npm), servida por nginx.
-  # O nginx do hub (apps/ui/nginx.conf) repassa `/` (exato) e `/assine/` para cá; a venda usa o
-  # /api/venda do próprio hub. Sem porta no host nem rota própria na Cloudflare.
-  login-hub-lp:
-    build: ./lp
+      dockerfile: loginhub-lp/Dockerfile
+    image: loginhub-lp-rs
     container_name: server_loginhub_lp
     restart: always
     # Regra 14 do Ômega: camada e tecnologia (tela Gocker do Escritórios 3D)
     labels:
       awl.camada: "front"
-      awl.tecnologia: "vue"
+      awl.tecnologia: "rust"
     environment:
       - TZ=America/Sao_Paulo
     networks:
       - awl_network
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:80/assine/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
 networks:
   awl_network:
