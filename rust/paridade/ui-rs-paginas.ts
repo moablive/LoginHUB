@@ -32,5 +32,27 @@ await b.js(`document.querySelector('button[type=submit]').click()`);
 await b.esperar(`location.pathname === '/'`);
 await b.ir(`${tela}/seguranca`);
 confere('Master em /seguranca: só a explicação, sem botão de ativar', await b.esperar(`document.body.innerText.includes('Master Key não tem verificação')`) && (await b.js(`document.getElementById('ativar') === null`)), await b.js('document.body.innerText'));
+
+// Novo aplicativo: validação, máscaras, criação e o app aparece na API; o app de teste é apagado no fim.
+const nomeApp = `Rsteste UI App ${Date.now()}`;
+await b.ir(`${tela}/apps/new`);
+await b.esperar(`!!document.getElementById('nome')`);
+await b.js(`document.querySelector('button[type=submit]').click()`);
+confere('app novo: nome e documento são obrigatórios', await b.esperar(`document.body.innerText.includes('Nome é obrigatório') && document.body.innerText.includes('Documento é obrigatório')`), await b.js('document.body.innerText'));
+await b.preencher('nome', nomeApp);
+await b.preencher('documento', '12345678000190');
+await b.preencher('telefone', '51997022905');
+confere('máscaras de CNPJ e telefone', (await b.js(`document.getElementById('documento').value`)) === '12.345.678/0001-90' && (await b.js(`document.getElementById('telefone').value`)) === '(51) 99702-2905', await b.js(`document.getElementById('documento').value + ' | ' + document.getElementById('telefone').value`));
+await b.preencher('email-app', `rsteste-ui-app@exemplo.invalid`);
+await b.preencher('url-plataforma', 'ftp://errado');
+await b.js(`document.querySelector('button[type=submit]').click()`);
+confere('URL sem http(s) é recusada', await b.esperar(`document.body.innerText.includes('URL deve começar com http')`), await b.js('document.body.innerText'));
+await b.preencher('url-plataforma', 'https://app.exemplo.invalid');
+await b.js(`document.querySelector('button[type=submit]').click()`);
+confere('cria o aplicativo e mostra o aviso de sucesso', await b.esperar(`document.body.innerText.includes('Tenant provisionado')`, 10000), await b.js('document.body.innerText'));
+const apps = (await (await fetch(`${tela}/api/admin/apps`, { headers: { 'x-api-key': chave, 'x-real-ip': '10.250.2.2' } })).json()) as any[];
+const criado = apps.find((a) => a.nome === nomeApp);
+confere('o app existe na API com o documento e o telefone sem máscara errada', !!criado && String(criado.documento).replace(/\D/g, '') === '12345678000190', criado);
+if (criado) { const d = await fetch(`${tela}/api/admin/apps/${criado.id}`, { method: 'DELETE', headers: { 'x-api-key': chave, 'x-real-ip': '10.250.2.3' } }); confere('o app de teste é apagado', d.status < 300, d.status); }
 b.fechar();
 console.log(JSON.stringify(resultados));

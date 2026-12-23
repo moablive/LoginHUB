@@ -38,3 +38,12 @@ a.botao { display: block; text-align: center; text-decoration: none; background:
 button.perigo { background: var(--erro); }
 .ok { color: #16a34a; font-size: 13px; margin-top: 12px; text-align: center; }
 form { display: grid; gap: 10px; }
+.painel.estreito { max-width: 640px; }
+.cabecalho { margin-bottom: 16px; }
+.cabecalho h1 { margin: 4px 0 0; }
+.voltar { color: var(--suave); text-decoration: none; font-size: 14px; }
+.esq { text-align: left; margin: 4px 0 0; }
+.painel form h2 { margin: 24px 0 4px; font-size: 16px; }
+.previa { width: 64px; height: 64px; object-fit: contain; border-radius: 12px; border: 1px solid var(--borda); }
+.cartao-lista { background: color-mix(in srgb, var(--fundo) 40%, white); border: 1px solid var(--borda); border-radius: 12px; padding: 18px; display: grid; gap: 10px; }
+select { padding: 12px; border-radius: 10px; border: 1px solid var(--borda); background: transparent; color: inherit; }

@@ -3,7 +3,9 @@
 
 mod api;
 mod autenticador;
+mod criarapp;
 mod enrolar;
+mod kit;
 mod login;
 mod painel;
 mod senha;
@@ -21,6 +23,7 @@ fn App() -> impl IntoView {
                 <Route path=path!("/") view=painel::Painel />
                 <Route path=path!("/login") view=login::Login />
                 <Route path=path!("/enrolar-2fa") view=enrolar::Enrolar />
+                <Route path=path!("/apps/new") view=criarapp::CriarApp />
                 <Route path=path!("/seguranca") view=seguranca::Seguranca />
                 <Route path=path!("/setup-password") view=senha::DefinirSenha />
             </Routes>
