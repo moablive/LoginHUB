@@ -44,6 +44,9 @@ pub struct EdicaoDeItem {
 const PALETA: [&str; 8] = ["#0572ec", "#7c3aed", "#c2410c", "#0f766e", "#be185d", "#4d7c0f", "#1d4ed8", "#a21caf"];
 const CHAVE_FAVORITOS: &str = "loginhub.rs.favoritos";
 const CHAVE_RECOLHIDOS: &str = "loginhub.rs.cofres-recolhidos";
+/// Larguras das colunas (barra de cofres, lista de itens), em px; a pessoa arrasta as alças e a medida fica lembrada neste navegador.
+const CHAVE_LARGURAS: &str = "loginhub.rs.cofre-larguras";
+const LARG_PADRAO: (f64, f64) = (252.0, 380.0);
 
 fn cor_do_item(titulo: &str) -> &'static str {
     let h = titulo.to_lowercase().bytes().fold(7u32, |a, b| a.wrapping_mul(31).wrapping_add(b as u32));
@@ -194,6 +197,28 @@ pub fn CofrePagina(modo: Modo, #[prop(optional)] ao_sair: Option<Callback<()>>) 
     let mostrar_mais = RwSignal::new(false);
     let filtro = RwSignal::new("todos");
     let menu = RwSignal::new(false);
+    // Colunas redimensionáveis: alça arrastável (mouse/toque), setas do teclado e duplo clique para voltar ao padrão.
+    let larg = RwSignal::new(LocalStorage::get::<(f64, f64)>(CHAVE_LARGURAS).ok().map(|(a, b)| (a.clamp(200.0, 420.0), b.clamp(280.0, 680.0))).unwrap_or(LARG_PADRAO));
+    Effect::new(move |_| { let l = larg.get(); let _ = LocalStorage::set(CHAVE_LARGURAS, l); });
+    let arrasto = StoredValue::new(None::<(u8, f64, f64)>);
+    let arrastando = RwSignal::new(false);
+    let ajustar = move |q: u8, v: f64| larg.update(|l| if q == 0 { l.0 = v.clamp(200.0, 420.0) } else { l.1 = v.clamp(280.0, 680.0) });
+    let largura_de = move |q: u8| larg.with_untracked(|l| if q == 0 { l.0 } else { l.1 });
+    let _ = window_event_listener(leptos::ev::pointermove, move |ev| {
+        if let Some((q, x0, w0)) = arrasto.get_value() { ajustar(q, w0 + ev.client_x() as f64 - x0); ev.prevent_default(); }
+    });
+    let _ = window_event_listener(leptos::ev::pointerup, move |_| { arrasto.set_value(None); arrastando.set(false); });
+    let _ = window_event_listener(leptos::ev::pointercancel, move |_| { arrasto.set_value(None); arrastando.set(false); });
+    let comecar_arrasto = move |q: u8, ev: leptos::ev::PointerEvent| { ev.prevent_default(); arrasto.set_value(Some((q, ev.client_x() as f64, largura_de(q)))); arrastando.set(true); };
+    let tecla_alca = move |q: u8, ev: leptos::ev::KeyboardEvent| {
+        let passo = if ev.shift_key() { 48.0 } else { 16.0 };
+        match ev.key().as_str() {
+            "ArrowLeft" => { ev.prevent_default(); ajustar(q, largura_de(q) - passo) }
+            "ArrowRight" => { ev.prevent_default(); ajustar(q, largura_de(q) + passo) }
+            "Home" | "Enter" => { ev.prevent_default(); ajustar(q, if q == 0 { LARG_PADRAO.0 } else { LARG_PADRAO.1 }) }
+            _ => {}
+        }
+    };
     let favoritos = RwSignal::new(LocalStorage::get::<Vec<String>>(CHAVE_FAVORITOS).unwrap_or_default());
     Effect::new(move |_| { let f = favoritos.get(); let _ = LocalStorage::set(CHAVE_FAVORITOS, f); });
     let alternar_favorito = move |id: String| favoritos.update(|f| { if let Some(p) = f.iter().position(|x| *x == id) { f.remove(p); } else { f.push(id); } });
@@ -618,7 +643,13 @@ pub fn CofrePagina(modo: Modo, #[prop(optional)] ao_sair: Option<Callback<()>>) 
             };
             let tem_sel = Memo::new(move |_| selecionado.get().is_some_and(|id| c.aberto.with(|a| a.itens.iter().any(|i| i.id == id))));
             view! {
-                <div class=move || if menu.get() { "cofre-app menu-aberto" } else { "cofre-app" }>
+                <div class=move || { let mut c = String::from("cofre-app"); if menu.get() { c.push_str(" menu-aberto"); } if arrastando.get() { c.push_str(" arrastando"); } c } style=move || larg.with(|l| format!("--w-lateral:{}px;--w-lista:{}px", l.0, l.1))>
+                <div class="cofre-alca alca-lateral" id="alca-lateral" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Largura da barra de cofres (setas do teclado; duplo clique restaura)" title="Arraste para mudar a largura · duplo clique restaura"
+                    aria-valuemin="200" aria-valuemax="420" aria-valuenow=move || larg.with(|l| l.0.round().to_string())
+                    on:pointerdown=move |ev| comecar_arrasto(0, ev) on:dblclick=move |_| ajustar(0, LARG_PADRAO.0) on:keydown=move |ev| tecla_alca(0, ev)></div>
+                <div class="cofre-alca alca-lista" id="alca-lista" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Largura da lista de itens (setas do teclado; duplo clique restaura)" title="Arraste para mudar a largura · duplo clique restaura"
+                    aria-valuemin="280" aria-valuemax="680" aria-valuenow=move || larg.with(|l| l.1.round().to_string())
+                    on:pointerdown=move |ev| comecar_arrasto(1, ev) on:dblclick=move |_| ajustar(1, LARG_PADRAO.1) on:keydown=move |ev| tecla_alca(1, ev)></div>
                 <aside class="cofre-lateral" aria-label="Menu do cofre">
                     <div class="marca-lateral"><img class="marca-img" src="/favicon.svg" alt="" /><div><span>"Cofre"</span>
                         <small class="peq">{move || if c.offline.get() { format!("Sem internet · cópia de {}", quando_sincronizou()) } else if !quando_sincronizou().is_empty() { format!("Sincronizado {}", quando_sincronizou()) } else { String::new() }}</small></div></div>

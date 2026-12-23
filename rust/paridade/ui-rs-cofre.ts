@@ -204,6 +204,40 @@ confere('o ícone do Gmail é o envelope colorido sobre branco e o do Outlook é
 await b.js(`${linhaDe('E-mail Google')}.closest('button').click()`);
 confere('o detalhe do item também mostra o ícone da marca', await b.esperar(`document.querySelector('.detalhe-topo .ico-item[data-marca="gmail"]')`), await texto());
 
+// ---- colunas redimensionáveis (barra de cofres | lista | detalhe): arrastar, teclado, duplo clique e limites
+await b.cmd('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+await b.esperar(`document.getElementById('alca-lateral') && getComputedStyle(document.getElementById('alca-lateral')).display !== 'none'`);
+const larguras = async () => (await b.js(`(() => { const l = document.querySelector('.cofre-lateral').getBoundingClientRect().width, i = document.querySelector('.cofre-lista-col').getBoundingClientRect().width, d = document.querySelector('.cofre-detalhe-col').getBoundingClientRect().width; return [Math.round(l), Math.round(i), Math.round(d)].join(','); })()`)) as string;
+const arrastar = async (id: string, para: number) => {
+    const x = (await b.js(`(() => { const r = document.getElementById(${JSON.stringify(id)}).getBoundingClientRect(); return Math.round(r.left + r.width / 2); })()`)) as number;
+    await b.cmd('Input.dispatchMouseEvent', { type: 'mousePressed', x, y: 400, button: 'left', clickCount: 1 });
+    await b.cmd('Input.dispatchMouseEvent', { type: 'mouseMoved', x: Math.round((x + para) / 2), y: 400, button: 'left' });
+    await b.cmd('Input.dispatchMouseEvent', { type: 'mouseMoved', x: para, y: 400, button: 'left' });
+    await b.cmd('Input.dispatchMouseEvent', { type: 'mouseReleased', x: para, y: 400, button: 'left', clickCount: 1 });
+    await new Promise((r) => setTimeout(r, 200));
+};
+await b.js(`localStorage.removeItem('loginhub.rs.cofre-larguras')`);
+{
+    const [l0, i0] = (await larguras()).split(',').map(Number);
+    confere('as colunas começam com a largura padrão (252 e 380) e as alças são separadores acessíveis', l0 === 252 && i0 === 380 && (await b.js(`['alca-lateral', 'alca-lista'].every((id) => { const e = document.getElementById(id); return e.getAttribute('role') === 'separator' && e.getAttribute('aria-orientation') === 'vertical' && e.tabIndex === 0 && !!e.getAttribute('aria-label'); })`)) === true, await larguras());
+    await arrastar('alca-lateral', 352);
+    const [l1, i1, d1] = (await larguras()).split(',').map(Number);
+    confere('arrastar a alça da barra de cofres alarga a barra (+100 px) e o detalhe cede o espaço', Math.abs(l1 - 352) <= 2 && i1 === 380 && d1 > 300, await larguras());
+    await arrastar('alca-lista', Math.round(352 + 380 - 100));
+    const [l2, i2] = (await larguras()).split(',').map(Number);
+    confere('arrastar a alça da lista estreita a lista (−100 px) sem mexer na barra', Math.abs(i2 - 280) <= 2 && l2 === l1, await larguras());
+    await arrastar('alca-lateral', 1000);
+    confere('a barra de cofres tem teto (420 px)', Number((await larguras()).split(',')[0]) === 420, await larguras());
+    await arrastar('alca-lateral', 10);
+    confere('a barra de cofres tem piso (200 px)', Number((await larguras()).split(',')[0]) === 200, await larguras());
+    await b.js(`(() => { const e = document.getElementById('alca-lateral'); e.focus(); e.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })); e.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', shiftKey: true, bubbles: true })); })()`);
+    confere('o teclado ajusta a largura (→ = +16, Shift+→ = +48)', await b.esperar(`Math.round(document.querySelector('.cofre-lateral').getBoundingClientRect().width) === 264`), await larguras());
+    confere('a medida fica lembrada neste navegador', (await b.js(`localStorage.getItem('loginhub.rs.cofre-larguras')`)) === '[264.0,280.0]', await b.js(`localStorage.getItem('loginhub.rs.cofre-larguras')`));
+    await b.js(`['alca-lateral', 'alca-lista'].forEach((id) => document.getElementById(id).dispatchEvent(new MouseEvent('dblclick', { bubbles: true })))`);
+    confere('duplo clique devolve a largura padrão das duas colunas', await b.esperar(`(() => { const l = Math.round(document.querySelector('.cofre-lateral').getBoundingClientRect().width), i = Math.round(document.querySelector('.cofre-lista-col').getBoundingClientRect().width); return l === 252 && i === 380; })()`), await larguras());
+}
+await b.cmd('Emulation.clearDeviceMetricsOverride', {});
+
 // ---- busca
 await b.preencher('cofre-busca', 'github');
 confere('a busca filtra a lista', await b.esperar(`document.querySelectorAll('#cofre-itens .item-linha').length === 1`), await texto());

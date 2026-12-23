@@ -242,7 +242,7 @@ button.nome-btn:hover:not(:disabled) { background: none; }
 .meu-cofre .conta-app .foto-edicao { gap: 10px; }
 .meu-cofre .conta-app .logo-app { width: 36px; height: 36px; padding: 3px; }
 .meu-cofre .conta-app .mono.grande { font-size: 19px; }
-.cofre-app { display: grid; grid-template-columns: 252px minmax(300px, 380px) minmax(0, 1fr); height: 100%; overflow: hidden; }
+.cofre-app { position: relative; display: grid; grid-template-columns: var(--w-lateral, 252px) minmax(280px, min(var(--w-lista, 380px), calc(100vw - var(--w-lateral, 252px) - 360px))) minmax(0, 1fr); height: 100%; overflow: hidden; }
 .cofre-lateral { background: var(--sup); border-right: 1px solid var(--borda); padding: 16px 10px; display: flex; flex-direction: column; gap: 6px; overflow-y: auto; }
 .cofre-lateral .marca-lateral { margin-bottom: 8px; }
 .cofre-lateral .nav { gap: 1px; }
@@ -326,7 +326,8 @@ button.nome-btn:hover:not(:disabled) { background: none; }
 
 /* ============================================================ responsivo */
 @media (max-width: 1099px) {
-  .cofre-app { grid-template-columns: minmax(280px, 360px) minmax(0, 1fr); }
+  .cofre-app { grid-template-columns: minmax(280px, min(var(--w-lista, 380px), calc(100vw - 360px))) minmax(0, 1fr); }
+  .alca-lateral { display: none; }
   .cofre-lateral { position: fixed; z-index: 35; inset: 0 auto 0 0; width: min(300px, 86vw); transform: translateX(-102%); transition: transform 160ms ease; }
   .cofre-app.menu-aberto .cofre-lateral { transform: none; box-shadow: var(--sombra-forte); }
   .cofre-app.menu-aberto .cofre-veu { display: block; position: fixed; inset: 0; z-index: 34; background: rgba(10, 14, 22, .5); }
@@ -348,6 +349,7 @@ button.nome-btn:hover:not(:disabled) { background: none; }
   .linha-app .acoes { width: 100%; justify-content: flex-start; }
   button.mini, .botao.pequeno, a.botao.pequeno { min-height: 40px; }
   .cofre-app { grid-template-columns: minmax(0, 1fr); }
+  .cofre-alca { display: none; }
   .cofre-lista-col { border-right: 0; padding: 10px 12px 0; }
   .cofre-detalhe-col { position: fixed; z-index: 28; inset: 0; transform: translateX(100%); transition: transform 150ms ease; visibility: visible; }
   .cofre-detalhe-col.aberto { transform: none; }
@@ -462,3 +464,13 @@ button.nav-ordenar:focus-visible { outline: 2px solid var(--azul); outline-offse
 .ico-item.com-imagem .ico-img { width: 100%; height: 100%; object-fit: contain; border-radius: inherit; display: block; }
 .ico-item .marca-svg { width: 62%; height: 62%; display: block; }
 .ico-item.marca-gmail { box-shadow: inset 0 0 0 1px rgba(15, 23, 42, .14); }
+
+/* Alças para redimensionar as colunas do cofre (barra de cofres | lista | detalhe) */
+.cofre-alca { position: absolute; top: 0; bottom: 0; width: 12px; margin-left: -6px; z-index: 6; cursor: col-resize; touch-action: none; outline: none; }
+.cofre-alca::after { content: ""; position: absolute; top: 0; bottom: 0; left: 5px; width: 2px; border-radius: 2px; background: transparent; transition: background var(--t); }
+.cofre-alca:hover::after, .cofre-alca:focus-visible::after, .cofre-app.arrastando .cofre-alca:active::after { background: var(--azul); }
+.alca-lateral { left: var(--w-lateral, 252px); }
+.alca-lista { left: calc(var(--w-lateral, 252px) + min(var(--w-lista, 380px), calc(100vw - var(--w-lateral, 252px) - 360px))); }
+.cofre-app.arrastando { cursor: col-resize; user-select: none; -webkit-user-select: none; }
+.cofre-app.arrastando * { cursor: col-resize !important; }
+@media (max-width: 1099px) { .alca-lista { left: min(var(--w-lista, 380px), calc(100vw - 360px)); } }
