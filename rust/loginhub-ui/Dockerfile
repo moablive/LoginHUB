@@ -5,6 +5,8 @@ FROM rust:1-bookworm AS construtor
 RUN rustup target add wasm32-unknown-unknown \
  && curl -fsSL https://github.com/trunk-rs/trunk/releases/download/v0.21.14/trunk-x86_64-unknown-linux-gnu.tar.gz | tar -xz -C /usr/local/bin
 WORKDIR /src
+# getrandom 0.3 no navegador: escolhe o backend wasm_js (crypto.getRandomValues).
+ENV RUSTFLAGS="--cfg getrandom_backend=\"wasm_js\""
 COPY Cargo.toml Cargo.lock ./
 COPY loginhub-core loginhub-core
 COPY loginhub-store loginhub-store

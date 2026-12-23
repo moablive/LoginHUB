@@ -33,6 +33,16 @@ await b.esperar(`location.pathname === '/'`);
 await b.ir(`${tela}/seguranca`);
 confere('Master em /seguranca: só a explicação, sem botão de ativar', await b.esperar(`document.body.innerText.includes('Master Key não tem verificação')`) && (await b.js(`document.getElementById('ativar') === null`)), await b.js('document.body.innerText'));
 
+// Senha compartilhada (/e/:id#chave): sem chave no link, com chave que não abre nada e a chave certa em formato, mas link inexistente.
+await b.ir(`${tela}/e/00000000-0000-4000-8000-000000000000`);
+confere('/e sem chave no link: link incompleto', await b.esperar(`document.body.innerText.includes('incompleto')`), await b.js('document.body.innerText'));
+await b.ir('about:blank');
+await b.ir(`${tela}/e/00000000-0000-4000-8000-000000000000#${'A'.repeat(43)}`);
+confere('/e com chave: mostra o botão e não abre nada sozinho', await b.esperar(`!!document.getElementById('revelar')`), await b.js('document.body.innerText'));
+await b.js(`document.getElementById('revelar').click()`);
+confere('/e inexistente: link indisponível, sem dizer o motivo', await b.esperar(`document.body.innerText.includes('Link indisponível')`), await b.js('document.body.innerText'));
+confere('/e pede aos buscadores para não indexar', (await b.js(`document.querySelector('meta[name=robots]')?.content`)) === 'noindex, nofollow');
+
 // Novo aplicativo: validação, máscaras, criação e o app aparece na API; o app de teste é apagado no fim.
 const nomeApp = `Rsteste UI App ${Date.now()}`;
 await b.ir(`${tela}/apps/new`);

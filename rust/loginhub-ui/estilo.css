@@ -47,3 +47,11 @@ form { display: grid; gap: 10px; }
 .previa { width: 64px; height: 64px; object-fit: contain; border-radius: 12px; border: 1px solid var(--borda); }
 .cartao-lista { background: color-mix(in srgb, var(--fundo) 40%, white); border: 1px solid var(--borda); border-radius: 12px; padding: 18px; display: grid; gap: 10px; }
 select { padding: 12px; border-radius: 10px; border: 1px solid var(--borda); background: transparent; color: inherit; }
+.lista { border: 1px solid var(--borda); border-radius: 12px; overflow: hidden; margin-top: 12px; }
+.linha { display: flex; align-items: center; gap: 8px; padding: 12px; border-bottom: 1px solid var(--borda); }
+.linha:last-child { border-bottom: 0; }
+.linha .meio { flex: 1; min-width: 0; }
+.linha p { margin: 0; }
+.mono { font-family: ui-monospace, monospace; word-break: break-all; }
+.mono.grande { font-size: 22px; letter-spacing: .15em; }
+button.mini { width: auto; padding: 6px 10px; font-size: 12px; margin: 0; background: transparent; color: var(--acento, #2563eb); border: 1px solid var(--borda); }
