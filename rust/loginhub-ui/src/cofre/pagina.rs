@@ -120,6 +120,8 @@ pub fn CofrePagina(modo: Modo, #[prop(optional)] ao_sair: Option<Callback<()>>) 
     let editor_cofre = RwSignal::new(None::<Option<String>>);
     // Cofre pai já escolhido ao abrir o editor por "+ Sub-cofre"; e os cofres principais com os sub-cofres recolhidos na barra (lembrado no navegador).
     let pai_novo = RwSignal::new(None::<String>);
+    let ordenando = RwSignal::new(false);
+    let (ocupado_ordem, erro_ordem) = (RwSignal::new(false), RwSignal::new(None::<String>));
     let recolhidos = RwSignal::new(LocalStorage::get::<Vec<String>>(CHAVE_RECOLHIDOS).unwrap_or_default());
     Effect::new(move |_| { let r = recolhidos.get(); let _ = LocalStorage::set(CHAVE_RECOLHIDOS, r); });
     let mostrar_digitais = RwSignal::new(false);
@@ -567,7 +569,9 @@ pub fn CofrePagina(modo: Modo, #[prop(optional)] ao_sair: Option<Callback<()>>) 
                     <div class="marca-lateral"><img class="marca-img" src="/favicon.svg" alt="" /><div><span>"Cofre"</span>
                         <small class="peq">{move || if c.offline.get() { format!("Sem internet · cópia de {}", quando_sincronizou()) } else if !quando_sincronizou().is_empty() { format!("Sincronizado {}", quando_sincronizou()) } else { String::new() }}</small></div></div>
                     <nav class="nav" aria-label="Cofres e categorias">
-                        <p class="nav-titulo">"Cofres"</p>
+                        <div class="nav-titulo-linha"><p class="nav-titulo">"Cofres"</p>
+                            <button type="button" class="nav-ordenar" id="cofres-ordenar" aria-pressed=move || ordenando.get().to_string() title="Mudar a ordem dos cofres" disabled=move || c.offline.get() on:click=move |_| ordenando.update(|o| *o = !*o)>{move || if ordenando.get() { "Concluir" } else { "Ordenar" }}</button></div>
+                        <Show when=move || erro_ordem.get().is_some()><p class="erro" role="alert">{move || erro_ordem.get().unwrap_or_default()}</p></Show>
                         {move || {
                             let algum_pai = linhas_cofres().iter().any(|l| l.7 > 0);
                             linhas_cofres().into_iter().map(|(id, nome, icone_c, cor, papel, imagem_c, nivel, filhos)| {
@@ -576,6 +580,7 @@ pub fn CofrePagina(modo: Modo, #[prop(optional)] ao_sair: Option<Callback<()>>) 
                             let id4 = id.clone();
                             let id5 = id.clone();
                             let id6 = id.clone();
+                            let id_ord = id.clone();
                             let n = c.aberto.with(|a| a.itens.iter().filter(|i| i.cofre_id == id).count());
                             let compart = papel != "dono";
                             let icone_vista = match imagem_c { Some(i) => view! { <img class="ico-img" src=i alt="" /> }.into_any(), None => view! { {emoji_do_cofre(icone_c.as_deref())} }.into_any() };
@@ -588,8 +593,11 @@ pub fn CofrePagina(modo: Modo, #[prop(optional)] ao_sair: Option<Callback<()>>) 
                                 {seta}
                                 <button type="button" class=move || if cofre_atual.get().as_deref() == Some(&id2) { "chip ativo" } else { "chip" } style=format!("--c:{cor}") on:click=move |_| { cofre_atual.set(Some(id3.clone())); menu.set(false); }>
                                 <span class="ico-cofre" aria-hidden="true">{icone_vista}</span><span class="chip-nome">{nome}</span>{compart.then(|| view! { <span class="selo azul">{papel.clone()}</span> })}<span class="contagem">{n}</span></button>
-                                {(!compart).then(|| view! { <button type="button" class="chip-editar" title="Editar o cofre: nome, ícone, cor, imagem ou cofre pai" aria-label="Editar o cofre" disabled=move || c.offline.get() on:click=move |_| editor_cofre.set(Some(Some(id4.clone())))>{icone("editar")}</button> })}
-                                {(!compart && nivel == 0).then(|| view! { <button type="button" class="chip-editar chip-sub" title="Novo sub-cofre dentro deste" aria-label="Novo sub-cofre" disabled=move || c.offline.get() on:click=move |_| { pai_novo.set(Some(id_sub.clone())); editor_cofre.set(Some(None)); }>{icone("mais")}</button> })}
+                                {(!compart && ordenando.get()).then(|| { let (u, d) = (id_ord.clone(), id_ord.clone()); view! {
+                                    <button type="button" class="chip-editar chip-ordem" aria-label="Subir" title="Subir" on:click=move |_| { let u = u.clone(); rodar(ocupado_ordem, erro_ordem, "Não foi possível reordenar.", async move { c.mover_cofre(&u, -1).await }) }>"▲"</button>
+                                    <button type="button" class="chip-editar chip-ordem" aria-label="Descer" title="Descer" on:click=move |_| { let d = d.clone(); rodar(ocupado_ordem, erro_ordem, "Não foi possível reordenar.", async move { c.mover_cofre(&d, 1).await }) }>"▼"</button> } })}
+                                {(!compart && !ordenando.get()).then(|| view! { <button type="button" class="chip-editar" title="Editar o cofre: nome, ícone, cor, imagem ou cofre pai" aria-label="Editar o cofre" disabled=move || c.offline.get() on:click=move |_| editor_cofre.set(Some(Some(id4.clone())))>{icone("editar")}</button> })}
+                                {(!compart && nivel == 0 && !ordenando.get()).then(|| view! { <button type="button" class="chip-editar chip-sub" title="Novo sub-cofre dentro deste" aria-label="Novo sub-cofre" disabled=move || c.offline.get() on:click=move |_| { pai_novo.set(Some(id_sub.clone())); editor_cofre.set(Some(None)); }>{icone("mais")}</button> })}
                             </div> }
                         }).collect_view() }}
                         <button type="button" class="chip novo" id="novo-cofre" disabled=move || c.offline.get() on:click=move |_| { pai_novo.set(None); editor_cofre.set(Some(None)); }><span class="ico-cofre" aria-hidden="true">{icone("mais")}</span><span class="chip-nome">"+ Novo cofre"</span></button>

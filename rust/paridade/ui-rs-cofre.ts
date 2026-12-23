@@ -295,7 +295,25 @@ await fechaFolha();
 await editarCofre('NETWORK');
 await existe('cf-pai');
 confere('o editor do sub-cofre mostra o pai e não oferece ele mesmo nem outros sub-cofres', (await b.js(`document.getElementById('cf-previa-pai').innerText`)) === 'Sub-cofre de Sul Alimentos' && !(await opcoesPai()).includes('NETWORK') && (await opcoesPai()).includes('Outro cofre') && (await b.js(`document.getElementById('cf-pai').disabled`)) === false, await opcoesPai());
-confere('a ordem do sub-cofre lista só os irmãos dele (aqui, ele sozinho)', (await b.js(`document.querySelectorAll('#cf-ordem li').length`)) === 1);
+confere('o editor do cofre não tem mais a seção de ordem (ela mora ao lado de "Cofres")', (await b.js(`document.getElementById('cf-ordem')`)) === null);
+await fechaFolha();
+{
+    const principais = `[...document.querySelectorAll('.cofre-lateral .chip-linha:not(.subcofre) .chip-nome')].map((x) => x.innerText.trim())`;
+    const antes = (await b.js(principais)) as string[];
+    confere('o botão Ordenar fica ao lado do título "Cofres"', (await b.js(`document.querySelector('.nav-titulo-linha #cofres-ordenar')?.innerText.trim()`)) === 'Ordenar' && (await b.js(`document.querySelector('.nav-titulo-linha .nav-titulo')?.innerText.trim()`)) === 'Cofres');
+    await clica('cofres-ordenar');
+    confere('no modo ordenar aparecem as setas e some o lápis', await b.esperar(`document.querySelectorAll('.chip-ordem').length > 0 && document.querySelectorAll('.cofre-lateral .chip-linha .chip-editar:not(.chip-ordem)').length === 0 && document.getElementById('cofres-ordenar').innerText.trim() === 'Concluir' && document.getElementById('cofres-ordenar').getAttribute('aria-pressed') === 'true'`), await texto());
+    if (antes.length >= 2) {
+        await b.js(`[...document.querySelectorAll('.cofre-lateral .chip-linha:not(.subcofre)')][0].querySelector('[aria-label="Descer"]').click()`);
+        confere('descer o primeiro cofre troca a ordem na lista', await b.esperar(`(() => { const n = ${principais}; return n[0] === ${JSON.stringify(antes[1])} && n[1] === ${JSON.stringify(antes[0])}; })()`), JSON.stringify(await b.js(principais)));
+        await b.js(`[...document.querySelectorAll('.cofre-lateral .chip-linha:not(.subcofre)')][1].querySelector('[aria-label="Subir"]').click()`);
+        confere('subir o segundo devolve a ordem', await b.esperar(`(() => { const n = ${principais}; return n[0] === ${JSON.stringify(antes[0])} && n[1] === ${JSON.stringify(antes[1])}; })()`), JSON.stringify(await b.js(principais)));
+    }
+    await clica('cofres-ordenar');
+    confere('Concluir volta os lápis e esconde as setas', await b.esperar(`document.querySelectorAll('.chip-ordem').length === 0 && document.querySelectorAll('.cofre-lateral .chip-linha .chip-editar').length > 0`), await texto());
+}
+await editarCofre('NETWORK');
+await existe('cf-pai');
 
 // mover para outro pai
 confere('escolher outro pai muda a prévia', await escolhePai('Outro cofre') && await b.esperar(`document.getElementById('cf-previa-pai').innerText === 'Sub-cofre de Outro cofre'`), await b.js(`document.getElementById('cf-pai')?.outerHTML.slice(0, 600) + ' | prévia: ' + document.getElementById('cf-previa-pai')?.innerText`));

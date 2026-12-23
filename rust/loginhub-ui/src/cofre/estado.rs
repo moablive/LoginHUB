@@ -450,6 +450,23 @@ impl Cofre {
         r.map(|_| ())
     }
 
+    /// Sobe (`delta` = -1) ou desce (+1) um cofre entre os irmãos dele (principais entre si, ou os sub-cofres do mesmo pai) e grava a lista inteira.
+    pub async fn mover_cofre(&self, id: &str, delta: i32) -> R<()> {
+        let ids: Vec<String> = self.aberto.with_untracked(|a| {
+            let meu_pai = a.cofres.iter().find(|x| x.id == id).and_then(|x| cofre::pai_efetivo(&a.cofres, x));
+            let sib: Vec<&str> = a.cofres.iter().filter(|x| cofre::pai_efetivo(&a.cofres, x) == meu_pai).map(|x| x.id.as_str()).collect();
+            let mut todos: Vec<String> = a.cofres.iter().map(|x| x.id.clone()).collect();
+            let Some(p) = sib.iter().position(|x| *x == id) else { return vec![] };
+            let q = p as i32 + delta;
+            if q < 0 || q >= sib.len() as i32 { return vec![]; }
+            let (Some(i), Some(j)) = (todos.iter().position(|x| x == sib[p]), todos.iter().position(|x| x == sib[q as usize])) else { return vec![] };
+            todos.swap(i, j);
+            todos
+        });
+        if ids.is_empty() { return Ok(()); }
+        self.reordenar_cofres(&ids).await
+    }
+
     pub async fn apagar_cofre(&self, id: &str) -> R<()> {
         self.exige_rede()?;
         if self.aberto.with_untracked(|a| a.compartilhados.iter().any(|c| c.base.id == id)) { return Err(Falha::cod("SO_O_DONO")); }

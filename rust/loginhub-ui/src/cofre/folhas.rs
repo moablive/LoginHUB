@@ -1,4 +1,4 @@
-//! As folhas do cofre: editor de cofre (nome, ícone, cor, imagem, ordem), compartilhar (membros, código de verificação, girar a chave),
+//! As folhas do cofre: editor de cofre (nome, ícone, cor, imagem, cofre pai), compartilhar (membros, código de verificação, girar a chave),
 //! enviar por link com validade, máquinas do hub-pass aprovadas pelo navegador, digitais e troca da palavra-passe.
 
 use super::estado::{req, Cofre};
@@ -25,7 +25,7 @@ fn quadro_do_cofre(imagem: Option<String>, icone: &str, cor: &str) -> impl IntoV
     view! { <span class="ed-quadro" style=format!("--c:{}", cor_do_cofre(Some(cor))) aria-hidden="true">{miolo}</span> }
 }
 
-/// Editor do cofre: prévia ao vivo, nome, "Dentro de" (cofre pai, um nível), ícone, cor, imagem (arquivo ou URL), ordem entre irmãos e a zona
+/// Editor do cofre: prévia ao vivo, nome, "Dentro de" (cofre pai, um nível), ícone, cor, imagem (arquivo ou URL), e a zona
 /// de perigo. `pai_inicial` preenche o "Dentro de" ao criar um sub-cofre a partir do pai.
 #[component]
 pub fn EditorDeCofre(id: Option<String>, pai_inicial: Option<String>, ao_fechar: Callback<()>, ao_apagado: Callback<()>) -> impl IntoView {
@@ -47,7 +47,7 @@ pub fn EditorDeCofre(id: Option<String>, pai_inicial: Option<String>, ao_fechar:
     let ocupado = RwSignal::new(false);
     let apagar = RwSignal::new(false);
     let novo = id.is_none();
-    let (id_salvar, id_apagar, id_ordem) = (id.clone(), id.clone(), id.clone());
+    let (id_salvar, id_apagar) = (id.clone(), id.clone());
     // Cofres onde este pode ficar: os principais (sem pai) que não são ele mesmo; quem já tem sub-cofres não entra em outro.
     let candidatos = move || { let meu = id.clone(); c.aberto.with(|a| a.cofres.iter().filter(|x| cofre::pai_efetivo(&a.cofres, x).is_none() && Some(&x.id) != meu.as_ref()).map(|x| (x.id.clone(), x.nome.clone())).collect::<Vec<_>>()) };
     let nome_do_pai = move |p: &str| c.aberto.with(|a| a.cofres.iter().find(|x| x.id == p).map(|x| x.nome.clone())).unwrap_or_default();
@@ -67,25 +67,6 @@ pub fn EditorDeCofre(id: Option<String>, pai_inicial: Option<String>, ao_fechar:
     let apagar_ok = move |_| {
         let Some(id) = id_apagar.clone() else { return };
         rodar(ocupado, erro, "Não foi possível apagar o cofre.", async move { c.apagar_cofre(&id).await?; ao_apagado.run(()); ao_fechar.run(()); Ok(()) });
-    };
-    // Ordem entre irmãos (principais entre si, ou os sub-cofres do mesmo pai); a gravação leva a lista inteira.
-    let irmaos = Callback::new(move |_: ()| -> Vec<(String, String)> {
-        let Some(meu) = id_ordem.clone() else { return vec![] };
-        c.aberto.with(|a| {
-            let meu_pai = a.cofres.iter().find(|x| x.id == meu).and_then(|x| cofre::pai_efetivo(&a.cofres, x));
-            a.cofres.iter().filter(|x| cofre::pai_efetivo(&a.cofres, x) == meu_pai).map(|x| (x.id.clone(), x.nome.clone())).collect()
-        })
-    });
-    let mover = move |id: String, delta: i32| {
-        let sib: Vec<String> = irmaos.run(()).into_iter().map(|x| x.0).collect();
-        let Some(p) = sib.iter().position(|x| *x == id) else { return };
-        let q = p as i32 + delta;
-        if q < 0 || q >= sib.len() as i32 { return; }
-        let mut ids: Vec<String> = c.aberto.with_untracked(|a| a.cofres.iter().map(|x| x.id.clone()).collect());
-        let (i, j) = (ids.iter().position(|x| *x == sib[p]), ids.iter().position(|x| *x == sib[q as usize]));
-        let (Some(i), Some(j)) = (i, j) else { return };
-        ids.swap(i, j);
-        rodar(ocupado, erro, "Não foi possível reordenar.", async move { c.reordenar_cofres(&ids).await });
     };
     let titulo_folha = Signal::derive(move || if novo { if pai.get().is_empty() { "Novo cofre".to_string() } else { "Novo sub-cofre".to_string() } } else { "Editar o cofre".to_string() });
     view! {
@@ -125,11 +106,6 @@ pub fn EditorDeCofre(id: Option<String>, pai_inicial: Option<String>, ao_fechar:
                     <p class="peq">"A imagem é baixada aqui no navegador, reduzida e guardada cifrada no cofre — o endereço não é guardado."</p>
                 </fieldset>
                 {(!novo).then(|| view! {
-                    <details class="ed-ordem" id="cf-ordem">
-                        <summary>"Ordem na lista"</summary>
-                        <ul class="cats">{move || irmaos.run(()).into_iter().map(|(i, n)| { let (a, b) = (i.clone(), i.clone()); view! { <li class="cat"><span class="meio">{n}</span>
-                            <button type="button" class="mini sec" aria-label="Subir" on:click=move |_| mover(a.clone(), -1)>"▲"</button><button type="button" class="mini sec" aria-label="Descer" on:click=move |_| mover(b.clone(), 1)>"▼"</button></li> } }).collect_view()}</ul>
-                    </details>
                     <div class="ed-perigo">
                         <Show when=move || !apagar.get() fallback=move || view! { <p class="aviso">{if qtd_filhos > 0 { format!("Apagar o cofre apaga todos os itens dele. Os {qtd_filhos} sub-cofre(s) dele não são apagados: voltam para a lista principal. Não dá para desfazer.") } else { "Apagar o cofre apaga todos os itens dele. Não dá para desfazer.".to_string() }}</p><button type="button" class="perigo" id="cf-apagar-ok" disabled=move || ocupado.get() on:click=apagar_ok.clone()>"Apagar de vez"</button> }>
                             <button type="button" class="sec perigo-txt" id="cf-apagar" on:click=move |_| apagar.set(true)>"Apagar este cofre"</button>

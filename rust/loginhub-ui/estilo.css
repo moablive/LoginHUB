@@ -432,11 +432,16 @@ button.ed-cor[aria-pressed="true"]::after { content: "✓"; color: #fff; font-si
 .ed-imagem { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .ed-imagem input[type=file] { width: auto; flex: 1; min-width: 0; padding: 6px; min-height: 40px; }
 .ed-imagem button { width: auto; margin: 0; min-height: 40px; }
-.ed-ordem { margin-top: 18px; border: 1px solid var(--borda); border-radius: var(--raio); padding: 0 12px; }
-.ed-ordem summary { cursor: pointer; padding: 12px 0; font-size: 13px; font-weight: 600; }
-.ed-ordem .cats { margin: 0 0 8px; }
 .ed-perigo { margin-top: 18px; padding: 14px; border: 1px solid color-mix(in srgb, var(--erro) 35%, var(--borda)); border-radius: var(--raio); background: color-mix(in srgb, var(--erro-sub) 55%, transparent); }
 .ed-perigo button { margin-top: 0; }
 .ed-rodape { position: sticky; bottom: -20px; display: flex; gap: 10px; justify-content: flex-end; margin: 18px -20px -20px; padding: 14px 20px; background: var(--sup); border-top: 1px solid var(--borda); z-index: 2; }
 .ed-rodape button { width: auto; min-width: 110px; margin: 0; }
 @media (max-width: 520px) { .ed-rodape button { flex: 1; } .ed-topo { padding: 12px; } }
+
+/* Ordenar os cofres (botão ao lado do título "Cofres" na barra lateral) */
+.nav-titulo-linha { display: flex; align-items: center; justify-content: space-between; margin: 14px 12px 4px 0; }
+.nav-titulo-linha:first-child { margin-top: 0; }
+.nav-titulo-linha .nav-titulo { margin: 0 12px; }
+.nav-ordenar { background: none; border: 1px solid transparent; color: var(--suave); font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; cursor: pointer; width: auto; }
+.nav-ordenar:hover, .nav-ordenar[aria-pressed="true"] { color: var(--primaria, #3b5bdb); border-color: currentColor; }
+.chip-ordem { opacity: 1; font-size: 11px; }
