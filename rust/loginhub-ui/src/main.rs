@@ -2,8 +2,11 @@
 //! O resto da tela do Vue (cofre cifrado no navegador, usuários, vendas, aparelhos…) é portado página a página; ver rust/MIGRACAO.md.
 
 mod api;
+mod autenticador;
+mod enrolar;
 mod login;
 mod painel;
+mod senha;
 mod sessao;
 
 use leptos::prelude::*;
@@ -16,6 +19,8 @@ fn App() -> impl IntoView {
             <Routes fallback=|| view! { <login::Login /> }>
                 <Route path=path!("/") view=painel::Painel />
                 <Route path=path!("/login") view=login::Login />
+                <Route path=path!("/enrolar-2fa") view=enrolar::Enrolar />
+                <Route path=path!("/setup-password") view=senha::DefinirSenha />
             </Routes>
         </Router>
     }

@@ -1,5 +1,6 @@
 # Tela do LoginHUB em Rust (Leptos → WebAssembly): compila com o Trunk e serve os arquivos estáticos por nginx.
 # Contexto: a pasta rust/. O proxy de /api segue o mesmo desenho da tela atual (apps/ui/nginx.conf).
+# syntax=docker/dockerfile:1.7
 FROM rust:1-bookworm AS construtor
 RUN rustup target add wasm32-unknown-unknown \
  && curl -fsSL https://github.com/trunk-rs/trunk/releases/download/v0.21.14/trunk-x86_64-unknown-linux-gnu.tar.gz | tar -xz -C /usr/local/bin
@@ -12,7 +13,9 @@ COPY loginhub-api loginhub-api
 COPY hub-pass hub-pass
 COPY loginhub-ui loginhub-ui
 WORKDIR /src/loginhub-ui
-RUN trunk build --release --dist /dist
+# O cache do cargo e do target evita recompilar as dependências a cada mudança na tela.
+RUN --mount=type=cache,target=/src/target --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,target=/usr/local/cargo/git \
+    trunk build --release --dist /dist
 
 FROM nginx:alpine
 COPY --from=construtor /dist /usr/share/nginx/html
