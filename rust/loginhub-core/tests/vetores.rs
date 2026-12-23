@@ -161,3 +161,27 @@ fn pareamento_sela_e_abre_entre_rust_e_rust() {
     assert_eq!(formatar_codigo("ABCDEFGHJKLM"), "ABCD-EFGH-JKLM");
     assert_eq!(limpar_codigo("abcd-efgh 2345!"), "ABCDEFGH2345");
 }
+
+#[test]
+fn compartilhar_abre_o_que_o_typescript_selou_e_reproduz_prova_codigo_e_assinatura() {
+    use loginhub_core::compartilhar::*;
+    use loginhub_core::pareamento::Par;
+    let v = &vetores()["compartilhar"];
+    let membro = Par { publica: s(v, "membro_publica").into(), privada: s(v, "membro_privada").into() };
+    let conta = de_b64(s(v, "conta_membro_b64")).unwrap();
+    // o par que o TypeScript protegeu abre aqui, e a pública derivada da privada é a mesma
+    let reg = RegistroPar { chave_publica: s(&v["registro_par"], "chave_publica").into(), chave_privada: s(&v["registro_par"], "chave_privada").into() };
+    let (par, regravar) = abrir_par(&conta, "u:2", &reg).unwrap();
+    assert_eq!((par, regravar), (membro.clone(), None));
+    assert_eq!(codigo_da_chave(&membro.publica), s(v, "codigo"));
+    // o selo do TypeScript abre, autenticando o dono pela tag
+    let c = abrir_cofre_selado(&membro, s(v, "selo"), "cx1", "u:1", "u:2", s(v, "dono_publica")).unwrap();
+    assert_eq!((c.chave.as_str(), c.nome.as_str(), c.icone.as_deref(), c.cor.as_deref()), (s(v, "chave_cofre"), "Equipe ação", Some("casa"), Some("azul")));
+    assert!(abrir_cofre_selado(&membro, s(v, "selo"), "cx1", "u:1", "u:2", s(v, "membro_publica")).is_err());
+    assert_eq!(prova_do_membro(&conta, "u:1", "cx1", "u:2", &membro.publica), s(v, "prova"));
+    // entrada pelo cofre: desafio do passe, mensagem e assinatura Ed25519 (determinística) iguais
+    let e = &v["entrada"];
+    let desafio = desafio_do_passe(s(e, "passe")).unwrap();
+    assert_eq!(mensagem_da_entrada("entrar", 7, 9, &desafio), s(e, "mensagem"));
+    assert_eq!(assinar_entrada(s(e, "privada"), s(e, "mensagem")).unwrap(), s(e, "assinatura"));
+}

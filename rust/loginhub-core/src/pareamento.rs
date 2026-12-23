@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 use x25519_dalek::{PublicKey, StaticSecret};
 
 /// Cabeçalho PKCS#8 de uma chave X25519 (o que o WebCrypto exporta): 16 bytes + os 32 da chave.
-const PKCS8_PREFIXO: [u8; 16] = [0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x6e, 0x04, 0x22, 0x04, 0x20];
+pub(crate) const PKCS8_PREFIXO: [u8; 16] = [0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x6e, 0x04, 0x22, 0x04, 0x20];
 
 /// Par da máquina: pública crua (32 bytes) e privada em PKCS#8, ambas em base64 (o mesmo formato do `sessao.json`).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -37,7 +37,7 @@ pub fn ad_selo(dono: &str, aparelho_id: &str) -> String {
     format!("cofre-aparelho-x1:{dono}:{aparelho_id}")
 }
 
-fn segredo_de(bytes: &[u8]) -> Result<StaticSecret, Erro> {
+pub(crate) fn segredo_de(bytes: &[u8]) -> Result<StaticSecret, Erro> {
     let cru: [u8; 32] = bytes.try_into().map_err(|_| Erro::ChaveInvalida)?;
     Ok(StaticSecret::from(cru))
 }
@@ -49,7 +49,7 @@ pub fn novo_par() -> Result<Par, Erro> {
     Ok(Par { publica: b64(PublicKey::from(&segredo).as_bytes()), privada: b64(&pkcs8) })
 }
 
-fn privada_de(par: &Par) -> Result<StaticSecret, Erro> {
+pub(crate) fn privada_de(par: &Par) -> Result<StaticSecret, Erro> {
     let b = de_b64(&par.privada)?;
     if b.len() == 48 && b[..16] == PKCS8_PREFIXO {
         segredo_de(&b[16..])

@@ -251,3 +251,14 @@ pub fn gerar_senha(tamanho: usize) -> Result<String, Erro> {
     }
     Ok(out)
 }
+
+// ------------------------------------------------------------ base64url (digital, entrada pelo cofre)
+
+/// Igual ao `b64url` do `digital.ts`: base64 sem `=`, com `-` e `_`.
+pub fn b64url(bytes: &[u8]) -> String {
+    b64(bytes).replace('+', "-").replace('/', "_").trim_end_matches('=').to_string()
+}
+
+pub fn de_b64url(s: &str) -> Result<Vec<u8>, Erro> {
+    de_b64(&s.replace('-', "+").replace('_', "/"))
+}

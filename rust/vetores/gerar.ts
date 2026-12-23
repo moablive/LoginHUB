@@ -6,6 +6,8 @@ import {
   adAparelho, adCofre, adContaKit, adContaPrf, adContaSenha, adItem, b64, chaveDoKit, chaveDoPrf, chaveMestraDe,
   cifrar, codigoTotp, deB64, kitDeTexto, lerTotp, paraBase32,
 } from '../../apps/ui/src/features/cofre/cripto';
+import { abrirCofreSelado, abrirPar, codigoDaChave, novoParDaPessoa, protegerPar, provaDoMembro, selarCofre } from '../../apps/ui/src/features/cofre/compartilhar';
+import { assinarEntrada, desafioDoPasse, mensagemDaEntrada, novaChaveDeEntrada } from '../../apps/ui/src/features/cofre/entrada';
 import { adSelo, codigoDoPedido, novoParDoAparelho, provaDoAparelho, selar } from '../../apps/ui/src/features/cofre/pareamento';
 
 const te = new TextEncoder();
@@ -76,6 +78,23 @@ saida.pareamento = {
   id_pedido: idPedido, codigo: codigoDoPedido(idPedido, par.publica),
   prova: provaDoAparelho(chaveConta, 'master', 'ap1', par.publica),
 };
+
+// cofre compartilhado, par da pessoa e entrada pelo cofre: a Rust tem de abrir o que o TypeScript fez
+const dono = await novoParDaPessoa();
+const membro = await novoParDaPessoa();
+const chaveDoCofre = b64(bytes(32, 11, 5));
+const contaMembro = bytes(32, 13, 7);
+const selo = await selarCofre({ parDoDono: dono, dono: 'u:1', membro: 'u:2', publicaDoMembro: membro.publica, cofreId: 'cx1', chave: chaveDoCofre, nome: 'Equipe ação', icone: 'casa', cor: 'azul' });
+const reg = protegerPar(contaMembro, 'u:2', membro);
+const entrada = await novaChaveDeEntrada();
+const passe = `h.${Buffer.from(JSON.stringify({ ch: 'desafio-xyz' })).toString('base64url')}.s`;
+saida.compartilhar = {
+  dono_publica: dono.publica, membro_publica: membro.publica, membro_privada: membro.privada, conta_membro_b64: b64(contaMembro),
+  registro_par: reg, codigo: codigoDaChave(membro.publica), chave_cofre: chaveDoCofre, selo,
+  prova: provaDoMembro(contaMembro, 'u:1', 'cx1', 'u:2', membro.publica),
+  entrada: { publica: entrada.publica, privada: entrada.privada, mensagem: mensagemDaEntrada('entrar', 7, 9, desafioDoPasse(passe)), assinatura: await assinarEntrada(entrada.privada, mensagemDaEntrada('entrar', 7, 9, desafioDoPasse(passe))), passe },
+};
+void abrirCofreSelado; void abrirPar;
 
 writeFileSync(process.argv[2]!, JSON.stringify(saida, null, 1));
 console.log('ok');
