@@ -197,6 +197,8 @@ await clica('cf-usar-url');
 confere('a URL vira a imagem do cofre (prévia no editor)', await b.esperar(`!!document.querySelector('.folha .ed-quadro img')`), await texto());
 await clica('cf-salvar');
 confere('depois de salvar, a barra lateral mostra a imagem no lugar do emoji', await b.esperar(`!!document.querySelector('.chip-linha .ico-cofre .ico-img')`), await b.js(`document.querySelector('.cofre-lateral')?.innerHTML.slice(0, 300)`));
+confere('o ícone do cofre ficou maior (30 px) e a imagem aparece inteira sobre fundo branco, como a da Astral Wave', (await b.js(`(() => { const t = document.querySelector('.chip-linha .ico-cofre:has(.ico-img)'); const r = t.getBoundingClientRect(), cs = getComputedStyle(t), im = getComputedStyle(t.querySelector('.ico-img')); return r.width >= 29 && r.height >= 29 && cs.backgroundColor === 'rgb(255, 255, 255)' && im.objectFit === 'contain'; })()`)) === true);
+confere('a imagem guardada tem fundo branco (não transparente) e a figura não é cortada', (await b.js(`new Promise((ok) => { const i = new Image(); i.onload = () => { const c = document.createElement('canvas'); c.width = i.naturalWidth; c.height = i.naturalHeight; const x = c.getContext('2d'); x.drawImage(i, 0, 0); const p = x.getImageData(2, 2, 1, 1).data; ok([p[0], p[1], p[2], p[3]].join(',')); }; i.src = document.querySelector('.chip-linha .ico-cofre .ico-img').src; })`)) === '255,255,255,255');
 await b.js(`[...document.querySelectorAll('.lista-cab .acoes button')].find((x) => x.innerText.includes('Editar o cofre'))?.click()`);
 await existe('cf-url-imagem');
 await b.preencher('cf-url-imagem', 'isto-nao-e-url');

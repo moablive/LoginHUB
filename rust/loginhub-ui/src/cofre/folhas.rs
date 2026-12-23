@@ -95,7 +95,7 @@ pub fn EditorDeCofre(id: Option<String>, pai_inicial: Option<String>, ao_fechar:
                 </fieldset>
                 <fieldset class="ed-bloco"><legend>"Imagem no lugar do ícone (opcional)"</legend>
                     <div class="ed-imagem">
-                        <input id="cf-arquivo" type="file" accept="image/png,image/jpeg,image/webp" aria-label="Enviar uma imagem" on:change=move |ev| { let input: web_sys::HtmlInputElement = event_target(&ev); crate::kit::quadrado(input, move |r| match r { Ok(u) => { imagem.set(Some(u)); erro.set(None) } Err(m) => erro.set(Some(m)) }); } />
+                        <input id="cf-arquivo" type="file" accept="image/png,image/jpeg,image/webp" aria-label="Enviar uma imagem" on:change=move |ev| { let input: web_sys::HtmlInputElement = event_target(&ev); crate::kit::quadrado_inteiro(input, move |r| match r { Ok(u) => { imagem.set(Some(u)); erro.set(None) } Err(m) => erro.set(Some(m)) }); } />
                         <Show when=move || imagem.get().is_some()><button type="button" class="mini sec" id="cf-tirar-imagem" on:click=move |_| imagem.set(None)>"Tirar imagem"</button></Show>
                     </div>
                     <label for="cf-url-imagem">"…ou o endereço de uma imagem (URL)"</label>

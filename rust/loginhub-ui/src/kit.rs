@@ -169,6 +169,15 @@ pub fn Confirmar(
 
 /// Lê a imagem escolhida e devolve um quadrado de 160 px (recorte central) em WebP, ou JPEG se o navegador não gerar WebP.
 pub fn quadrado(input: web_sys::HtmlInputElement, ao_pronto: impl Fn(Result<String, String>) + Clone + 'static) {
+    ler_quadrado(input, ao_pronto, false)
+}
+
+/// Como `quadrado`, mas a imagem inteira cabe no quadrado (sem recorte) sobre fundo branco: para logos, que costumam ser largos (cofres).
+pub fn quadrado_inteiro(input: web_sys::HtmlInputElement, ao_pronto: impl Fn(Result<String, String>) + Clone + 'static) {
+    ler_quadrado(input, ao_pronto, true)
+}
+
+fn ler_quadrado(input: web_sys::HtmlInputElement, ao_pronto: impl Fn(Result<String, String>) + Clone + 'static, inteiro: bool) {
     const LADO: u32 = 160;
     let Some(arquivo) = input.files().and_then(|f| f.get(0)) else { return };
     input.set_value("");
@@ -184,6 +193,9 @@ pub fn quadrado(input: web_sys::HtmlInputElement, ao_pronto: impl Fn(Result<Stri
         let i2 = img.clone();
         let cb2 = cb.clone();
         let carregou = Closure::once_into_js(move || {
+            if inteiro {
+                return cb2(desenhar_quadrado(&i2));
+            }
             let (w, h) = (i2.natural_width() as f64, i2.natural_height() as f64);
             let lado = w.min(h);
             let doc = web_sys::window().unwrap().document().unwrap();
@@ -208,20 +220,25 @@ pub fn quadrado(input: web_sys::HtmlInputElement, ao_pronto: impl Fn(Result<Stri
     let _ = leitor.read_as_data_url(&arquivo);
 }
 
-/// Recorta ao centro em quadrado de 160 px e devolve WebP (ou JPEG) como `data:` URL, pronto para ir cifrado no cofre (até 28 KB).
+/// Encaixa a imagem INTEIRA num quadrado branco de 160 px (folga de 6% em cada lado, sem recorte) e devolve WebP (ou JPEG) como `data:` URL, pronto para ir cifrado no cofre (até 28 KB).
 fn desenhar_quadrado(img: &web_sys::HtmlImageElement) -> Result<String, String> {
     const LADO: u32 = 160;
     let (w, h) = (img.natural_width() as f64, img.natural_height() as f64);
     if w < 1.0 || h < 1.0 {
         return Err("A imagem veio vazia.".into());
     }
-    let lado = w.min(h);
     let doc = web_sys::window().and_then(|w| w.document()).ok_or("sem documento")?;
     let canvas: web_sys::HtmlCanvasElement = doc.create_element("canvas").map_err(|_| "sem canvas")?.unchecked_into();
     canvas.set_width(LADO);
     canvas.set_height(LADO);
     let ctx = canvas.get_context("2d").ok().flatten().and_then(|c| c.dyn_into::<web_sys::CanvasRenderingContext2d>().ok()).ok_or("Não foi possível processar a imagem neste navegador.")?;
-    ctx.draw_image_with_html_image_element_and_sw_and_sh_and_dx_and_dy_and_dw_and_dh(img, (w - lado) / 2.0, (h - lado) / 2.0, lado, lado, 0.0, 0.0, LADO as f64, LADO as f64)
+    // Fundo branco (o mesmo visual do logo da Astral Wave, legível no tema claro e no escuro, mesmo com PNG de fundo transparente).
+    ctx.set_fill_style_str("#ffffff");
+    ctx.fill_rect(0.0, 0.0, LADO as f64, LADO as f64);
+    let area = LADO as f64 * 0.88;
+    let escala = (area / w).min(area / h);
+    let (dw, dh) = (w * escala, h * escala);
+    ctx.draw_image_with_html_image_element_and_dw_and_dh(img, (LADO as f64 - dw) / 2.0, (LADO as f64 - dh) / 2.0, dw, dh)
         .map_err(|_| "Não foi possível processar a imagem neste navegador.".to_string())?;
     let webp = canvas.to_data_url_with_type_and_encoder_options("image/webp", &wasm_bindgen::JsValue::from_f64(0.8)).unwrap_or_default();
     if webp.starts_with("data:image/webp") {
