@@ -12,6 +12,7 @@ use crate::{
     sessao,
     uteis::*,
 };
+use crate::casca::Casca;
 use leptos::{prelude::*, task::spawn_local};
 use leptos_router::{hooks::{use_navigate, use_params_map}, NavigateOptions};
 use serde_json::{json, Value};
@@ -309,6 +310,7 @@ pub fn Usuarios() -> impl IntoView {
     let pode_ter_foto = move |u: &Value| fotos_ok.get() && eh_cpf(&txt(u, "email"));
 
     view! {
+        <Casca ativo="apps">
         <div class="painel usuarios">
             <div class="topo">
                 <div><a class="voltar" href="/dashboard">"‹ Aplicativos"</a>
@@ -488,6 +490,7 @@ pub fn Usuarios() -> impl IntoView {
                 </Folha> }
             })}
         </div>
+        </Casca>
     }
     .into_any()
 }

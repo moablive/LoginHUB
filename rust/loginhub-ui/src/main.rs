@@ -2,6 +2,8 @@
 //! O resto da tela do Vue (cofre cifrado no navegador, usuários, vendas, aparelhos…) é portado página a página; ver rust/MIGRACAO.md.
 
 mod acesso;
+mod casca;
+mod icones;
 mod cofre;
 mod cofre_entrada;
 mod cofre_rota;

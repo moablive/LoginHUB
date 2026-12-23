@@ -7,7 +7,8 @@ use super::folhas::{Aparelhos, Digitais, EditorDeCofre, Enviar, Compartilhar, No
 use super::item_form::FormularioItem;
 use super::local;
 use super::util::*;
-use crate::{kit::Folha, sessao, uteis};
+use crate::{icones::icone, kit::Folha, sessao, uteis};
+use gloo_storage::{LocalStorage, Storage};
 use leptos::{prelude::*, task::spawn_local};
 use loginhub_core::cofre::ItemAberto;
 use serde_json::Value;
@@ -37,6 +38,51 @@ pub struct EdicaoDeItem {
     pub cofre_id: String,
     pub tipo: String,
     pub dados: Value,
+}
+
+/// Cores dos ícones de item (texto branco, contraste AA para texto grande e negrito).
+const PALETA: [&str; 8] = ["#0572ec", "#7c3aed", "#c2410c", "#0f766e", "#be185d", "#4d7c0f", "#1d4ed8", "#a21caf"];
+const CHAVE_FAVORITOS: &str = "loginhub.rs.favoritos";
+
+fn cor_do_item(titulo: &str) -> &'static str {
+    let h = titulo.to_lowercase().bytes().fold(7u32, |a, b| a.wrapping_mul(31).wrapping_add(b as u32));
+    PALETA[(h as usize) % PALETA.len()]
+}
+
+/// O ícone arredondado do item: inicial do título (login), cartão ou documento, numa cor que vem do título.
+fn ico_item(tipo: &str, titulo: &str, grande: bool) -> impl IntoView {
+    let cor = cor_do_item(titulo);
+    let miolo = match tipo {
+        "cartao" => icone("cartao").into_any(),
+        "documento" => icone("documento").into_any(),
+        _ => titulo.trim().chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_else(|| "?".into()).into_any(),
+    };
+    view! { <span class=if grande { "ico-item grande" } else { "ico-item" } style=format!("background:{cor}") aria-hidden="true">{miolo}</span> }
+}
+
+fn tipo_normal(i: &ItemAberto) -> String {
+    let t = i.texto("tipo");
+    if t.is_empty() { "login".into() } else { t }
+}
+
+fn rotulo_do_tipo(t: &str) -> &'static str {
+    match t { "cartao" => "Cartão", "documento" => "Documento", _ => "Login" }
+}
+
+/// Anel do código 2FA: o arco encolhe a cada segundo dos 30 da janela.
+fn anel(resta: u64) -> impl IntoView {
+    let r = resta.min(30) as f64 * 100.0 / 30.0;
+    view! {
+        <svg class=if resta <= 5 { "anel acaba" } else { "anel" } viewBox="0 0 36 36" width="28" height="28" aria-hidden="true">
+            <circle class="anel-fundo" cx="18" cy="18" r="15.9155" pathLength="100" />
+            <circle class="anel-arco" cx="18" cy="18" r="15.9155" pathLength="100" stroke-dasharray=format!("{r:.1} 100") transform="rotate(-90 18 18)" />
+        </svg>
+    }
+}
+
+fn focar(id: &str) {
+    use wasm_bindgen::JsCast;
+    if let Some(e) = web_sys::window().and_then(|w| w.document()).and_then(|d| d.get_element_by_id(id)).and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok()) { let _ = e.focus(); }
 }
 
 #[component]
@@ -85,12 +131,22 @@ pub fn CofrePagina(modo: Modo, #[prop(optional)] ao_sair: Option<Callback<()>>) 
         apps_do_hub.with(|l| l.iter().find(|a| a.1 == host).map(|a| a.0))
     };
     let mostrar_mais = RwSignal::new(false);
+    let filtro = RwSignal::new("todos");
+    let menu = RwSignal::new(false);
+    let favoritos = RwSignal::new(LocalStorage::get::<Vec<String>>(CHAVE_FAVORITOS).unwrap_or_default());
+    Effect::new(move |_| { let f = favoritos.get(); let _ = LocalStorage::set(CHAVE_FAVORITOS, f); });
+    let alternar_favorito = move |id: String| favoritos.update(|f| { if let Some(p) = f.iter().position(|x| *x == id) { f.remove(p); } else { f.push(id); } });
     let novo_menu = RwSignal::new(false);
     let presenca_ate = RwSignal::new(0.0_f64);
     let presenca_pedida = RwSignal::new(None::<Callback<()>>);
     let aprovar_codigo = web_sys::window().and_then(|w| w.location().search().ok()).and_then(|s| s.trim_start_matches('?').split('&').find_map(|p| p.strip_prefix("aprovar=").map(String::from))).unwrap_or_default();
 
     // Tranca sozinho depois de um tempo sem uso; o relógio mora aqui, não na página.
+    let _ = window_event_listener(leptos::ev::keydown, move |ev| {
+        let alvo_digitando = web_sys::window().and_then(|w| w.document()).and_then(|d| d.active_element()).map(|e| matches!(e.tag_name().as_str(), "INPUT" | "TEXTAREA" | "SELECT")).unwrap_or(false);
+        let atalho = (ev.key() == "/" && !alvo_digitando) || ((ev.ctrl_key() || ev.meta_key()) && ev.key().eq_ignore_ascii_case("k"));
+        if atalho && c.esta_aberto() { ev.prevent_default(); focar("cofre-busca"); }
+    });
     let _ = window_event_listener(leptos::ev::pointerdown, move |_| c.marcar_uso());
     let _ = window_event_listener(leptos::ev::keydown, move |_| c.marcar_uso());
     Effect::new(move |_| {
@@ -98,6 +154,7 @@ pub fn CofrePagina(modo: Modo, #[prop(optional)] ao_sair: Option<Callback<()>>) 
         if c.esta_aberto() && js_sys::Date::now() - c.ultimo_uso.get_value() > c.tranca_min.get_untracked() as f64 * 60_000.0 {
             c.trancar();
             revelados.set(vec![]);
+            selecionado.set(None);
         }
     });
     let _ = set_interval_with_handle(move || { if c.esta_aberto() { spawn_local(local::tocar_sessao()); } }, std::time::Duration::from_secs(15));
@@ -155,17 +212,25 @@ pub fn CofrePagina(modo: Modo, #[prop(optional)] ao_sair: Option<Callback<()>>) 
             Ok(())
         });
     };
-    let trancar = move |_| { c.trancar(); usar_kit.set(false); revelados.set(vec![]); };
+    let trancar = move |_| { c.trancar(); usar_kit.set(false); revelados.set(vec![]); selecionado.set(None); mostrar_mais.set(false); };
 
     // ----- lista
     let todos_cofres = move || c.aberto.with(|a| a.cofres.iter().map(|x| (x.id.clone(), x.nome.clone(), x.icone.clone(), x.cor.clone(), "dono".to_string())).chain(a.compartilhados.iter().map(|x| (x.base.id.clone(), x.base.nome.clone(), x.base.icone.clone(), x.base.cor.clone(), x.papel.clone()))).collect::<Vec<_>>());
     let visiveis = move || {
         let termo = busca.get().trim().to_lowercase();
         let atual = cofre_atual.get();
+        let tipo = filtro.get();
+        let favs = favoritos.get();
         c.aberto.with(|a| a.itens.iter().filter(|i| {
-            (!termo.is_empty() || atual.is_none() || atual.as_deref() == Some(&i.cofre_id))
+            let tn = tipo_normal(i);
+            let passa_tipo = match tipo { "fav" => favs.contains(&i.id), "login" | "cartao" | "documento" => tn == tipo, "compart" => a.compartilhados.iter().any(|x| x.base.id == i.cofre_id), _ => true };
+            passa_tipo && (!termo.is_empty() || atual.is_none() || atual.as_deref() == Some(&i.cofre_id))
                 && (termo.is_empty() || [i.texto("titulo"), i.texto("usuario"), i.texto("url"), resumo_do_item(&i.dados)].iter().any(|s| s.to_lowercase().contains(&termo)))
         }).cloned().collect::<Vec<_>>())
+    };
+    let contar = move |tipo: &'static str| {
+        let favs = favoritos.get();
+        c.aberto.with(|a| a.itens.iter().filter(|i| match tipo { "fav" => favs.contains(&i.id), "login" | "cartao" | "documento" => tipo_normal(i) == tipo, "compart" => a.compartilhados.iter().any(|x| x.base.id == i.cofre_id), _ => true }).count())
     };
     let papel_de = move |id: &str| c.aberto.with(|a| a.compartilhados.iter().find(|x| x.base.id == id).map(|x| x.papel.clone()).unwrap_or_else(|| "dono".into()));
     let pode_escrever = move |id: &str| papel_de(id) != "leitura";
@@ -330,7 +395,7 @@ pub fn CofrePagina(modo: Modo, #[prop(optional)] ao_sair: Option<Callback<()>>) 
                     {(!totp_txt.is_empty()).then(|| { let tt = totp_txt.clone(); let idt = id.clone(); view! {
                         {move || match codigo_de(&tt, agora.get()) {
                             Some((cod, resta)) => { let cod2 = cod.clone(); let idk = format!("{idt}:t"); let idk2 = idk.clone(); view! {
-                                <div class="linha"><div class="meio"><p class="peq">"Código 2FA"</p><p class="mono grande">{cod}<span class="peq">" "{resta}"s"</span></p></div>
+                                <div class="linha"><div class="meio"><p class="peq">"Código 2FA"</p><p class="mono grande">{cod}<span class="peq">" "{resta}"s"</span></p></div>{anel(resta)}
                                 <Show when=move || copiado.get().as_deref() == Some(&idk2)><span class="ok peq">"copiado"</span></Show>
                                 <button type="button" class="mini" on:click=move |_| copiar(cod2.clone(), idk.clone())>"Copiar"</button></div> }.into_any() }
                             None => view! { <div class="linha"><p class="peq erro esq">"A chave do 2FA deste item está inválida."</p></div> }.into_any(),
@@ -346,41 +411,53 @@ pub fn CofrePagina(modo: Modo, #[prop(optional)] ao_sair: Option<Callback<()>>) 
         let (id1, id2, id3, id4) = (id.clone(), id.clone(), id.clone(), id.clone());
         let cofre_do_item = i.cofre_id.clone();
         let (d_edit, tipo_edit) = (i.dados.clone(), if tipo.is_empty() { "login".to_string() } else { tipo.clone() });
+        let titulo_item = i.texto("titulo");
+        let cofre_txt = nome_do_cofre(&i.cofre_id);
+        let id_fav = id.clone();
+        let id_fav2 = id.clone();
+        let tipo_ico = tipo_normal(&i);
+        let tipo_rot = rotulo_do_tipo(&tipo_ico);
         view! {
             <div class="detalhe">
-                {corpo}
-                <div class="acoes esq-acoes">
-                    {escreve.then(|| { let cid = cofre_do_item.clone(); view! { <button type="button" class="mini" on:click=move |_| form.set(Some(EdicaoDeItem { id: Some(id1.clone()), cofre_id: cid.clone(), tipo: tipo_edit.clone(), dados: d_edit.clone() }))>"Editar"</button> } })}
-                    {(escreve && !c.offline.get_untracked()).then(|| view! { <button type="button" class="mini" on:click=move |_| mover_item.set(Some(id2.clone()))>"Mover"</button> })}
-                    {(tipo.is_empty() || tipo == "login").then(|| view! { <button type="button" class="mini" on:click=move |_| enviar_item.set(Some(id3.clone()))>"Enviar por link"</button> })}
-                    {(modo == Modo::Painel && super::entrada_item::pode_logar_no_app(&i)).then(|| app_do_item(&i)).flatten().map(|aid| { let it = i.clone(); view! { <button type="button" class="mini" id="logar-no-app" disabled=move || logando_app.get() on:click=move |_| { let it = it.clone(); logando_app.set(true); erro.set(None); spawn_local(async move { match super::entrada_item::logar_no_app(c, &it, aid).await { Ok(u) => { if let Some(w) = web_sys::window() { let _ = w.location().assign(&u); } } Err(e) => erro.set(Some(mensagem_de(&e, "Não deu para logar no app com este item."))) } logando_app.set(false); }); }>"Entrar no app"</button> } })}
-                    {escreve.then(|| view! { <button type="button" class="mini perigo-txt" on:click=move |_| { senha_apagar.set(String::new()); erro_apagar.set(None); apagar_item.set(Some(id4.clone())); }>"Apagar"</button> })}
+                <div class="detalhe-topo">
+                    <button type="button" class="voltar-lista icone-btn" aria-label="Voltar para a lista" on:click=move |_| selecionado.set(None)>{icone("voltar")}</button>
+                    {ico_item(&tipo_ico, &titulo_item, true)}
+                    <div class="meio"><h2 class="detalhe-titulo">{titulo_item.clone()}</h2><p class="peq">{cofre_txt}" · "{tipo_rot}</p></div>
+                    <button type="button" class=move || if favoritos.get().contains(&id_fav) { "icone-btn fav ligado" } else { "icone-btn fav" } aria-label="Favorito" aria-pressed=move || favoritos.get().contains(&id_fav2).to_string() title="Favorito" on:click={let k = id.clone(); move |_| alternar_favorito(k.clone())}>{icone("estrela")}</button>
                 </div>
+                <div class="acoes esq-acoes">
+                    {escreve.then(|| { let cid = cofre_do_item.clone(); view! { <button type="button" class="mini" on:click=move |_| form.set(Some(EdicaoDeItem { id: Some(id1.clone()), cofre_id: cid.clone(), tipo: tipo_edit.clone(), dados: d_edit.clone() }))>{icone("editar")}"Editar"</button> } })}
+                    {(escreve && !c.offline.get_untracked()).then(|| view! { <button type="button" class="mini" on:click=move |_| mover_item.set(Some(id2.clone()))>{icone("mover")}"Mover"</button> })}
+                    {(tipo.is_empty() || tipo == "login").then(|| view! { <button type="button" class="mini" on:click=move |_| enviar_item.set(Some(id3.clone()))>{icone("enviar")}"Enviar por link"</button> })}
+                    {(modo == Modo::Painel && super::entrada_item::pode_logar_no_app(&i)).then(|| app_do_item(&i)).flatten().map(|aid| { let it = i.clone(); view! { <button type="button" class="mini" id="logar-no-app" disabled=move || logando_app.get() on:click=move |_| { let it = it.clone(); logando_app.set(true); erro.set(None); spawn_local(async move { match super::entrada_item::logar_no_app(c, &it, aid).await { Ok(u) => { if let Some(w) = web_sys::window() { let _ = w.location().assign(&u); } } Err(e) => erro.set(Some(mensagem_de(&e, "Não deu para logar no app com este item."))) } logando_app.set(false); }); }>"Entrar no app"</button> } })}
+                    {escreve.then(|| view! { <button type="button" class="mini perigo-txt" on:click=move |_| { senha_apagar.set(String::new()); erro_apagar.set(None); apagar_item.set(Some(id4.clone())); }>{icone("lixeira")}"Apagar"</button> })}
+                </div>
+                {corpo}
             </div>
         }
     };
 
     view! {
-        <div class="painel cofre">
-        {move || if carregando.get() { view! { <p class="sub">"Carregando o cofre…"</p> }.into_any() }
+        <div class="cofre">
+        {move || if carregando.get() { view! { <div class="centro"><p class="sub">"Carregando o cofre…"</p></div> }.into_any() }
         else if let Some(kit) = kit_mostrado.get() {
             // kit de recuperação: mostrado UMA vez
             let kit2 = kit.clone();
             view! {
-                <div class="cartao-lista">
-                    <h1>"Kit de recuperação"</h1>
+                <div class="centro"><div class="cartao cartao-lista">
+                    <div class="selo-icone">{icone("cofre")}</div><h1>"Kit de recuperação"</h1>
                     <p class="sub">"Se esquecer a palavra-passe, só este kit abre o cofre. Guarde fora do computador (papel, outro cofre). Ele não aparece de novo."</p>
                     <p class="mono grande" id="kit-texto">{kit}</p>
                     <button type="button" class="sec" on:click=move |_| copiar(kit2.clone(), "kit".into())>"Copiar o kit"</button>
                     <label class="marca"><input type="checkbox" id="kit-guardei" prop:checked=move || kit_guardado.get() on:change=move |ev| kit_guardado.set(event_target_checked(&ev)) /><span>"Guardei o kit em lugar seguro."</span></label>
                     <button type="button" id="kit-continuar" disabled=move || !kit_guardado.get() on:click=move |_| { kit_mostrado.set(None); kit_guardado.set(false); }>"Continuar"</button>
-                </div>
+                </div></div>
             }.into_any()
         }
         else if !c.existe() {
             view! {
-                <div class="cartao-lista" id="cofre-criar">
-                    <h1>"Criar o seu cofre"</h1>
+                <div class="centro"><div class="cartao cartao-lista" id="cofre-criar">
+                    <div class="selo-icone">{icone("cofre")}</div><h1>"Criar o seu cofre"</h1>
                     <p class="sub">"As senhas são cifradas aqui, no seu navegador, com a palavra-passe abaixo. O servidor só guarda texto cifrado: nem o hub consegue ler."</p>
                     <label for="pp">"Palavra-passe do cofre (mínimo 12 caracteres)"</label>
                     <input id="pp" type="password" autocomplete="new-password" prop:value=move || palavra.get() on:input=move |ev| palavra.set(event_target_value(&ev)) />
@@ -389,13 +466,13 @@ pub fn CofrePagina(modo: Modo, #[prop(optional)] ao_sair: Option<Callback<()>>) 
                     <input id="pp2" type="password" autocomplete="new-password" prop:value=move || confirmacao.get() on:input=move |ev| confirmacao.set(event_target_value(&ev)) />
                     <button type="button" id="cofre-criar-ok" disabled=move || ocupado.get() on:click=criar>{move || if ocupado.get() { "Criando o cofre…" } else { "Criar o cofre" }}</button>
                     <Show when=move || erro.get().is_some()><p class="erro" role="alert">{move || erro.get().unwrap_or_default()}</p></Show>
-                </div>
+                </div></div>
             }.into_any()
         }
         else if !c.esta_aberto() {
             view! {
-                <div class="cartao-lista" id="cofre-trancado">
-                    <h1>"Cofre trancado"</h1>
+                <div class="centro"><div class="cartao cartao-lista" id="cofre-trancado">
+                    <div class="selo-icone">{icone("cofre")}</div><h1>"Cofre trancado"</h1>
                     <Show when=move || ocupado.get()><p class="sub">"Abrindo o cofre…"</p></Show>
                     <Show when=move || c.tem_digital() && super::prf::suportada() && !usar_kit.get()>
                         <button type="button" id="cofre-digital" disabled=move || ocupado.get() on:click=abrir_digital>"Abrir com a digital"</button>
@@ -412,13 +489,13 @@ pub fn CofrePagina(modo: Modo, #[prop(optional)] ao_sair: Option<Callback<()>>) 
                     <button type="button" class="sec" on:click=move |_| { usar_kit.update(|u| *u = !*u); erro.set(None); }>{move || if usar_kit.get() { "Usar a palavra-passe" } else { "Esqueci a palavra-passe (usar o kit)" }}</button>
                     <Show when=move || erro.get().is_some()><p class="erro" role="alert">{move || { let e = erro.get().unwrap_or_default(); if usar_kit.get() && e == "Palavra-passe errada." { "Kit de recuperação errado.".to_string() } else { e } }}</p></Show>
                     {(modo == Modo::Usuario).then(|| view! { <button type="button" class="sec" on:click=move |_| if let Some(s) = ao_sair { s.run(()) }>"Sair"</button> })}
-                </div>
+                </div></div>
             }.into_any()
         }
         else if pedir_nova_senha.get() {
             view! {
-                <div class="cartao-lista" id="cofre-nova-senha">
-                    <h1>"Defina uma palavra-passe nova"</h1>
+                <div class="centro"><div class="cartao cartao-lista" id="cofre-nova-senha">
+                    <div class="selo-icone">{icone("cofre")}</div><h1>"Defina uma palavra-passe nova"</h1>
                     <p class="sub">"Você abriu pelo kit. Escolha uma palavra-passe nova para o cofre (mínimo 12 caracteres)."</p>
                     <label for="pp">"Palavra-passe nova"</label>
                     <input id="pp" type="password" autocomplete="new-password" prop:value=move || palavra.get() on:input=move |ev| palavra.set(event_target_value(&ev)) />
@@ -426,23 +503,62 @@ pub fn CofrePagina(modo: Modo, #[prop(optional)] ao_sair: Option<Callback<()>>) 
                     <input id="pp2" type="password" autocomplete="new-password" prop:value=move || confirmacao.get() on:input=move |ev| confirmacao.set(event_target_value(&ev)) />
                     <button type="button" disabled=move || ocupado.get() on:click=definir_nova_senha>"Trocar a palavra-passe"</button>
                     <Show when=move || erro.get().is_some()><p class="erro" role="alert">{move || erro.get().unwrap_or_default()}</p></Show>
-                </div>
+                </div></div>
             }.into_any()
         }
         else {
+            let cat = move |chave: &'static str, rot: &'static str, ic: &'static str| view! {
+                <button type="button" class=move || if filtro.get() == chave && (chave != "todos" || cofre_atual.get().is_none()) { "nav-item ativo" } else { "nav-item" }
+                    on:click=move |_| { filtro.set(chave); if chave == "todos" { cofre_atual.set(None); } menu.set(false); }>
+                    {icone(ic)}<span>{rot}</span><span class="contagem">{move || contar(chave)}</span>
+                </button>
+            };
+            let titulo_lista = move || match (cofre_atual.get(), filtro.get()) {
+                (Some(id), _) => nome_do_cofre(&id),
+                (None, "fav") => "Favoritos".to_string(),
+                (None, "login") => "Logins".to_string(),
+                (None, "cartao") => "Cartões".to_string(),
+                (None, "documento") => "Documentos".to_string(),
+                (None, "compart") => "Compartilhados".to_string(),
+                _ => "Todos os itens".to_string(),
+            };
+            let tem_sel = Memo::new(move |_| selecionado.get().is_some_and(|id| c.aberto.with(|a| a.itens.iter().any(|i| i.id == id))));
             view! {
-                <div class="topo">
-                    <div><h1 style="text-align:left">"Cofre"</h1>
-                        <p class="peq">{move || if c.offline.get() { format!("Sem internet · cópia de {}", quando_sincronizou()) } else if !quando_sincronizou().is_empty() { format!("Sincronizado {}", quando_sincronizou()) } else { String::new() }}</p></div>
-                    <div class="acoes">
-                        {(modo == Modo::Painel).then(|| view! { <a class="botao pequeno" href="/dashboard" style="width:auto">"‹ Painel"</a> })}
-                        <button type="button" class="mini" disabled=move || c.sincronizando.get() on:click=move |_| { spawn_local(async move { if let Err(e) = c.sincronizar().await { erro.set(Some(mensagem_de(&e, "Não foi possível sincronizar agora."))); } }); }>{move || if c.sincronizando.get() { "Sincronizando…" } else { "Sincronizar" }}</button>
-                        <button type="button" class="mini" id="cofre-trancar" on:click=trancar>"Trancar"</button>
-                        <button type="button" class="mini" id="cofre-mais" on:click=move |_| mostrar_mais.update(|m| *m = !*m)>"Mais ▾"</button>
+                <div class=move || if menu.get() { "cofre-app menu-aberto" } else { "cofre-app" }>
+                <aside class="cofre-lateral" aria-label="Menu do cofre">
+                    <div class="marca-lateral"><img class="marca-img" src="/favicon.svg" alt="" /><div><span>"Cofre"</span>
+                        <small class="peq">{move || if c.offline.get() { format!("Sem internet · cópia de {}", quando_sincronizou()) } else if !quando_sincronizou().is_empty() { format!("Sincronizado {}", quando_sincronizou()) } else { String::new() }}</small></div></div>
+                    <nav class="nav" aria-label="Cofres e categorias">
+                        <p class="nav-titulo">"Cofres"</p>
+                        {move || todos_cofres().into_iter().map(|(id, nome, icone_c, cor, papel)| {
+                            let id2 = id.clone();
+                            let id3 = id.clone();
+                            let n = c.aberto.with(|a| a.itens.iter().filter(|i| i.cofre_id == id).count());
+                            let compart = papel != "dono";
+                            let cor = cor_do_cofre(cor.as_deref());
+                            view! { <button type="button" class=move || if cofre_atual.get().as_deref() == Some(&id2) { "chip ativo" } else { "chip" } style=format!("--c:{cor}") on:click=move |_| { cofre_atual.set(Some(id3.clone())); menu.set(false); }>
+                                <span class="ico-cofre" aria-hidden="true">{emoji_do_cofre(icone_c.as_deref())}</span><span class="chip-nome">{nome}</span>{compart.then(|| view! { <span class="selo azul">{papel.clone()}</span> })}<span class="contagem">{n}</span></button> }
+                        }).collect_view()}
+                        <button type="button" class="chip novo" id="novo-cofre" disabled=move || c.offline.get() on:click=move |_| editor_cofre.set(Some(None))><span class="ico-cofre" aria-hidden="true">{icone("mais")}</span><span class="chip-nome">"+ Novo cofre"</span></button>
+                        <p class="nav-titulo">"Categorias"</p>
+                        {cat("todos", "Todos os itens", "todos")}
+                        {cat("fav", "Favoritos", "estrela")}
+                        {cat("login", "Logins", "login")}
+                        {cat("cartao", "Cartões", "cartao")}
+                        {cat("documento", "Documentos", "documento")}
+                        {cat("compart", "Compartilhados", "compart")}
+                    </nav>
+                    <div class="nav nav-rodape">
+                        <button type="button" class="nav-item" id="mais-aparelhos-lateral" on:click=move |_| { menu.set(false); mostrar_aparelhos.set(true); }>{icone("aparelho")}<span>"Aparelhos (hub-pass)"</span></button>
+                        <button type="button" class="nav-item" id="cofre-mais" aria-haspopup="menu" aria-expanded=move || mostrar_mais.get().to_string() on:click=move |_| mostrar_mais.update(|m| *m = !*m)>{icone("config")}<span>"Configurações"</span></button>
+                        <button type="button" class="nav-item" disabled=move || c.sincronizando.get() on:click=move |_| { spawn_local(async move { if let Err(e) = c.sincronizar().await { erro.set(Some(mensagem_de(&e, "Não foi possível sincronizar agora."))); } }); }>{icone("sinc")}<span>{move || if c.sincronizando.get() { "Sincronizando…" } else { "Sincronizar" }}</span></button>
+                        {(modo == Modo::Painel).then(|| view! { <a class="nav-item" href="/dashboard">{icone("voltar")}<span>"Painel"</span></a> })}
+                        <button type="button" class="nav-item nav-trancar" id="cofre-trancar" on:click=trancar>{icone("cofre")}<span>"Trancar"</span></button>
                     </div>
-                </div>
+                </aside>
+                <div class="cofre-veu" on:click=move |_| menu.set(false)></div>
                 <Show when=move || mostrar_mais.get()>
-                    <div class="secao"><div class="secao-corpo">
+                    <div class="mais-menu" role="menu">
                         <button type="button" class="item-botao" id="mais-digitais" on:click=move |_| { mostrar_mais.set(false); mostrar_digitais.set(true); }>"Digitais deste cofre"</button>
                         <button type="button" class="item-botao" id="mais-aparelhos" on:click=move |_| { mostrar_mais.set(false); mostrar_aparelhos.set(true); }>"Máquinas aprovadas (hub-pass)"</button>
                         <button type="button" class="item-botao" id="mais-senha" on:click=move |_| { mostrar_mais.set(false); mostrar_senha_nova.set(true); }>"Trocar a palavra-passe"</button>
@@ -451,8 +567,35 @@ pub fn CofrePagina(modo: Modo, #[prop(optional)] ao_sair: Option<Callback<()>>) 
                             {local::TEMPOS_TRANCA_MIN.iter().map(|m| { let m = *m; view! { <option value=m.to_string() selected=move || c.tranca_min.get() == m>{if m >= 60 { format!("{} h", m / 60) } else { format!("{m} min") }}</option> } }).collect_view()}
                         </select>
                         {(modo == Modo::Usuario).then(|| view! { <button type="button" class="item-botao perigo-txt" on:click=move |_| { c.trancar(); if let Some(s) = ao_sair { s.run(()) } }>"Sair da conta"</button> })}
-                    </div></div>
+                    </div>
                 </Show>
+
+                <section class="cofre-lista-col" aria-label="Itens">
+                    <div class="lista-topo">
+                        <button type="button" class="icone-btn menu-btn" aria-label="Abrir o menu" on:click=move |_| menu.update(|m| *m = !*m)>{icone("menu")}</button>
+                        <div class="campo-busca">{icone("busca")}
+                            <input class="busca" id="cofre-busca" type="search" placeholder="Buscar itens" aria-label="Buscar itens" aria-keyshortcuts="/" prop:value=move || busca.get() on:input=move |ev| busca.set(event_target_value(&ev)) />
+                            <kbd class="atalho" aria-hidden="true">"/"</kbd></div>
+                        <div class="menu-novo">
+                            <button type="button" id="novo-item" aria-haspopup="menu" disabled=move || c.offline.get() on:click=move |_| novo_menu.update(|m| *m = !*m)>"+ Novo item"</button>
+                            <Show when=move || novo_menu.get()><div class="menu-flutuante" role="menu">
+                                <button type="button" class="item-botao" id="novo-login" on:click=move |_| novo_item("login")>{icone("login")}"Login"</button>
+                                <button type="button" class="item-botao" id="novo-cartao" on:click=move |_| novo_item("cartao")>{icone("cartao")}"Cartão"</button>
+                                <button type="button" class="item-botao" id="novo-documento" on:click=move |_| novo_item("documento")>{icone("documento")}"Documento"</button>
+                            </div></Show>
+                        </div>
+                    </div>
+                    <div class="lista-cab">
+                        <div><h2>{titulo_lista}</h2><p class="peq">{move || { let n = visiveis().len(); format!("{n} {}", if n == 1 { "item" } else { "itens" }) }}</p></div>
+                        {move || cofre_atual.get().map(|id| {
+                            let proprio = c.aberto.with(|a| a.cofres.iter().any(|x| x.id == id));
+                            let (i1, i2) = (id.clone(), id.clone());
+                            view! { <div class="acoes">
+                                {proprio.then(|| view! { <button type="button" class="mini" on:click=move |_| editor_cofre.set(Some(Some(i1.clone())))>{icone("editar")}"Editar o cofre"</button> })}
+                                <button type="button" class="mini" id="cofre-compartilhar" on:click=move |_| compartilhar_cofre.set(Some(i2.clone()))>{icone("compart")}{if proprio { "Compartilhar" } else { "Sobre este cofre" }}</button>
+                            </div> }
+                        })}
+                    </div>
                 <Show when=move || erro.get().is_some()><p class="erro esq" role="alert">{move || erro.get().unwrap_or_default()}</p></Show>
                 <Show when=move || c.aberto.with(|a| a.ilegiveis > 0)><p class="aviso">{move || format!("{} registro(s) não abriram (corrompidos ou mexidos no servidor).", c.aberto.with(|a| a.ilegiveis))}</p></Show>
                 {move || c.aberto.with(|a| a.nao_verificados.clone()).into_iter().map(|n| {
@@ -468,61 +611,35 @@ pub fn CofrePagina(modo: Modo, #[prop(optional)] ao_sair: Option<Callback<()>>) 
                     }
                 }).collect_view()}
 
-                <div class="cofres-faixa">
-                    <button type="button" class=move || if cofre_atual.get().is_none() { "chip ativo" } else { "chip" } on:click=move |_| cofre_atual.set(None)>"Todos"</button>
-                    {move || todos_cofres().into_iter().map(|(id, nome, icone, cor, papel)| {
-                        let id2 = id.clone();
-                        let id3 = id.clone();
-                        let n = c.aberto.with(|a| a.itens.iter().filter(|i| i.cofre_id == id).count());
-                        let compart = papel != "dono";
-                        let cor = cor_do_cofre(cor.as_deref());
-                        view! { <button type="button" class=move || if cofre_atual.get().as_deref() == Some(&id2) { "chip ativo" } else { "chip" } style=format!("border-color:{cor}") on:click=move |_| cofre_atual.set(Some(id3.clone()))>
-                            {emoji_do_cofre(icone.as_deref())}" "{nome}" "<span class="selo">{n}</span>{compart.then(|| view! { <span class="selo azul">{papel.clone()}</span> })}</button> }
-                    }).collect_view()}
-                    <button type="button" class="chip" id="novo-cofre" disabled=move || c.offline.get() on:click=move |_| editor_cofre.set(Some(None))>"+ Novo cofre"</button>
-                </div>
-                {move || cofre_atual.get().map(|id| {
-                    let proprio = c.aberto.with(|a| a.cofres.iter().any(|x| x.id == id));
-                    let (i1, i2) = (id.clone(), id.clone());
-                    let nm = nome_do_cofre(&id);
-                    view! { <div class="acoes esq-acoes">
-                        <span class="peq">{nm}</span>
-                        {proprio.then(|| view! { <button type="button" class="mini" on:click=move |_| editor_cofre.set(Some(Some(i1.clone())))>"Editar o cofre"</button> })}
-                        <button type="button" class="mini" id="cofre-compartilhar" on:click=move |_| compartilhar_cofre.set(Some(i2.clone()))>{if proprio { "Compartilhar" } else { "Sobre este cofre" }}</button>
-                    </div> }
-                })}
-                <div class="busca-linha">
-                    <input class="busca" id="cofre-busca" type="search" placeholder="Buscar itens" prop:value=move || busca.get() on:input=move |ev| busca.set(event_target_value(&ev)) />
-                    <div class="menu-novo">
-                        <button type="button" id="novo-item" disabled=move || c.offline.get() on:click=move |_| novo_menu.update(|m| *m = !*m)>"+ Novo item"</button>
-                        <Show when=move || novo_menu.get()><div class="menu-flutuante">
-                            <button type="button" class="item-botao" id="novo-login" on:click=move |_| novo_item("login")>"Login"</button>
-                            <button type="button" class="item-botao" id="novo-cartao" on:click=move |_| novo_item("cartao")>"Cartão"</button>
-                            <button type="button" class="item-botao" id="novo-documento" on:click=move |_| novo_item("documento")>"Documento"</button>
-                        </div></Show>
+                    <div class="lista lista-itens" id="cofre-itens">
+                        <Show when=move || visiveis().is_empty()><div class="vazio">{icone("cofre")}<p><b>{move || if busca.get().is_empty() { "Nenhum item aqui ainda." } else { "Nada encontrado." }}</b></p><p class="sub">{move || if busca.get().is_empty() { "Use + Novo item para guardar um login, um cartão ou um documento." } else { "Tente outra palavra ou limpe a busca." }}</p></div></Show>
+                        <For each=visiveis key=|i| format!("{}{}", i.id, i.atualizado_em) children=move |i| {
+                            let id = i.id.clone();
+                            let (id2, id3, id4) = (id.clone(), id.clone(), id.clone());
+                            let titulo = i.texto("titulo");
+                            let tipo = tipo_normal(&i);
+                            let cofre_nome = nome_do_cofre(&i.cofre_id);
+                            let resumo = resumo_do_item(&i.dados);
+                            let ico = ico_item(&tipo, &titulo, false);
+                            view! {
+                                <div class=move || if selecionado.get().as_deref() == Some(&id3) { "item-linha selecionado" } else { "item-linha" }>
+                                    <button type="button" class="item-botao" id=format!("item-{id}") on:click=move |_| selecionado.set(Some(id2.clone()))>
+                                        {ico}<span class="meio"><b>{titulo}</b><span class="peq">{resumo}</span></span>
+                                        <Show when=move || favoritos.get().contains(&id4)><span class="estrela-mini" aria-label="Favorito">{icone("estrela")}</span></Show>
+                                        <span class="selo">{cofre_nome}</span>
+                                    </button>
+                                </div>
+                            }
+                        } />
                     </div>
-                </div>
-                <div class="lista" id="cofre-itens">
-                    <Show when=move || visiveis().is_empty()><p class="sub" style="padding:16px">{move || if busca.get().is_empty() { "Nenhum item aqui ainda." } else { "Nada encontrado." }}</p></Show>
-                    <For each=visiveis key=|i| format!("{}{}", i.id, i.atualizado_em) children=move |i| {
-                        let id = i.id.clone();
-                        let (id2, id3) = (id.clone(), id.clone());
-                        let titulo = i.texto("titulo");
-                        let tipo = i.texto("tipo");
-                        let emoji = match tipo.as_str() { "cartao" => "💳", "documento" => "📄", _ => "🔑" };
-                        let cofre_nome = nome_do_cofre(&i.cofre_id);
-                        let resumo = resumo_do_item(&i.dados);
-                        let i2 = i.clone();
-                        view! {
-                            <div class="item-linha">
-                                <button type="button" class="item-botao" id=format!("item-{id}") on:click=move |_| selecionado.update(|s| *s = if s.as_deref() == Some(&id2) { None } else { Some(id2.clone()) })>
-                                    <span class="emoji">{emoji}</span><span class="meio"><b>{titulo}</b><br/><span class="peq">{resumo}</span></span>
-                                    <span class="selo">{cofre_nome}</span>
-                                </button>
-                                <Show when=move || selecionado.get().as_deref() == Some(&id3)>{let i3 = i2.clone(); move || detalhe(i3.clone())}</Show>
-                            </div>
-                        }
-                    } />
+                </section>
+
+                <section class=move || if tem_sel.get() { "cofre-detalhe-col aberto" } else { "cofre-detalhe-col" } aria-label="Detalhe do item">
+                    {move || match selecionado.get().and_then(|id| c.aberto.with(|a| a.itens.iter().find(|i| i.id == id).cloned())) {
+                        Some(i) => detalhe(i).into_any(),
+                        None => view! { <div class="vazio grande">{icone("cofre")}<p><b>"Selecione um item"</b></p><p class="sub">"Os detalhes, o código 2FA e as ações aparecem aqui."</p></div> }.into_any(),
+                    }}
+                </section>
                 </div>
             }.into_any()
         }}

@@ -2,6 +2,7 @@
 
 use crate::kit::{ler_logo, mascara_cpf_cnpj, mascara_telefone, Cabecalho, Campo};
 use crate::{api, sessao};
+use crate::casca::Casca;
 use leptos::{ev::SubmitEvent, prelude::*, task::spawn_local};
 use leptos_router::{hooks::use_navigate, NavigateOptions};
 use serde_json::{json, Value};
@@ -89,6 +90,7 @@ pub fn CriarApp() -> impl IntoView {
     };
     let nav2 = use_navigate();
     view! {
+        <Casca ativo="apps">
         <div class="painel estreito">
             <Cabecalho titulo="Novo aplicativo" subtitulo="Provisionamento de novo tenant" voltar="/dashboard" voltar_texto="Aplicativos" />
             <Show when=move || !sucesso.get() fallback={
@@ -125,6 +127,7 @@ pub fn CriarApp() -> impl IntoView {
                 </form>
             </Show>
         </div>
+        </Casca>
     }
     .into_any()
 }

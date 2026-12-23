@@ -132,9 +132,9 @@ pub fn Folha(#[prop(into)] titulo: Signal<String>, #[prop(optional)] subtitulo: 
             <div class="folha" role="dialog" aria-label=aria on:click=|ev| ev.stop_propagation()>
                 <div class="folha-topo">
                     <div><h2>{move || titulo.get()}</h2>{subtitulo.map(|s| view! { <p class="peq">{s}</p> })}</div>
-                    <button type="button" class="mini sec" aria-label="Fechar" on:click=move |_| ao_fechar.run(())>"×"</button>
+                    <button type="button" class="mini sec fechar" aria-label="Fechar" on:click=move |_| ao_fechar.run(())>"×"</button>
                 </div>
-                {children()}
+                <div class="folha-corpo">{children()}</div>
             </div>
         </div>
     }

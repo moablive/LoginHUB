@@ -8,6 +8,7 @@ use crate::{
     sessao,
     uteis::*,
 };
+use crate::casca::Casca;
 use leptos::{ev::SubmitEvent, prelude::*, task::spawn_local};
 use leptos_router::{hooks::{use_navigate, use_params_map}, NavigateOptions};
 use serde_json::{json, Value};
@@ -221,6 +222,7 @@ pub fn Vendas() -> impl IntoView {
     let assinaturas_visiveis = move || lista("assinaturas").into_iter().filter(|a| filtro.get() == "todas" || txt(a, "status") == "ativa").collect::<Vec<_>>();
 
     view! {
+        <Casca ativo="apps">
         <div class="painel vendas">
             <div class="topo">
                 <div class="cabecalho">
@@ -361,6 +363,7 @@ pub fn Vendas() -> impl IntoView {
             {move || a_cancelar.get().map(|a| view! { <Confirmar titulo="Cancelar assinatura".to_string() mensagem="O Mercado Pago para de cobrar e a pessoa perde o acesso ao aplicativo. Para voltar, ela precisa assinar de novo.".to_string()
                 destaque=txt(&a, "nome") confirmar="Cancelar assinatura" ao_confirmar=cancelar_assinatura ao_fechar=Callback::new(move |_| a_cancelar.set(None)) /> })}
         </div>
+        </Casca>
     }
     .into_any()
 }

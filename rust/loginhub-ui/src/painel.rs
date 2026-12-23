@@ -1,7 +1,7 @@
 //! Painel do admin (`/`): os aplicativos do hub agrupados por categoria — busca, ordem, status, exclusão e os atalhos para usuários,
 //! vendas, cofre e novo aplicativo. O master vê tudo; o admin de organização vê só as organizações dele.
 
-use crate::{admins::AdminsOrganizacao, api, categorias::Categorias, digital::DigitalMaster, editarapp::EditarApp, sessao};
+use crate::{admins::AdminsOrganizacao, api, casca::{lembrar_master, Casca}, categorias::Categorias, digital::DigitalMaster, editarapp::EditarApp, icones::icone, sessao};
 use leptos::{prelude::*, task::spawn_local};
 use leptos_router::{hooks::use_navigate, NavigateOptions};
 use serde_json::{json, Value};
@@ -70,7 +70,7 @@ pub fn Painel() -> impl IntoView {
     let categorias = RwSignal::new(Vec::<Categoria>::new());
     let busca = RwSignal::new(String::new());
     let carregando = RwSignal::new(true);
-    let master = RwSignal::new(false);
+    let master = RwSignal::new(crate::casca::master_lembrado().unwrap_or(false));
     let quem = RwSignal::new(String::new());
     let erro = RwSignal::new(None::<String>);
     let excluir = RwSignal::new(None::<AppLinha>);
@@ -103,6 +103,7 @@ pub fn Painel() -> impl IntoView {
                 }
                 if let Ok((200, eu)) = e {
                     master.set(eu.get("master") == Some(&Value::Bool(true)));
+                    lembrar_master(master.get_untracked());
                     organizacoes.set(eu.get("organizacoes").and_then(|o| o.as_array()).map(|o| o.iter().map(|x| (x.get("id").and_then(|i| i.as_i64()).unwrap_or_default(), texto(x, "nome"))).collect()).unwrap_or_default());
                     meu_email.set(texto(&eu, "email"));
                     let orgs: Vec<String> = eu.get("organizacoes").and_then(|o| o.as_array()).map(|o| o.iter().map(|x| texto(x, "nome")).collect()).unwrap_or_default();
@@ -152,14 +153,6 @@ pub fn Painel() -> impl IntoView {
             chamar("DELETE", format!("/admin/apps/{}", a.id), json!({}), Callback::new(move |_| { excluir.set(None); apps.update(|l| l.retain(|x| x.id != a.id)); }));
         })
     };
-    let sair = {
-        let navegar = navegar.clone();
-        move |_| {
-            sessao::limpar();
-            navegar("/login", NavigateOptions::default());
-        }
-    };
-
     let filtrados = Memo::new(move |_| {
         let t = busca.get().to_lowercase();
         apps.get().into_iter().filter(|a| a.nome.to_lowercase().contains(&t) || a.email.to_lowercase().contains(&t) || a.documento.contains(&t)).collect::<Vec<_>>()
@@ -180,25 +173,24 @@ pub fn Painel() -> impl IntoView {
     let ativos = move || apps.get().iter().filter(|a| a.status == "ativo").count();
 
     view! {
+        <Casca ativo="apps" master=master ao_categorias=Callback::new(move |_| ver_categorias.set(true)) ao_digital=Callback::new(move |_| ver_digital.set(true))>
         <div class="painel">
             <div class="topo">
                 <div><h1>"Aplicativos"</h1>
                     <p class="peq">{move || if quem.get().is_empty() { "LoginHub · gestão centralizada de aplicativos e infraestrutura".to_string() } else { format!("LoginHub · {}", quem.get()) }}</p></div>
                 <div class="acoes">
-                    <Show when=move || master.get()><button type="button" class="mini sec" id="abrir-categorias" on:click=move |_| ver_categorias.set(true)>"Categorias"</button><a class="botao pequeno" href="/cofre">"Cofre"</a><button type="button" class="mini sec" id="abrir-digital" title="Entrar no painel com a digital (Touch ID, Face ID)" on:click=move |_| ver_digital.set(true)>"Digital do master"</button><a class="botao pequeno" href="/apps/new" id="novo-app">"Novo aplicativo"</a></Show>
-                    <Show when=move || !master.get()><a class="botao pequeno" href="/seguranca">"Segurança"</a></Show>
-                    <button class="perigo mini" on:click=sair>"Sair"</button>
+                    <Show when=move || master.get()><a class="botao pequeno" href="/apps/new" id="novo-app">{icone("mais")}"Novo aplicativo"</a></Show>
                 </div>
             </div>
             <div class="resumo">
                 <div class="tile"><p class="peq">"Ativos"</p><b id="n-ativos">{move || ativos()}</b></div>
                 <div class="tile"><p class="peq">"Cadastrados"</p><b id="n-cadastrados">{move || apps.get().len()}</b></div>
             </div>
-            <input id="busca" class="busca" placeholder="Buscar por nome, e-mail ou CNPJ" prop:value=move || busca.get() on:input=move |ev| busca.set(event_target_value(&ev)) />
+            <div class="campo-busca">{icone("busca")}<input id="busca" class="busca" type="search" aria-label="Buscar aplicativos" placeholder="Buscar por nome, e-mail ou CNPJ" prop:value=move || busca.get() on:input=move |ev| busca.set(event_target_value(&ev)) /></div>
             <Show when=move || erro.get().is_some()><p class="erro">{move || erro.get().unwrap_or_default()}</p></Show>
             <Show when=move || carregando.get()><p class="sub">"Carregando…"</p></Show>
             <Show when=move || !carregando.get() && filtrados.get().is_empty()>
-                <p class="sub">{move || if busca.get().trim().is_empty() { "Nenhum aplicativo cadastrado." } else { "Nenhum resultado encontrado." }}</p>
+                <div class="vazio">{icone("apps")}<p class="sub">{move || if busca.get().trim().is_empty() { "Nenhum aplicativo cadastrado." } else { "Nenhum resultado encontrado." }}</p></div>
             </Show>
             {move || grupos.get().into_iter().map(|(id, nome, admins, lista)| {
                 let total = lista.len();
@@ -266,6 +258,7 @@ pub fn Painel() -> impl IntoView {
                 </div></div>
             </Show>
         </div>
+        </Casca>
     }
     .into_any()
 }

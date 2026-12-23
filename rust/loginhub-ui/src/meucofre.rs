@@ -258,7 +258,7 @@ pub fn MeuCofre() -> impl IntoView {
     view! {
         {move || match etapa.get() {
             Etapa::Carregando => view! { <div class="centro"><p class="sub">"Carregando…"</p></div> }.into_any(),
-            Etapa::Cofre => view! { <div class="painel"><ContaDoApp /><CofrePagina modo=Modo::Usuario ao_sair=sair /></div> }.into_any(),
+            Etapa::Cofre => view! { <div class="meu-cofre"><ContaDoApp /><CofrePagina modo=Modo::Usuario ao_sair=sair /></div> }.into_any(),
             Etapa::Desafio => view! {
                 <div class="centro"><form class="cartao" on:submit=verificar_2fa>
                     <h1>"Verificação em duas etapas"</h1><p class="sub">{move || if backup.get() { "Digite um dos códigos de recuperação que você guardou." } else { "Digite o código de 6 dígitos do seu aplicativo autenticador (ou o que enviamos ao seu e-mail)." }}</p>
