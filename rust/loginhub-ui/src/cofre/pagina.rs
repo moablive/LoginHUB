@@ -691,7 +691,6 @@ pub fn CofrePagina(modo: Modo, #[prop(optional)] ao_sair: Option<Callback<()>>) 
                         {cat("compart", "Compartilhados", "compart")}
                     </nav>
                     <div class="nav nav-rodape">
-                        <button type="button" class="nav-item" id="mais-aparelhos-lateral" on:click=move |_| { menu.set(false); mostrar_aparelhos.set(true); }>{icone("aparelho")}<span>"Aparelhos (hub-pass)"</span></button>
                         <button type="button" class="nav-item" id="cofre-mais" aria-haspopup="menu" aria-expanded=move || mostrar_mais.get().to_string() on:click=move |_| { novo_menu.set(false); mostrar_mais.update(|m| *m = !*m) }>{icone("config")}<span>"Configurações"</span></button>
                         <button type="button" class="nav-item" disabled=move || c.sincronizando.get() on:click=move |_| { spawn_local(async move { if let Err(e) = c.sincronizar().await { erro.set(Some(mensagem_de(&e, "Não foi possível sincronizar agora."))); } }); }>{icone("sinc")}<span>{move || if c.sincronizando.get() { "Sincronizando…" } else { "Sincronizar" }}</span></button>
                         {(modo == Modo::Painel).then(|| view! { <a class="nav-item" href="/dashboard">{icone("voltar")}<span>"Painel"</span></a> })}

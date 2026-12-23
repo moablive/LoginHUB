@@ -204,6 +204,11 @@ confere('o ícone do Gmail é o envelope colorido sobre branco e o do Outlook é
 await b.js(`${linhaDe('E-mail Google')}.closest('button').click()`);
 confere('o detalhe do item também mostra o ícone da marca', await b.esperar(`document.querySelector('.detalhe-topo .ico-item[data-marca="gmail"]')`), await texto());
 
+// o botão "Aparelhos (hub-pass)" saiu da barra lateral (não fazia sentido ali); as máquinas aprovadas continuam em Configurações
+confere('a barra lateral não tem mais o botão "Aparelhos (hub-pass)"', (await b.js(`document.getElementById('mais-aparelhos-lateral') === null && ![...document.querySelectorAll('.cofre-lateral .nav-item')].some((x) => x.innerText.includes('Aparelhos'))`)) === true);
+confere('as máquinas aprovadas continuam no menu Configurações', (await b.js(`(() => { document.getElementById('cofre-mais')?.click(); return true; })()`)) === true && await b.esperar(`!!document.getElementById('mais-aparelhos')`), await texto());
+await b.js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+
 // ---- colunas redimensionáveis (barra de cofres | lista | detalhe): arrastar, teclado, duplo clique e limites
 await b.cmd('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
 await b.esperar(`document.getElementById('alca-lateral') && getComputedStyle(document.getElementById('alca-lateral')).display !== 'none'`);
