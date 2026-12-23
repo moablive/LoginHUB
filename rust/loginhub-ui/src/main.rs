@@ -1,7 +1,14 @@
 //! Tela do LoginHUB em Rust (Leptos, WebAssembly). Começou em 23/12/2026 como esqueleto: entrada (com o segundo fator) e a lista de apps do admin.
 //! O resto da tela do Vue (cofre cifrado no navegador, usuários, vendas, aparelhos…) é portado página a página; ver rust/MIGRACAO.md.
 
+mod acesso;
 mod api;
+mod bloqueios;
+mod criar_usuario;
+mod emails;
+mod liberacoes;
+mod uteis;
+mod usuarios;
 mod autenticador;
 mod categorias;
 mod editarapp;
@@ -28,6 +35,7 @@ fn App() -> impl IntoView {
                 <Route path=path!("/enrolar-2fa") view=enrolar::Enrolar />
                 <Route path=path!("/e/:id") view=envio::Envio />
                 <Route path=path!("/apps/new") view=criarapp::CriarApp />
+                <Route path=path!("/apps/:id/users") view=usuarios::Usuarios />
                 <Route path=path!("/seguranca") view=seguranca::Seguranca />
                 <Route path=path!("/setup-password") view=senha::DefinirSenha />
             </Routes>

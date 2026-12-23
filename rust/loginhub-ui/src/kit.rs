@@ -125,17 +125,85 @@ pub fn ler_logo(input: web_sys::HtmlInputElement, max: u32, ao_pronto: impl Fn(R
 
 /// Folha (janela por cima da tela): título, conteúdo e fechar. `ao_fechar` roda no "×", no fundo escurecido e no Esc.
 #[component]
-pub fn Folha(titulo: String, #[prop(optional)] subtitulo: Option<String>, ao_fechar: Callback<()>, children: Children) -> impl IntoView {
-    let aria = titulo.clone();
+pub fn Folha(#[prop(into)] titulo: Signal<String>, #[prop(optional)] subtitulo: Option<String>, ao_fechar: Callback<()>, children: Children) -> impl IntoView {
+    let aria = titulo.get_untracked();
     view! {
         <div class="veu" on:click=move |_| ao_fechar.run(())>
             <div class="folha" role="dialog" aria-label=aria on:click=|ev| ev.stop_propagation()>
                 <div class="folha-topo">
-                    <div><h2>{titulo}</h2>{subtitulo.map(|s| view! { <p class="peq">{s}</p> })}</div>
+                    <div><h2>{move || titulo.get()}</h2>{subtitulo.map(|s| view! { <p class="peq">{s}</p> })}</div>
                     <button type="button" class="mini sec" aria-label="Fechar" on:click=move |_| ao_fechar.run(())>"×"</button>
                 </div>
                 {children()}
             </div>
         </div>
     }
+}
+
+/// Janela de confirmação (ou de aviso, com `cancelar=false`): título, mensagem e, opcionalmente, um destaque (nome da pessoa, e-mail…).
+#[component]
+pub fn Confirmar(
+    titulo: String,
+    mensagem: String,
+    #[prop(optional)] destaque: Option<String>,
+    confirmar: &'static str,
+    #[prop(default = true)] perigo: bool,
+    #[prop(default = true)] cancelar: bool,
+    #[prop(optional)] ocupado: Option<RwSignal<bool>>,
+    ao_confirmar: Callback<()>,
+    ao_fechar: Callback<()>,
+) -> impl IntoView {
+    let aria = titulo.clone();
+    view! {
+        <div class="veu veu-alto" on:click=move |_| ao_fechar.run(())>
+            <div class="cartao dialogo" role="alertdialog" aria-label=aria on:click=|ev| ev.stop_propagation()>
+                <h2>{titulo}</h2>
+                <p class="sub texto-quebra">{mensagem}</p>
+                {destaque.map(|d| view! { <p class="destaque">{d}</p> })}
+                <button type="button" id="dialogo-ok" class=if perigo { "perigo" } else { "" } disabled=move || ocupado.is_some_and(|o| o.get()) on:click=move |_| ao_confirmar.run(())>{confirmar}</button>
+                {cancelar.then(|| view! { <button type="button" class="sec" id="dialogo-cancelar" on:click=move |_| ao_fechar.run(())>"Cancelar"</button> })}
+            </div>
+        </div>
+    }
+}
+
+/// Lê a imagem escolhida e devolve um quadrado de 160 px (recorte central) em WebP, ou JPEG se o navegador não gerar WebP.
+pub fn quadrado(input: web_sys::HtmlInputElement, ao_pronto: impl Fn(Result<String, String>) + Clone + 'static) {
+    const LADO: u32 = 160;
+    let Some(arquivo) = input.files().and_then(|f| f.get(0)) else { return };
+    input.set_value("");
+    if !arquivo.type_().starts_with("image/") {
+        return ao_pronto(Err("Escolha um arquivo de imagem (JPG, PNG ou WebP).".into()));
+    }
+    let Ok(leitor) = web_sys::FileReader::new() else { return };
+    let l2 = leitor.clone();
+    let cb = ao_pronto.clone();
+    let fim = Closure::once_into_js(move || {
+        let url = l2.result().ok().and_then(|r| r.as_string()).unwrap_or_default();
+        let img = web_sys::HtmlImageElement::new().unwrap();
+        let i2 = img.clone();
+        let cb2 = cb.clone();
+        let carregou = Closure::once_into_js(move || {
+            let (w, h) = (i2.natural_width() as f64, i2.natural_height() as f64);
+            let lado = w.min(h);
+            let doc = web_sys::window().unwrap().document().unwrap();
+            let canvas: web_sys::HtmlCanvasElement = doc.create_element("canvas").unwrap().unchecked_into();
+            canvas.set_width(LADO);
+            canvas.set_height(LADO);
+            let ctx = canvas.get_context("2d").ok().flatten().and_then(|c| c.dyn_into::<web_sys::CanvasRenderingContext2d>().ok());
+            let desenhou = ctx.is_some_and(|c| c.draw_image_with_html_image_element_and_sw_and_sh_and_dx_and_dy_and_dw_and_dh(&i2, (w - lado) / 2.0, (h - lado) / 2.0, lado, lado, 0.0, 0.0, LADO as f64, LADO as f64).is_ok());
+            if !desenhou {
+                return cb2(Err("Não foi possível processar a imagem neste navegador.".into()));
+            }
+            let webp = canvas.to_data_url_with_type_and_encoder_options("image/webp", &wasm_bindgen::JsValue::from_f64(0.8)).unwrap_or_default();
+            cb2(if webp.starts_with("data:image/webp") { Ok(webp) } else { canvas.to_data_url_with_type_and_encoder_options("image/jpeg", &wasm_bindgen::JsValue::from_f64(0.8)).map_err(|_| "Não foi possível processar a imagem.".to_string()) });
+        });
+        let cb3 = cb.clone();
+        let erro = Closure::once_into_js(move || cb3(Err("Arquivo de imagem inválido ou corrompido.".into())));
+        img.set_onload(Some(carregou.unchecked_ref()));
+        img.set_onerror(Some(erro.unchecked_ref()));
+        img.set_src(&url);
+    });
+    leitor.set_onload(Some(fim.unchecked_ref()));
+    let _ = leitor.read_as_data_url(&arquivo);
 }
