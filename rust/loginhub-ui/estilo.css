@@ -35,3 +35,6 @@ input.codigo { text-align: center; font-family: ui-monospace, monospace; font-si
 .aviso { background: rgba(234, 179, 8, .15); border-radius: 10px; padding: 10px; margin: 0; font-size: 13px; }
 a.botao { display: block; text-align: center; text-decoration: none; background: var(--acento, #2563eb); color: #fff; padding: 12px; border-radius: 10px; font-weight: 600; margin-top: 12px; }
 .rodape { margin-top: 20px; border-top: 1px solid var(--borda); padding-top: 16px; }
+button.perigo { background: var(--erro); }
+.ok { color: #16a34a; font-size: 13px; margin-top: 12px; text-align: center; }
+form { display: grid; gap: 10px; }

@@ -21,3 +21,8 @@ trocada no fim, com backup e o "pode" explícito do dono.
 | 10 | Troca. **Feita em 22/12/2026, com o "pode" do dono**: backup (`/mnt/nvme2tb/backups/loginhub-pre-rust-*`: banco, `.env`, 2fa-operador e a imagem antiga) e tag git `pre-troca-rust`; o contêiner Rust assumiu `server_loginhub_backend` (a rota 7 da Cloudflare e os apps que chamam o hub pela rede não mudaram); saíram o backend Node e o vigia dos pacotes; o backend TypeScript (`apps/api`, `packages/services`, `middlewares` e `database`) foi apagado do repositório. Os roteiros de `paridade/` ficam como histórico: dependiam do contêiner Node, que não existe mais | feito |
 
 Paridade: `~/sh/loginhub-api-rs-*.sh` (Node na 3005 × Rust na 3007, mesmo banco).
+
+
+### Tela em Rust — andamento (23/12/2026)
+
+Portadas e testadas no Chrome: entrada com 2º fator, lista de apps do admin, definir senha do convite (`/setup-password`), enrolar 2FA (`/enrolar-2fa`, QR em SVG desenhado no navegador, códigos de recuperação) e Segurança (`/seguranca`). Testes: `rust/paridade/ui-rs.ts`, `ui-rs-convite.ts` (convite de ponta a ponta com TOTP calculado no teste) e `ui-rs-paginas.ts`. Faltam, na ordem: CriarApp, Envio, MeuCofre, CofreEntrada, AppVendas, Dashboard, AppUsers, Cofre (cripto via loginhub-core em WASM) e a página de venda (`lp/`). Só depois disso a Vue, `packages/schema`, `packages/api-client` e `lp/` em Vue saem.

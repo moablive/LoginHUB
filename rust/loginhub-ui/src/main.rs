@@ -7,6 +7,7 @@ mod enrolar;
 mod login;
 mod painel;
 mod senha;
+mod seguranca;
 mod sessao;
 
 use leptos::prelude::*;
@@ -20,6 +21,7 @@ fn App() -> impl IntoView {
                 <Route path=path!("/") view=painel::Painel />
                 <Route path=path!("/login") view=login::Login />
                 <Route path=path!("/enrolar-2fa") view=enrolar::Enrolar />
+                <Route path=path!("/seguranca") view=seguranca::Seguranca />
                 <Route path=path!("/setup-password") view=senha::DefinirSenha />
             </Routes>
         </Router>

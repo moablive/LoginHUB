@@ -6,7 +6,7 @@ use leptos::{prelude::*, task::spawn_local};
 use serde_json::{json, Value};
 
 /// O QR é desenhado aqui, no navegador, em SVG: a chave nunca viaja por e-mail nem por imagem de terceiros.
-fn qr_svg(uri: &str) -> String {
+pub fn qr_svg(uri: &str) -> String {
     qrcode::QrCode::new(uri.as_bytes())
         .map(|c| c.render::<qrcode::render::svg::Color>().min_dimensions(220, 220).quiet_zone(true).build())
         .unwrap_or_default()
