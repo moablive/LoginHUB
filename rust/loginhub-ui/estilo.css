@@ -449,3 +449,9 @@ button.nav-ordenar[aria-pressed="true"] { background: var(--azul); color: #fff; 
 button.nav-ordenar[aria-pressed="true"]:hover:not(:disabled) { background: var(--azul-h); }
 button.nav-ordenar:focus-visible { outline: 2px solid var(--azul); outline-offset: 2px; }
 .chip-ordem { opacity: 1; font-size: 11px; }
+/* Modo ordenar: as duas setas lado a lado (antes ficavam uma sobre a outra e só a de cima recebia o clique); a contagem some para dar lugar a elas */
+.ordem-botoes { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); display: flex; gap: 4px; z-index: 2; }
+.ordem-botoes .chip-editar, .ordem-botoes .chip-ordem { position: static; transform: none; opacity: 1; margin: 0; min-height: 0; width: 28px; height: 28px; background: var(--sup2); border: 1px solid var(--borda-forte); color: var(--texto); font-size: 12px; }
+.ordem-botoes .chip-editar:hover:not(:disabled) { background: var(--azul-sub); color: var(--azul-txt); }
+.nav.ordenando .chip .contagem { visibility: hidden; }
+.nav.ordenando .chip { padding-right: 76px; }

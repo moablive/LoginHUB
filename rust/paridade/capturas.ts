@@ -119,6 +119,7 @@ await b.esperar(`[...document.querySelectorAll('#cofre-itens .item-botao')].some
 confere('itens criados', (await b.js(`document.querySelectorAll('#cofre-itens .item-botao').length`)) === 9, await b.js('document.body.innerText'));
 
 await todas('cofre-lista');
+await tamanho(1440, 900, false); await tema(false); await clica('cofres-ordenar'); await foto('cofre-ordenar-desktop-claro'); await clica('cofres-ordenar');
 // detalhe do item com 2FA ao vivo
 await clicaTexto('#cofre-itens .item-botao', 'GitHub');
 await b.esperar(`!!document.querySelector('.detalhe')`);

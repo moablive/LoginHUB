@@ -568,7 +568,7 @@ pub fn CofrePagina(modo: Modo, #[prop(optional)] ao_sair: Option<Callback<()>>) 
                 <aside class="cofre-lateral" aria-label="Menu do cofre">
                     <div class="marca-lateral"><img class="marca-img" src="/favicon.svg" alt="" /><div><span>"Cofre"</span>
                         <small class="peq">{move || if c.offline.get() { format!("Sem internet · cópia de {}", quando_sincronizou()) } else if !quando_sincronizou().is_empty() { format!("Sincronizado {}", quando_sincronizou()) } else { String::new() }}</small></div></div>
-                    <nav class="nav" aria-label="Cofres e categorias">
+                    <nav class=move || if ordenando.get() { "nav ordenando" } else { "nav" } aria-label="Cofres e categorias">
                         <div class="nav-titulo-linha"><p class="nav-titulo">"Cofres"</p>
                             <button type="button" class="nav-ordenar" id="cofres-ordenar" aria-pressed=move || ordenando.get().to_string() aria-label=move || if ordenando.get() { "Concluir a ordem dos cofres" } else { "Ordenar os cofres" } title=move || if ordenando.get() { "Concluir" } else { "Ordenar os cofres" } disabled=move || c.offline.get() on:click=move |_| ordenando.update(|o| *o = !*o)>{move || if ordenando.get() { view! { <span>"Concluir"</span> }.into_any() } else { view! { {icone("ordenar")}<span>"Ordenar"</span> }.into_any() }}</button></div>
                         <Show when=move || erro_ordem.get().is_some()><p class="erro" role="alert">{move || erro_ordem.get().unwrap_or_default()}</p></Show>
@@ -593,9 +593,9 @@ pub fn CofrePagina(modo: Modo, #[prop(optional)] ao_sair: Option<Callback<()>>) 
                                 {seta}
                                 <button type="button" class=move || if cofre_atual.get().as_deref() == Some(&id2) { "chip ativo" } else { "chip" } style=format!("--c:{cor}") on:click=move |_| { cofre_atual.set(Some(id3.clone())); menu.set(false); }>
                                 <span class="ico-cofre" aria-hidden="true">{icone_vista}</span><span class="chip-nome">{nome}</span>{compart.then(|| view! { <span class="selo azul">{papel.clone()}</span> })}<span class="contagem">{n}</span></button>
-                                {(!compart && ordenando.get()).then(|| { let (u, d) = (id_ord.clone(), id_ord.clone()); view! {
+                                {(!compart && ordenando.get()).then(|| { let (u, d) = (id_ord.clone(), id_ord.clone()); view! { <span class="ordem-botoes">
                                     <button type="button" class="chip-editar chip-ordem" aria-label="Subir" title="Subir" on:click=move |_| { let u = u.clone(); rodar(ocupado_ordem, erro_ordem, "Não foi possível reordenar.", async move { c.mover_cofre(&u, -1).await }) }>"▲"</button>
-                                    <button type="button" class="chip-editar chip-ordem" aria-label="Descer" title="Descer" on:click=move |_| { let d = d.clone(); rodar(ocupado_ordem, erro_ordem, "Não foi possível reordenar.", async move { c.mover_cofre(&d, 1).await }) }>"▼"</button> } })}
+                                    <button type="button" class="chip-editar chip-ordem" aria-label="Descer" title="Descer" on:click=move |_| { let d = d.clone(); rodar(ocupado_ordem, erro_ordem, "Não foi possível reordenar.", async move { c.mover_cofre(&d, 1).await }) }>"▼"</button></span> } })}
                                 {(!compart && !ordenando.get()).then(|| view! { <button type="button" class="chip-editar" title="Editar o cofre: nome, ícone, cor, imagem ou cofre pai" aria-label="Editar o cofre" disabled=move || c.offline.get() on:click=move |_| editor_cofre.set(Some(Some(id4.clone())))>{icone("editar")}</button> })}
                                 {(!compart && nivel == 0 && !ordenando.get()).then(|| view! { <button type="button" class="chip-editar chip-sub" title="Novo sub-cofre dentro deste" aria-label="Novo sub-cofre" disabled=move || c.offline.get() on:click=move |_| { pai_novo.set(Some(id_sub.clone())); editor_cofre.set(Some(None)); }>{icone("mais")}</button> })}
                             </div> }
