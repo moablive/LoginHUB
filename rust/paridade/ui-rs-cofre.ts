@@ -186,6 +186,21 @@ confere('editar o item grava a mudança', await b.esperar(`[...document.querySel
 // ---- busca
 await b.preencher('cofre-busca', 'github');
 confere('a busca filtra a lista', await b.esperar(`document.querySelectorAll('#cofre-itens .item-linha').length === 1`), await texto());
+
+// Imagem do cofre por URL: o lápis do cofre na barra lateral abre o editor; a imagem (do próprio host, sem CORS a liberar) vira o ícone.
+await b.js(`document.querySelector('.chip-editar')?.click()`);
+confere('o lápis do cofre abre o editor do cofre', await existe('cf-url-imagem'), await texto());
+await b.preencher('cf-url-imagem', `${ORIGEM}/favicon.svg`);
+await clica('cf-usar-url');
+confere('a URL vira a imagem do cofre (prévia no editor)', await b.esperar(`!!document.querySelector('.folha img.previa')`), await texto());
+await clica('cf-salvar');
+confere('depois de salvar, a barra lateral mostra a imagem no lugar do emoji', await b.esperar(`!!document.querySelector('.chip-linha .ico-cofre .ico-img')`), await b.js(`document.querySelector('.cofre-lateral')?.innerHTML.slice(0, 300)`));
+await b.js(`document.querySelector('.chip-editar')?.click()`);
+await existe('cf-url-imagem');
+await b.preencher('cf-url-imagem', 'isto-nao-e-url');
+await clica('cf-usar-url');
+confere('URL inválida mostra a mensagem', await tem('começando com https://'), await texto());
+await b.js(`document.querySelector('.folha-topo button')?.click()`);
 await b.preencher('cofre-busca', '');
 
 // ---- cartão

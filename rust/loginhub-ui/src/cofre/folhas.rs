@@ -27,6 +27,7 @@ pub fn EditorDeCofre(id: Option<String>, ao_fechar: Callback<()>, ao_apagado: Ca
     let icone = RwSignal::new(atual.as_ref().and_then(|x| x.icone.clone()).unwrap_or_else(|| "carteira".into()));
     let cor = RwSignal::new(atual.as_ref().and_then(|x| x.cor.clone()).unwrap_or_else(|| "roxo".into()));
     let imagem = RwSignal::new(atual.as_ref().and_then(|x| x.imagem.clone()));
+    let url_imagem = RwSignal::new(String::new());
     let tinha_imagem = imagem.get_untracked().is_some();
     let erro = RwSignal::new(None::<String>);
     let ocupado = RwSignal::new(false);
@@ -68,6 +69,12 @@ pub fn EditorDeCofre(id: Option<String>, ao_fechar: Callback<()>, ao_apagado: Ca
             <div class="foto-edicao">{move || imagem.get().map(|i| view! { <img class="previa" src=i alt="" /> })}
                 <input type="file" accept="image/png,image/jpeg,image/webp" on:change=move |ev| { let input: web_sys::HtmlInputElement = event_target(&ev); crate::kit::quadrado(input, move |r| match r { Ok(u) => { imagem.set(Some(u)); erro.set(None) } Err(m) => erro.set(Some(m)) }); } />
                 <Show when=move || imagem.get().is_some()><button type="button" class="mini sec" on:click=move |_| imagem.set(None)>"Tirar"</button></Show></div>
+            <label for="cf-url-imagem">"…ou o endereço de uma imagem (URL)"</label>
+            <div class="linha-form">
+                <input id="cf-url-imagem" type="url" placeholder="https://exemplo.com/logo.png" prop:value=move || url_imagem.get() on:input=move |ev| url_imagem.set(event_target_value(&ev)) />
+                <button type="button" class="mini sec" id="cf-usar-url" on:click=move |_| crate::kit::quadrado_da_url(&url_imagem.get_untracked(), move |r| match r { Ok(u) => { imagem.set(Some(u)); erro.set(None); url_imagem.set(String::new()) } Err(m) => erro.set(Some(m)) })>"Usar"</button>
+            </div>
+            <p class="peq">"A imagem é baixada aqui no navegador, reduzida e guardada cifrada no cofre — o endereço não é guardado."</p>
             <Show when=move || erro.get().is_some()><p class="erro" role="alert">{move || erro.get().unwrap_or_default()}</p></Show>
             <button type="button" id="cf-salvar" disabled=move || ocupado.get() on:click=salvar>"Salvar"</button>
             {(!novo).then(|| view! {

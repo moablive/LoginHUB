@@ -382,3 +382,11 @@ input[type=file] { padding: 6px; min-height: 42px; background: var(--sup2); }
 input[type=file]::file-selector-button { margin-right: 10px; padding: 6px 12px; border: 1px solid var(--borda-forte); border-radius: 6px; background: var(--sup); color: var(--texto); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .selo-icone { width: 56px; height: 56px; margin: 0 auto 8px; border-radius: 16px; display: grid; place-items: center; background: var(--azul-sub); color: var(--azul-txt); }
 .selo-icone .ic { width: 28px; height: 28px; }
+.chip-linha { position: relative; display: flex; align-items: center; }
+.chip-linha .chip { flex: 1; min-width: 0; }
+.chip-editar { position: absolute; right: 34px; top: 50%; transform: translateY(-50%); width: 28px; height: 28px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--texto2, #64748b); display: grid; place-items: center; opacity: 0; cursor: pointer; }
+.chip-linha:hover .chip-editar, .chip-editar:focus-visible { opacity: 1; background: color-mix(in srgb, var(--c, #7c3aed) 14%, var(--sup, #fff)); }
+.chip-editar .ic { width: 15px; height: 15px; }
+@media (hover: none) { .chip-editar { opacity: .75; } }
+.ico-cofre .ico-img { width: 100%; height: 100%; object-fit: cover; border-radius: 6px; display: block; }
+.ico-cofre:has(.ico-img) { padding: 0; overflow: hidden; background: transparent; }

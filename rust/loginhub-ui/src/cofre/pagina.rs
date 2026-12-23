@@ -215,7 +215,7 @@ pub fn CofrePagina(modo: Modo, #[prop(optional)] ao_sair: Option<Callback<()>>) 
     let trancar = move |_| { c.trancar(); usar_kit.set(false); revelados.set(vec![]); selecionado.set(None); mostrar_mais.set(false); };
 
     // ----- lista
-    let todos_cofres = move || c.aberto.with(|a| a.cofres.iter().map(|x| (x.id.clone(), x.nome.clone(), x.icone.clone(), x.cor.clone(), "dono".to_string())).chain(a.compartilhados.iter().map(|x| (x.base.id.clone(), x.base.nome.clone(), x.base.icone.clone(), x.base.cor.clone(), x.papel.clone()))).collect::<Vec<_>>());
+    let todos_cofres = move || c.aberto.with(|a| a.cofres.iter().map(|x| (x.id.clone(), x.nome.clone(), x.icone.clone(), x.cor.clone(), "dono".to_string(), x.imagem.clone())).chain(a.compartilhados.iter().map(|x| (x.base.id.clone(), x.base.nome.clone(), x.base.icone.clone(), x.base.cor.clone(), x.papel.clone(), x.base.imagem.clone()))).collect::<Vec<_>>());
     let visiveis = move || {
         let termo = busca.get().trim().to_lowercase();
         let atual = cofre_atual.get();
@@ -530,14 +530,19 @@ pub fn CofrePagina(modo: Modo, #[prop(optional)] ao_sair: Option<Callback<()>>) 
                         <small class="peq">{move || if c.offline.get() { format!("Sem internet · cópia de {}", quando_sincronizou()) } else if !quando_sincronizou().is_empty() { format!("Sincronizado {}", quando_sincronizou()) } else { String::new() }}</small></div></div>
                     <nav class="nav" aria-label="Cofres e categorias">
                         <p class="nav-titulo">"Cofres"</p>
-                        {move || todos_cofres().into_iter().map(|(id, nome, icone_c, cor, papel)| {
+                        {move || todos_cofres().into_iter().map(|(id, nome, icone_c, cor, papel, imagem_c)| {
                             let id2 = id.clone();
                             let id3 = id.clone();
+                            let id4 = id.clone();
                             let n = c.aberto.with(|a| a.itens.iter().filter(|i| i.cofre_id == id).count());
                             let compart = papel != "dono";
+                            let icone_vista = match imagem_c { Some(i) => view! { <img class="ico-img" src=i alt="" /> }.into_any(), None => view! { {emoji_do_cofre(icone_c.as_deref())} }.into_any() };
                             let cor = cor_do_cofre(cor.as_deref());
-                            view! { <button type="button" class=move || if cofre_atual.get().as_deref() == Some(&id2) { "chip ativo" } else { "chip" } style=format!("--c:{cor}") on:click=move |_| { cofre_atual.set(Some(id3.clone())); menu.set(false); }>
-                                <span class="ico-cofre" aria-hidden="true">{emoji_do_cofre(icone_c.as_deref())}</span><span class="chip-nome">{nome}</span>{compart.then(|| view! { <span class="selo azul">{papel.clone()}</span> })}<span class="contagem">{n}</span></button> }
+                            view! { <div class="chip-linha" style=format!("--c:{cor}")>
+                                <button type="button" class=move || if cofre_atual.get().as_deref() == Some(&id2) { "chip ativo" } else { "chip" } style=format!("--c:{cor}") on:click=move |_| { cofre_atual.set(Some(id3.clone())); menu.set(false); }>
+                                <span class="ico-cofre" aria-hidden="true">{icone_vista}</span><span class="chip-nome">{nome}</span>{compart.then(|| view! { <span class="selo azul">{papel.clone()}</span> })}<span class="contagem">{n}</span></button>
+                                {(!compart).then(|| view! { <button type="button" class="chip-editar" title="Editar o cofre: nome, ícone, cor ou imagem" aria-label="Editar o cofre" disabled=move || c.offline.get() on:click=move |_| editor_cofre.set(Some(Some(id4.clone())))>{icone("editar")}</button> })}
+                            </div> }
                         }).collect_view()}
                         <button type="button" class="chip novo" id="novo-cofre" disabled=move || c.offline.get() on:click=move |_| editor_cofre.set(Some(None))><span class="ico-cofre" aria-hidden="true">{icone("mais")}</span><span class="chip-nome">"+ Novo cofre"</span></button>
                         <p class="nav-titulo">"Categorias"</p>
