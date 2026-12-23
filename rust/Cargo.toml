@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["loginhub-core", "loginhub-store", "loginhub-sync", "loginhub-api", "hub-pass", "loginhub-ui"]
+members = ["loginhub-core", "loginhub-store", "loginhub-sync", "loginhub-api", "hub-pass", "loginhub-ui", "loginhub-lp"]
 
 [workspace.package]
 version = "0.1.0"

@@ -8,6 +8,9 @@ COPY loginhub-store loginhub-store
 COPY loginhub-sync loginhub-sync
 COPY loginhub-api loginhub-api
 COPY hub-pass hub-pass
+# Membros do workspace que a API não usa, mas o Cargo precisa achar os manifestos.
+COPY loginhub-ui loginhub-ui
+COPY loginhub-lp loginhub-lp
 RUN cargo build --release -p loginhub-api
 
 FROM alpine:3.22

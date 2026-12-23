@@ -49,6 +49,24 @@ services:
       - "127.0.0.1:3018:80"
     environment:
       - API_UPSTREAM=http://loginhub_teste_api:3000
+      - LP_UPSTREAM=http://loginhub_teste_lp:80
+    networks:
+      - awl_network
+
+  lh-teste-lp:
+    build:
+      context: ./rust
+      dockerfile: loginhub-lp/Dockerfile
+    image: loginhub-lp-rs
+    container_name: loginhub_teste_lp
+    restart: "no"
+    labels:
+      awl.camada: "front"
+      awl.tecnologia: "rust"
+      awl.cloudflare: "nao"
+      awl.painel: "ignorar"
+    ports:
+      - "127.0.0.1:3019:80"
     networks:
       - awl_network
 
