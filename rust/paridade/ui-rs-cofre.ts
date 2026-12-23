@@ -201,6 +201,32 @@ await b.preencher('cf-url-imagem', 'isto-nao-e-url');
 await clica('cf-usar-url');
 confere('URL inválida mostra a mensagem', await tem('começando com https://'), await texto());
 await b.js(`document.querySelector('.folha-topo button')?.click()`);
+
+// Menus soltos: o botão fica marcado enquanto aberto; fecham ao clicar fora, com Esc, ao escolher e ao abrir o outro menu.
+const menuAberto = `!!document.querySelector('.mais-menu')`;
+await clica('cofre-mais');
+confere('Configurações abre o menu e o botão fica marcado', await b.esperar(menuAberto) && (await b.js(`document.getElementById('cofre-mais').getAttribute('aria-expanded')`)) === 'true', await texto());
+await b.js(`document.querySelector('.cofre-lista, #cofre-itens')?.click()`);
+confere('clicar fora fecha o menu e desmarca o botão', await b.esperar(`!${menuAberto} && document.getElementById('cofre-mais').getAttribute('aria-expanded') === 'false'`), await texto());
+await clica('cofre-mais');
+await b.esperar(menuAberto);
+await b.cmd('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+confere('Esc fecha o menu', await b.esperar(`!${menuAberto}`), await texto());
+await clica('cofre-mais');
+await b.esperar(menuAberto);
+await clica('cofre-mais');
+confere('clicar de novo no mesmo botão também fecha', await b.esperar(`!${menuAberto}`), await texto());
+await clica('cofre-mais');
+await b.esperar(menuAberto);
+await clica('novo-item');
+confere('abrir + Novo item fecha o menu de Configurações', await b.esperar(`!${menuAberto} && !!document.querySelector('.menu-flutuante')`), await texto());
+await b.js(`document.querySelector('.cofre-lista, #cofre-itens')?.click()`);
+confere('clicar fora fecha também o menu de novo item', await b.esperar(`!document.querySelector('.menu-flutuante')`), await texto());
+await clica('cofre-mais');
+await b.esperar(menuAberto);
+await clica('mais-senha');
+confere('escolher uma opção fecha o menu e abre a folha', await b.esperar(`!${menuAberto} && !!document.querySelector('.folha')`), await texto());
+await b.js(`document.querySelector('.folha-topo button')?.click()`);
 await b.preencher('cofre-busca', '');
 
 // ---- cartão

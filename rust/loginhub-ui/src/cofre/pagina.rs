@@ -137,6 +137,22 @@ pub fn CofrePagina(modo: Modo, #[prop(optional)] ao_sair: Option<Callback<()>>) 
     Effect::new(move |_| { let f = favoritos.get(); let _ = LocalStorage::set(CHAVE_FAVORITOS, f); });
     let alternar_favorito = move |id: String| favoritos.update(|f| { if let Some(p) = f.iter().position(|x| *x == id) { f.remove(p); } else { f.push(id); } });
     let novo_menu = RwSignal::new(false);
+    // Menus soltos (Configurações e + Novo item): fecham sozinhos ao clicar fora, ao escolher uma opção e com Esc. O botão que abriu o menu
+    // fica marcado (aria-expanded) até o menu fechar; clicar nele de novo também fecha.
+    window_event_listener(leptos::ev::click, move |ev| {
+        use wasm_bindgen::JsCast;
+        let dentro = ev.target().and_then(|t| t.dyn_into::<web_sys::Element>().ok()).is_some_and(|e| e.closest("[aria-haspopup], .mais-menu, .menu-flutuante").ok().flatten().is_some());
+        if !dentro {
+            mostrar_mais.set(false);
+            novo_menu.set(false);
+        }
+    });
+    window_event_listener(leptos::ev::keydown, move |ev| {
+        if ev.key() == "Escape" {
+            mostrar_mais.set(false);
+            novo_menu.set(false);
+        }
+    });
     let presenca_ate = RwSignal::new(0.0_f64);
     let presenca_pedida = RwSignal::new(None::<Callback<()>>);
     let aprovar_codigo = web_sys::window().and_then(|w| w.location().search().ok()).and_then(|s| s.trim_start_matches('?').split('&').find_map(|p| p.strip_prefix("aprovar=").map(String::from))).unwrap_or_default();
@@ -555,7 +571,7 @@ pub fn CofrePagina(modo: Modo, #[prop(optional)] ao_sair: Option<Callback<()>>) 
                     </nav>
                     <div class="nav nav-rodape">
                         <button type="button" class="nav-item" id="mais-aparelhos-lateral" on:click=move |_| { menu.set(false); mostrar_aparelhos.set(true); }>{icone("aparelho")}<span>"Aparelhos (hub-pass)"</span></button>
-                        <button type="button" class="nav-item" id="cofre-mais" aria-haspopup="menu" aria-expanded=move || mostrar_mais.get().to_string() on:click=move |_| mostrar_mais.update(|m| *m = !*m)>{icone("config")}<span>"Configurações"</span></button>
+                        <button type="button" class="nav-item" id="cofre-mais" aria-haspopup="menu" aria-expanded=move || mostrar_mais.get().to_string() on:click=move |_| { novo_menu.set(false); mostrar_mais.update(|m| *m = !*m) }>{icone("config")}<span>"Configurações"</span></button>
                         <button type="button" class="nav-item" disabled=move || c.sincronizando.get() on:click=move |_| { spawn_local(async move { if let Err(e) = c.sincronizar().await { erro.set(Some(mensagem_de(&e, "Não foi possível sincronizar agora."))); } }); }>{icone("sinc")}<span>{move || if c.sincronizando.get() { "Sincronizando…" } else { "Sincronizar" }}</span></button>
                         {(modo == Modo::Painel).then(|| view! { <a class="nav-item" href="/dashboard">{icone("voltar")}<span>"Painel"</span></a> })}
                         <button type="button" class="nav-item nav-trancar" id="cofre-trancar" on:click=trancar>{icone("cofre")}<span>"Trancar"</span></button>
@@ -582,7 +598,7 @@ pub fn CofrePagina(modo: Modo, #[prop(optional)] ao_sair: Option<Callback<()>>) 
                             <input class="busca" id="cofre-busca" type="search" placeholder="Buscar itens" aria-label="Buscar itens" aria-keyshortcuts="/" prop:value=move || busca.get() on:input=move |ev| busca.set(event_target_value(&ev)) />
                             <kbd class="atalho" aria-hidden="true">"/"</kbd></div>
                         <div class="menu-novo">
-                            <button type="button" id="novo-item" aria-haspopup="menu" disabled=move || c.offline.get() on:click=move |_| novo_menu.update(|m| *m = !*m)>"+ Novo item"</button>
+                            <button type="button" id="novo-item" aria-haspopup="menu" aria-expanded=move || novo_menu.get().to_string() disabled=move || c.offline.get() on:click=move |_| { mostrar_mais.set(false); novo_menu.update(|m| *m = !*m) }>"+ Novo item"</button>
                             <Show when=move || novo_menu.get()><div class="menu-flutuante" role="menu">
                                 <button type="button" class="item-botao" id="novo-login" on:click=move |_| novo_item("login")>{icone("login")}"Login"</button>
                                 <button type="button" class="item-botao" id="novo-cartao" on:click=move |_| novo_item("cartao")>{icone("cartao")}"Cartão"</button>

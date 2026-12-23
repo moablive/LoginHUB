@@ -390,3 +390,6 @@ input[type=file]::file-selector-button { margin-right: 10px; padding: 6px 12px; 
 @media (hover: none) { .chip-editar { opacity: .75; } }
 .ico-cofre .ico-img { width: 100%; height: 100%; object-fit: cover; border-radius: 6px; display: block; }
 .ico-cofre:has(.ico-img) { padding: 0; overflow: hidden; background: transparent; }
+/* Botão que abriu um menu fica marcado enquanto o menu está aberto. */
+[aria-haspopup][aria-expanded="true"] { background: color-mix(in srgb, #0572ec 14%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, #0572ec 55%, transparent); color: #0572ec; }
+button#novo-item[aria-expanded="true"] { background: #0561c9; color: #fff; box-shadow: none; }
