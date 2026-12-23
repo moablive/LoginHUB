@@ -74,8 +74,8 @@ docker compose version >/dev/null 2>&1 || { err "'docker compose' (v2) não disp
 
 # --- Serviços Disponíveis ----------------------------------------------------
 # No LoginHUB temos serviços definidos no docker-compose.yml raiz.
-# 'packages' vem primeiro: api e ui dependem do healthcheck dele (depends_on).
-ALL_SERVICES=("login-hub-packages" "login-hub-api" "login-hub-ui")
+# Desde 22/12/2026 a API é o contêiner Rust e não há mais o vigia dos pacotes.
+ALL_SERVICES=("login-hub-api" "login-hub-ui")
 
 if [[ $JUST_LIST -eq 1 ]]; then
   log "Serviços disponíveis em ${C_BOLD}$ROOT_DIR${C_RESET}:"
