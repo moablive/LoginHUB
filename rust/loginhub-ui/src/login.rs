@@ -1,6 +1,6 @@
 //! Tela de entrada: e-mail e senha (ou a chave master) e, quando a conta pede, o código do segundo fator.
 
-use crate::{api, sessao};
+use crate::{api, sessao, webauthn};
 use leptos::{ev::SubmitEvent, prelude::*, task::spawn_local};
 use leptos_router::{hooks::use_navigate, NavigateOptions};
 use serde_json::{json, Value};
@@ -34,6 +34,41 @@ pub fn Login() -> impl IntoView {
     let erro = RwSignal::new(None::<String>);
     let ocupado = RwSignal::new(false);
     let navegar = use_navigate();
+    // Entrada do master pela digital (passkey do aparelho): o botão só aparece se o hub tem digital cadastrada e o navegador sabe usá-la.
+    let digital_ok = RwSignal::new(false);
+    if webauthn::suportado() {
+        spawn_local(async move {
+            if let Ok((200, v)) = api::get("/auth/master-passkey/disponivel", None).await {
+                digital_ok.set(v.get("disponivel") == Some(&Value::Bool(true)));
+            }
+        });
+    }
+    let entrar_digital = {
+        let navegar = navegar.clone();
+        move |_| {
+            ocupado.set(true);
+            erro.set(None);
+            let navegar = navegar.clone();
+            spawn_local(async move {
+                let r: Result<Value, String> = async {
+                    let (s, o) = api::post("/auth/master-passkey/login/opcoes", &json!({}), None).await.map_err(|x| format!("Sem conexão com o servidor ({x})."))?;
+                    if s != 200 { return Err(api::mensagem(&o, "Não foi possível confirmar a digital. Entre com a Master Key.")) }
+                    let resposta = webauthn::assinar(o.get("opcoes").unwrap_or(&Value::Null)).await.map_err(|e| webauthn::mensagem_da_entrada(&e))?;
+                    let (s, v) = api::post("/auth/master-passkey/login/verificar", &json!({ "challengeToken": o.get("challengeToken"), "resposta": resposta }), None).await.map_err(|x| format!("Sem conexão com o servidor ({x})."))?;
+                    if s == 200 { Ok(v) } else { Err(api::mensagem(&v, "Não foi possível confirmar a digital. Entre com a Master Key.")) }
+                }
+                .await;
+                match r {
+                    Ok(v) => match v.get("token").and_then(|t| t.as_str()) {
+                        Some(t) => { sessao::gravar(t); navegar("/", Default::default()); }
+                        None => erro.set(Some("O servidor não devolveu a sessão.".into())),
+                    },
+                    Err(m) => erro.set(Some(m)),
+                }
+                ocupado.set(false);
+            });
+        }
+    };
 
     let enviar = move |ev: SubmitEvent| {
         ev.prevent_default();
@@ -74,6 +109,9 @@ pub fn Login() -> impl IntoView {
                     <input id="senha" type="password" autocomplete="current-password" prop:value=move || senha.get() on:input=move |ev| senha.set(event_target_value(&ev)) />
                 </Show>
                 <button type="submit" disabled=move || ocupado.get()>{move || if ocupado.get() { "Entrando…" } else { "Entrar" }}</button>
+                <Show when=move || digital_ok.get() && desafio.get().is_none()>
+                    <button type="button" class="sec" id="entrar-digital" disabled=move || ocupado.get() on:click=entrar_digital.clone()>"Entrar com a digital (master)"</button>
+                </Show>
                 <Show when=move || erro.get().is_some()>
                     <p class="erro">{move || erro.get().unwrap_or_default()}</p>
                 </Show>

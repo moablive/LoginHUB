@@ -1,7 +1,7 @@
 //! Painel do admin (`/`): os aplicativos do hub agrupados por categoria — busca, ordem, status, exclusão e os atalhos para usuários,
 //! vendas, cofre e novo aplicativo. O master vê tudo; o admin de organização vê só as organizações dele.
 
-use crate::{api, categorias::Categorias, editarapp::EditarApp, sessao};
+use crate::{admins::AdminsOrganizacao, api, categorias::Categorias, digital::DigitalMaster, editarapp::EditarApp, sessao};
 use leptos::{prelude::*, task::spawn_local};
 use leptos_router::{hooks::use_navigate, NavigateOptions};
 use serde_json::{json, Value};
@@ -76,6 +76,11 @@ pub fn Painel() -> impl IntoView {
     let excluir = RwSignal::new(None::<AppLinha>);
     let editar = RwSignal::new(None::<AppLinha>);
     let ver_categorias = RwSignal::new(false);
+    // Admins da organização: `Some(Some(id))` abre presa à organização, `Some(None)` abre sem organização escolhida.
+    let admins_de = RwSignal::new(None::<Option<i64>>);
+    let ver_digital = RwSignal::new(false);
+    let organizacoes = RwSignal::new(Vec::<(i64, String)>::new());
+    let meu_email = RwSignal::new(String::new());
     let ocupado = RwSignal::new(false);
 
     let carregar = {
@@ -98,6 +103,8 @@ pub fn Painel() -> impl IntoView {
                 }
                 if let Ok((200, eu)) = e {
                     master.set(eu.get("master") == Some(&Value::Bool(true)));
+                    organizacoes.set(eu.get("organizacoes").and_then(|o| o.as_array()).map(|o| o.iter().map(|x| (x.get("id").and_then(|i| i.as_i64()).unwrap_or_default(), texto(x, "nome"))).collect()).unwrap_or_default());
+                    meu_email.set(texto(&eu, "email"));
                     let orgs: Vec<String> = eu.get("organizacoes").and_then(|o| o.as_array()).map(|o| o.iter().map(|x| texto(x, "nome")).collect()).unwrap_or_default();
                     quem.set(if master.get_untracked() { String::new() } else { format!("{} · {}", texto(&eu, "nome"), orgs.join(", ")) });
                 }
@@ -178,7 +185,7 @@ pub fn Painel() -> impl IntoView {
                 <div><h1>"Aplicativos"</h1>
                     <p class="peq">{move || if quem.get().is_empty() { "LoginHub · gestão centralizada de aplicativos e infraestrutura".to_string() } else { format!("LoginHub · {}", quem.get()) }}</p></div>
                 <div class="acoes">
-                    <Show when=move || master.get()><button type="button" class="mini sec" id="abrir-categorias" on:click=move |_| ver_categorias.set(true)>"Categorias"</button><a class="botao pequeno" href="/cofre">"Cofre"</a><a class="botao pequeno" href="/apps/new" id="novo-app">"Novo aplicativo"</a></Show>
+                    <Show when=move || master.get()><button type="button" class="mini sec" id="abrir-categorias" on:click=move |_| ver_categorias.set(true)>"Categorias"</button><a class="botao pequeno" href="/cofre">"Cofre"</a><button type="button" class="mini sec" id="abrir-digital" title="Entrar no painel com a digital (Touch ID, Face ID)" on:click=move |_| ver_digital.set(true)>"Digital do master"</button><a class="botao pequeno" href="/apps/new" id="novo-app">"Novo aplicativo"</a></Show>
                     <Show when=move || !master.get()><a class="botao pequeno" href="/seguranca">"Segurança"</a></Show>
                     <button class="perigo mini" on:click=sair>"Sair"</button>
                 </div>
@@ -198,7 +205,7 @@ pub fn Painel() -> impl IntoView {
                 let tem_cat = !categorias.get().is_empty();
                 view! {
                     <section class="grupo">
-                        {tem_cat.then(|| view! { <h2 class="grupo-nome">{nome.clone()}<span class="selo">{total}</span>{id.map(|_| view! { <span class="selo" title="admins da organização">{format!("{admins} admin(s)")}</span> })}</h2> })}
+                        {tem_cat.then(|| view! { <h2 class="grupo-nome">{nome.clone()}<span class="selo">{total}</span>{id.map(|cid| view! { <button type="button" class="mini sec admins-grupo" data-cat=cid.to_string() title="Admins desta organização: convidar e remover" on:click=move |_| admins_de.set(Some(Some(cid)))>"Admins "<span class="selo">{admins}</span></button> })}</h2> })}
                         {lista.is_empty().then(|| view! { <p class="sub esq">"Nenhum aplicativo nesta categoria."</p> })}
                         {lista.into_iter().enumerate().map(|(i, a)| {
                             let a2 = a.clone();
@@ -220,6 +227,7 @@ pub fn Painel() -> impl IntoView {
                                             <button type="button" class="mini" disabled=move || i + 1 == total || ocupado.get() aria-label="Descer" on:click=move |_| mover.run((aid, "baixo"))>"↓"</button>
                                         </Show>
                                         <a class="botao pequeno" href=format!("/apps/{}/users", a.id)>"Usuários"</a>
+                                        {a.categoria.map(|cid| view! { <button type="button" class="mini sec admins-app" title="Admins da organização do app: convidar, resetar senha e tirar" on:click=move |_| admins_de.set(Some(Some(cid)))>"Admins"</button> })}
                                         {(master.get() && APPS_DE_VENDA.contains(&a.id)).then(|| view! { <a class="botao pequeno" href=format!("/apps/{}/vendas", a.id)>"Vendas"</a> })}
                                         {master.get().then(|| { let a4 = a.clone(); view! { <button type="button" class="mini sec" aria-label="Editar" on:click=move |_| editar.set(Some(a4.clone()))>"Editar"</button> } })}
                                         {master.get().then(|| view! { <button type="button" class="mini perigo" aria-label="Excluir" on:click=move |_| excluir.set(Some(a3.clone()))>"Excluir"</button> })}
@@ -240,6 +248,14 @@ pub fn Painel() -> impl IntoView {
             {
                 let token = token.clone();
                 move || ver_categorias.get().then(|| view! { <Categorias token=token.clone() ao_fechar=Callback::new(move |_| { ver_categorias.set(false); carregar.run(()); }) /> })
+            }
+            {
+                let token = token.clone();
+                move || admins_de.get().map(|inicial| view! { <AdminsOrganizacao token=token.clone() organizacoes=organizacoes.get_untracked() inicial=inicial meu_email=meu_email.get_untracked() ao_fechar=Callback::new(move |_| { admins_de.set(None); carregar.run(()); }) /> })
+            }
+            {
+                let token = token.clone();
+                move || ver_digital.get().then(|| view! { <DigitalMaster token=token.clone() ao_fechar=Callback::new(move |_| ver_digital.set(false)) /> })
             }
             <Show when=move || excluir.get().is_some()>
                 <div class="veu"><div class="cartao">
