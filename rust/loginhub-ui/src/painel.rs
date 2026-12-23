@@ -1,7 +1,7 @@
 //! Painel do admin (`/`): os aplicativos do hub agrupados por categoria — busca, ordem, status, exclusão e os atalhos para usuários,
 //! vendas, cofre e novo aplicativo. O master vê tudo; o admin de organização vê só as organizações dele.
 
-use crate::{api, sessao};
+use crate::{api, categorias::Categorias, editarapp::EditarApp, sessao};
 use leptos::{prelude::*, task::spawn_local};
 use leptos_router::{hooks::use_navigate, NavigateOptions};
 use serde_json::{json, Value};
@@ -22,6 +22,7 @@ struct AppLinha {
     categoria: Option<i64>,
     usuarios: i64,
     cadastro: String,
+    bruto: Value,
 }
 
 #[derive(Clone, PartialEq)]
@@ -46,6 +47,7 @@ fn ler_app(v: &Value) -> AppLinha {
         categoria: v.get("categoria_id").and_then(|i| i.as_i64()),
         usuarios: v.get("total_usuarios").and_then(|i| i.as_i64()).unwrap_or(0),
         cadastro: texto(v, "data_cadastro"),
+        bruto: v.clone(),
     }
 }
 
@@ -72,6 +74,8 @@ pub fn Painel() -> impl IntoView {
     let quem = RwSignal::new(String::new());
     let erro = RwSignal::new(None::<String>);
     let excluir = RwSignal::new(None::<AppLinha>);
+    let editar = RwSignal::new(None::<AppLinha>);
+    let ver_categorias = RwSignal::new(false);
     let ocupado = RwSignal::new(false);
 
     let carregar = {
@@ -174,7 +178,7 @@ pub fn Painel() -> impl IntoView {
                 <div><h1>"Aplicativos"</h1>
                     <p class="peq">{move || if quem.get().is_empty() { "LoginHub · gestão centralizada de aplicativos e infraestrutura".to_string() } else { format!("LoginHub · {}", quem.get()) }}</p></div>
                 <div class="acoes">
-                    <Show when=move || master.get()><a class="botao pequeno" href="/cofre">"Cofre"</a><a class="botao pequeno" href="/apps/new" id="novo-app">"Novo aplicativo"</a></Show>
+                    <Show when=move || master.get()><button type="button" class="mini sec" id="abrir-categorias" on:click=move |_| ver_categorias.set(true)>"Categorias"</button><a class="botao pequeno" href="/cofre">"Cofre"</a><a class="botao pequeno" href="/apps/new" id="novo-app">"Novo aplicativo"</a></Show>
                     <Show when=move || !master.get()><a class="botao pequeno" href="/seguranca">"Segurança"</a></Show>
                     <button class="perigo mini" on:click=sair>"Sair"</button>
                 </div>
@@ -217,6 +221,7 @@ pub fn Painel() -> impl IntoView {
                                         </Show>
                                         <a class="botao pequeno" href=format!("/apps/{}/users", a.id)>"Usuários"</a>
                                         {(master.get() && APPS_DE_VENDA.contains(&a.id)).then(|| view! { <a class="botao pequeno" href=format!("/apps/{}/vendas", a.id)>"Vendas"</a> })}
+                                        {master.get().then(|| { let a4 = a.clone(); view! { <button type="button" class="mini sec" aria-label="Editar" on:click=move |_| editar.set(Some(a4.clone()))>"Editar"</button> } })}
                                         {master.get().then(|| view! { <button type="button" class="mini perigo" aria-label="Excluir" on:click=move |_| excluir.set(Some(a3.clone()))>"Excluir"</button> })}
                                     </div>
                                 </div>
@@ -225,6 +230,17 @@ pub fn Painel() -> impl IntoView {
                     </section>
                 }
             }).collect_view()}
+            {
+                let token = token.clone();
+                move || editar.get().map(|a| {
+                    let cats: Vec<(i64, String)> = categorias.get().into_iter().map(|c| (c.id, c.nome)).collect();
+                    view! { <EditarApp token=token.clone() app=a.bruto categorias=cats ao_fechar=Callback::new(move |_| editar.set(None)) ao_salvar=Callback::new(move |_| { editar.set(None); carregar.run(()); }) /> }
+                })
+            }
+            {
+                let token = token.clone();
+                move || ver_categorias.get().then(|| view! { <Categorias token=token.clone() ao_fechar=Callback::new(move |_| { ver_categorias.set(false); carregar.run(()); }) /> })
+            }
             <Show when=move || excluir.get().is_some()>
                 <div class="veu"><div class="cartao">
                     <h2>"Excluir aplicativo?"</h2>

@@ -26,3 +26,6 @@ Paridade: `~/sh/loginhub-api-rs-*.sh` (Node na 3005 × Rust na 3007, mesmo banco
 ### Tela em Rust — andamento (23/12/2026)
 
 Portadas e testadas no Chrome: entrada com 2º fator, lista de apps do admin, definir senha do convite (`/setup-password`), enrolar 2FA (`/enrolar-2fa`, QR em SVG desenhado no navegador, códigos de recuperação) e Segurança (`/seguranca`). Testes: `rust/paridade/ui-rs.ts`, `ui-rs-convite.ts` (convite de ponta a ponta com TOTP calculado no teste) e `ui-rs-paginas.ts`. Faltam, na ordem: CriarApp, Envio, MeuCofre, CofreEntrada, AppVendas, Dashboard, AppUsers, Cofre (cripto via loginhub-core em WASM) e a página de venda (`lp/`). Só depois disso a Vue, `packages/schema`, `packages/api-client` e `lp/` em Vue saem.
+
+
+**Atualização (23/12/2026, tarde):** portadas também o painel completo (resumo, busca, categorias, status, ordem, excluir, **Editar app**, **Categorias**), Novo aplicativo e a senha compartilhada `/e/:id` (cripto em WebAssembly pelo `loginhub-core`, módulo novo `envio`). Os testes de tela rodam só no **ambiente de teste isolado** (`docker-compose.teste.yml`, banco `login_hub_teste`; `~/sh/loginhub-teste-ambiente.sh` sobe, `~/sh/loginhub-teste-tela.sh <roteiro>` roda). Faltam: Admins da organização, Digital do master, Usuários do app (+ convite, acesso, bloqueios, liberações), Vendas, MeuCofre, CofreEntrada, Cofre e a `lp/`.

@@ -122,3 +122,20 @@ pub fn ler_logo(input: web_sys::HtmlInputElement, max: u32, ao_pronto: impl Fn(R
     leitor.set_onload(Some(fim.unchecked_ref()));
     let _ = leitor.read_as_data_url(&arquivo);
 }
+
+/// Folha (janela por cima da tela): título, conteúdo e fechar. `ao_fechar` roda no "×", no fundo escurecido e no Esc.
+#[component]
+pub fn Folha(titulo: String, #[prop(optional)] subtitulo: Option<String>, ao_fechar: Callback<()>, children: Children) -> impl IntoView {
+    let aria = titulo.clone();
+    view! {
+        <div class="veu" on:click=move |_| ao_fechar.run(())>
+            <div class="folha" role="dialog" aria-label=aria on:click=|ev| ev.stop_propagation()>
+                <div class="folha-topo">
+                    <div><h2>{titulo}</h2>{subtitulo.map(|s| view! { <p class="peq">{s}</p> })}</div>
+                    <button type="button" class="mini sec" aria-label="Fechar" on:click=move |_| ao_fechar.run(())>"×"</button>
+                </div>
+                {children()}
+            </div>
+        </div>
+    }
+}

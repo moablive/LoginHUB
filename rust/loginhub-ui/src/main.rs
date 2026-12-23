@@ -3,6 +3,8 @@
 
 mod api;
 mod autenticador;
+mod categorias;
+mod editarapp;
 mod criarapp;
 mod enrolar;
 mod envio;

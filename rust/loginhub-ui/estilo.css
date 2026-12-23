@@ -73,3 +73,14 @@ button.mini { width: auto; padding: 6px 10px; font-size: 12px; margin: 0; backgr
 .logo-app.inicial { display: grid; place-items: center; background: rgba(37, 99, 235, .15); color: #2563eb; font-weight: 700; }
 .mini.ok-bt { color: #16a34a; }
 .veu { position: fixed; inset: 0; background: rgba(0, 0, 0, .5); display: grid; place-items: center; padding: 16px; z-index: 10; }
+.folha { background: var(--fundo); color: inherit; width: 100%; max-width: 520px; max-height: 90vh; overflow: auto; border-radius: 16px; padding: 20px; border: 1px solid var(--borda); }
+.folha-topo { display: flex; justify-content: space-between; gap: 12px; align-items: start; margin-bottom: 8px; }
+.folha-topo h2 { margin: 0; }
+.linha-form { display: flex; gap: 8px; margin: 12px 0; }
+.linha-form input { flex: 1; }
+.cats { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+.cat { display: flex; gap: 6px; align-items: center; border: 1px solid var(--borda); border-radius: 10px; padding: 8px 10px; flex-wrap: wrap; }
+.cat .meio { flex: 1; display: flex; gap: 8px; align-items: center; }
+.marca { display: flex; gap: 10px; align-items: flex-start; margin-top: 12px; }
+.marca input { width: auto; margin-top: 4px; }
+button.sec { background: transparent; color: inherit; border: 1px solid var(--borda); }
