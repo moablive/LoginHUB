@@ -4,6 +4,7 @@
 //! TOTP RFC 6238), reproduzida byte a byte: `tests/vetores.json` é gerado pelo código TypeScript e o Rust tem de
 //! bater com ele, para os cofres que já existem continuarem abrindo.
 
+pub mod anexos;
 pub mod cofre;
 pub mod compartilhar;
 pub mod cripto;

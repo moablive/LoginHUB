@@ -5,12 +5,18 @@ use leptos::{ev::SubmitEvent, prelude::*, task::spawn_local};
 use leptos_router::{hooks::use_navigate, NavigateOptions};
 use serde_json::{json, Value};
 
+/// Para onde ir depois de entrar: o `volta` da entrada pelo cofre (só caminho interno `/cofre/entrada?…`) ou o painel.
+fn destino() -> String {
+    let q = web_sys::window().and_then(|w| w.location().search().ok()).unwrap_or_default();
+    q.trim_start_matches('?').split('&').find_map(|p| p.strip_prefix("volta=")).and_then(|v| js_sys::decode_uri_component(v).ok()).and_then(|s| s.as_string()).filter(|v| v.starts_with("/cofre/entrada?")).unwrap_or_else(|| "/".into())
+}
+
 /// Resposta do login ou do segundo fator: sessão pronta, desafio ou erro.
 fn tratar(status: u16, corpo: Value, navegar: &impl Fn(&str, NavigateOptions), desafio: RwSignal<Option<String>>, erro: RwSignal<Option<String>>) {
     if status == 200 {
         if let Some(t) = corpo.get("token").and_then(|t| t.as_str()) {
             sessao::gravar(t);
-            navegar("/", Default::default());
+            navegar(&destino(), Default::default());
             return;
         }
         if corpo.get("requires2FA") == Some(&Value::Bool(true)) {
@@ -60,7 +66,7 @@ pub fn Login() -> impl IntoView {
                 .await;
                 match r {
                     Ok(v) => match v.get("token").and_then(|t| t.as_str()) {
-                        Some(t) => { sessao::gravar(t); navegar("/", Default::default()); }
+                        Some(t) => { sessao::gravar(t); navegar(&destino(), Default::default()); }
                         None => erro.set(Some("O servidor não devolveu a sessão.".into())),
                     },
                     Err(m) => erro.set(Some(m)),

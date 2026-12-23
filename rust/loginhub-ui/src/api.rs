@@ -49,3 +49,19 @@ pub async fn enviar(metodo: &str, caminho: &str, corpo: &Value, token: Option<&s
     let r = if metodo == "DELETE" { r.build() } else { r.body(corpo.to_string()) }.map_err(|e| e.to_string())?;
     resposta(r.send().await.map_err(|e| e.to_string())?).await
 }
+
+/// PUT de bytes crus (anexos cifrados do cofre); `consulta` já vem com o `?` e codificada.
+pub async fn enviar_bytes(caminho: &str, consulta: &str, bytes: &[u8], token: &str) -> Result<(u16, Value), String> {
+    let corpo = js_sys::Uint8Array::from(bytes);
+    let r = Request::put(&format!("{BASE}{caminho}{consulta}")).header("content-type", "application/octet-stream").header("authorization", &format!("Bearer {token}")).body(corpo).map_err(|e| e.to_string())?;
+    resposta(r.send().await.map_err(|e| e.to_string())?).await
+}
+
+/// GET de bytes crus; `None` se o servidor não respondeu 200.
+pub async fn baixar_bytes(caminho: &str, token: &str) -> Result<Option<Vec<u8>>, String> {
+    let r = Request::get(&format!("{BASE}{caminho}")).header("authorization", &format!("Bearer {token}")).send().await.map_err(|e| e.to_string())?;
+    if r.status() != 200 {
+        return Ok(None);
+    }
+    r.binary().await.map(Some).map_err(|e| e.to_string())
+}

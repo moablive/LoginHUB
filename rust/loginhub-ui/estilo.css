@@ -121,3 +121,26 @@ textarea { width: 100%; font-family: ui-monospace, monospace; border-radius: 10p
 .previa-email { width: 100%; height: 420px; border: 1px solid var(--borda); border-radius: 10px; background: #fff; }
 .esq-acoes { justify-content: flex-start; margin-top: 8px; }
 .cartao.dialogo { max-width: 420px; }
+/* Cofre */
+.cofre h3 { margin: 16px 0 4px; font-size: 14px; }
+.cofres-faixa { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+.chip { width: auto; margin: 0; padding: 6px 12px; border: 1px solid var(--borda); border-radius: 999px; background: transparent; color: inherit; font-size: 13px; font-weight: 600; }
+.chip.ativo { background: var(--azul); color: #fff; border-color: var(--azul); }
+.grade-icones { display: flex; flex-wrap: wrap; gap: 6px; }
+.abas { display: flex; gap: 6px; margin-bottom: 12px; }
+.abas .chip { flex: 1; }
+.menu-novo { position: relative; }
+.menu-novo > button { width: auto; margin: 0; white-space: nowrap; }
+.menu-flutuante { position: absolute; right: 0; top: 100%; z-index: 5; min-width: 160px; background: var(--fundo); border: 1px solid var(--borda); border-radius: 10px; overflow: hidden; }
+.item-linha { border-top: 1px solid var(--borda); }
+.item-linha:first-child { border-top: 0; }
+.item-linha .item-botao { display: flex; gap: 10px; align-items: center; border-top: 0; }
+.item-linha .meio { flex: 1; min-width: 0; }
+.item-linha .emoji { font-size: 20px; }
+.detalhe { padding: 0 12px 12px; }
+.detalhe .lista { margin-top: 0; }
+.cofre .busca-linha { padding: 8px 0; }
+.cofre .lista { margin-top: 8px; }
+.conta-app { margin-bottom: 16px; }
+.cofre .aviso { margin: 8px 0; }
+.cofre .aviso input { width: 100%; margin: 6px 0; }

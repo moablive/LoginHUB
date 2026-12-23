@@ -2,6 +2,9 @@
 //! O resto da tela do Vue (cofre cifrado no navegador, usuários, vendas, aparelhos…) é portado página a página; ver rust/MIGRACAO.md.
 
 mod acesso;
+mod cofre;
+mod cofre_entrada;
+mod cofre_rota;
 mod admins;
 mod digital;
 mod vendas;
@@ -21,6 +24,7 @@ mod enrolar;
 mod envio;
 mod kit;
 mod login;
+mod meucofre;
 mod painel;
 mod senha;
 mod seguranca;
@@ -38,6 +42,9 @@ fn App() -> impl IntoView {
                 <Route path=path!("/login") view=login::Login />
                 <Route path=path!("/enrolar-2fa") view=enrolar::Enrolar />
                 <Route path=path!("/e/:id") view=envio::Envio />
+                <Route path=path!("/meu-cofre") view=meucofre::MeuCofre />
+                <Route path=path!("/cofre") view=cofre_rota::CofreMaster />
+                <Route path=path!("/cofre/entrada") view=cofre_entrada::CofreEntrada />
                 <Route path=path!("/apps/new") view=criarapp::CriarApp />
                 <Route path=path!("/apps/:id/users") view=usuarios::Usuarios />
                 <Route path=path!("/apps/:id/vendas") view=vendas::Vendas />

@@ -71,7 +71,7 @@ impl ItemAberto {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct Aberto {
     pub cofres: Vec<CofreAberto>,
     pub compartilhados: Vec<CofreCompartilhado>,

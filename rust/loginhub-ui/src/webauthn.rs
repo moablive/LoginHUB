@@ -66,7 +66,7 @@ pub fn suportado() -> bool {
     seguro && tem_pk && creds
 }
 
-fn buffer(b64u: &str) -> Result<JsValue, Erro> {
+pub(crate) fn buffer(b64u: &str) -> Result<JsValue, Erro> {
     let bytes = b64u_decodificar(b64u).ok_or(Erro::SemSuporte(Some("opção ilegível".into())))?;
     Ok(Uint8Array::from(&bytes[..]).buffer().into())
 }
@@ -75,7 +75,7 @@ fn para_js(v: &Value) -> JsValue {
     js_sys::JSON::parse(&v.to_string()).unwrap_or(JsValue::UNDEFINED)
 }
 
-fn pr(o: &Object, k: &str, v: JsValue) {
+pub(crate) fn pr(o: &Object, k: &str, v: JsValue) {
     let _ = Reflect::set(o, &k.into(), &v);
 }
 
@@ -103,7 +103,7 @@ fn credenciais(lista: Option<&Value>, transportes_padrao: Option<&[&str]>) -> Re
     Ok(a)
 }
 
-fn dicas() -> JsValue {
+pub(crate) fn dicas() -> JsValue {
     ["client-device"].iter().map(|s| JsValue::from_str(s)).collect::<Array>().into()
 }
 
@@ -118,7 +118,7 @@ fn traduzir(e: JsValue, inicio: f64) -> Erro {
 }
 
 /// `navigator.credentials.<metodo>({ publicKey })`; devolve a credencial ou o erro já traduzido.
-async fn pedir(metodo: &str, pk: Object) -> Result<JsValue, Erro> {
+pub(crate) async fn pedir(metodo: &str, pk: Object) -> Result<JsValue, Erro> {
     let w = web_sys::window().ok_or(Erro::SemSuporte(None))?;
     let creds = Reflect::get(&w.navigator(), &"credentials".into()).map_err(|_| Erro::SemSuporte(None))?;
     let f: Function = Reflect::get(&creds, &metodo.into()).ok().and_then(|f| f.dyn_into().ok()).ok_or(Erro::SemSuporte(None))?;
