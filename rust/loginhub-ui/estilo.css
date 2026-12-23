@@ -1,0 +1,25 @@
+:root { --azul: #2563eb; --fundo: #f1f5f9; --texto: #0f172a; --suave: #64748b; --borda: #e2e8f0; --erro: #b91c1c; }
+@media (prefers-color-scheme: dark) { :root { --fundo: #0b1220; --texto: #e2e8f0; --suave: #94a3b8; --borda: #1e293b; } }
+* { box-sizing: border-box; }
+body { margin: 0; font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--fundo); color: var(--texto); min-height: 100vh; }
+.centro { min-height: 100vh; display: grid; place-items: center; padding: 16px; }
+.cartao { width: 100%; max-width: 400px; background: color-mix(in srgb, var(--fundo) 40%, white); border: 1px solid var(--borda); border-radius: 16px; padding: 28px; box-shadow: 0 10px 30px rgba(15, 23, 42, .08); }
+@media (prefers-color-scheme: dark) { .cartao { background: #111a2e; } }
+.logo { display: block; width: 56px; height: 56px; margin: 0 auto 12px; }
+h1 { margin: 0 0 4px; font-size: 22px; text-align: center; }
+.sub { margin: 0 0 20px; color: var(--suave); text-align: center; font-size: 14px; }
+label { display: block; font-size: 13px; font-weight: 600; margin: 12px 0 6px; }
+input { width: 100%; padding: 11px 12px; border-radius: 10px; border: 1px solid var(--borda); background: transparent; color: inherit; font-size: 15px; }
+input:focus { outline: 2px solid var(--azul); outline-offset: 1px; }
+button { width: 100%; margin-top: 18px; padding: 12px; border: 0; border-radius: 10px; background: var(--azul); color: #fff; font-weight: 700; font-size: 15px; cursor: pointer; }
+button:disabled { opacity: .6; cursor: default; }
+button.sec { background: transparent; color: var(--suave); border: 1px solid var(--borda); }
+.erro { color: var(--erro); font-size: 13px; margin-top: 12px; text-align: center; }
+.painel { max-width: 960px; margin: 0 auto; padding: 24px 16px; }
+.topo { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.topo button { width: auto; margin: 0; padding: 8px 14px; }
+.grade { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.app { background: color-mix(in srgb, var(--fundo) 40%, white); border: 1px solid var(--borda); border-radius: 12px; padding: 14px; }
+@media (prefers-color-scheme: dark) { .app { background: #111a2e; } }
+.app b { display: block; margin-bottom: 4px; }
+.app small { color: var(--suave); }

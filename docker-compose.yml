@@ -130,6 +130,32 @@ services:
       retries: 3
       start_period: 10s
 
+  # --- Tela em Rust (Leptos/WebAssembly), em teste ao lado da tela atual ---------
+  # Começou em 23/12/2026 como esqueleto (entrada com 2º fator e lista de apps). Vai crescendo página a página (rust/MIGRACAO.md) até
+  # trocar a tela Vue. Sem rota na Cloudflare: acesso direto na porta 3008 do host.
+  login-hub-ui-rs:
+    build:
+      context: ./rust
+      dockerfile: loginhub-ui/Dockerfile
+    image: loginhub-ui-rs
+    container_name: server_loginhub_frontend_rs
+    restart: always
+    labels:
+      awl.camada: "front"
+      awl.tecnologia: "rust"
+    ports:
+      - "3008:80"
+    environment:
+      - TZ=America/Sao_Paulo
+    networks:
+      - awl_network
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:80/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
   # --- Página de venda (home do hub) ------------------------------------------
   # Vue 3 + Vite + Tailwind v4 estática (pasta lp/, fora dos workspaces npm), servida por nginx.
   # O nginx do hub (apps/ui/nginx.conf) repassa `/` (exato) e `/assine/` para cá; a venda usa o

@@ -1,0 +1,27 @@
+//! Tela do LoginHUB em Rust (Leptos, WebAssembly). Começou em 23/12/2026 como esqueleto: entrada (com o segundo fator) e a lista de apps do admin.
+//! O resto da tela do Vue (cofre cifrado no navegador, usuários, vendas, aparelhos…) é portado página a página; ver rust/MIGRACAO.md.
+
+mod api;
+mod login;
+mod painel;
+mod sessao;
+
+use leptos::prelude::*;
+use leptos_router::{components::{Route, Router, Routes}, path};
+
+#[component]
+fn App() -> impl IntoView {
+    view! {
+        <Router>
+            <Routes fallback=|| view! { <login::Login /> }>
+                <Route path=path!("/") view=painel::Painel />
+                <Route path=path!("/login") view=login::Login />
+            </Routes>
+        </Router>
+    }
+}
+
+fn main() {
+    console_error_panic_hook::set_once();
+    leptos::mount::mount_to_body(App);
+}
