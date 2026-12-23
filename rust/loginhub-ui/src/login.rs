@@ -118,6 +118,7 @@ pub fn Login() -> impl IntoView {
                 <Show when=move || digital_ok.get() && desafio.get().is_none()>
                     <button type="button" class="sec" id="entrar-digital" disabled=move || ocupado.get() on:click=entrar_digital.clone()>"Entrar com a digital (master)"</button>
                 </Show>
+                <a id="ir-meu-cofre" class="voltar" href="/meu-cofre" style="display:block;text-align:center;margin-top:12px">"Meu cofre"</a>
                 <Show when=move || erro.get().is_some()>
                     <p class="erro">{move || erro.get().unwrap_or_default()}</p>
                 </Show>

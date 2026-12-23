@@ -29,6 +29,12 @@ const confere = (nome: string, ok: boolean, detalhe?: unknown) => resultados.pus
 process.on('uncaughtException', (e) => { resultados.push(['exceção no roteiro', false, String(e)]); console.log(JSON.stringify(resultados)); process.exit(0); });
 const sql = (q: string) => execFileSync('docker', ['exec', 'server_db_postgres', 'psql', '-U', 'admin_root', '-d', BANCO, '-At', '-c', q]).toString().trim();
 const API = 'http://127.0.0.1:3015/api';
+// O app volta ao hub só por https e dentro do domínio do rp: o app de teste mora num nome falso e o Fetch do DevTools atende os dois hosts
+// (o do hub repassa à tela de teste; o do app devolve uma página vazia). Nada sai da máquina.
+const HOST = 'loginhub.astralwavelabel.com';
+const ORIGEM = `https://${HOST}`;
+const APPHOST = 'app-rsteste.astralwavelabel.com';
+const LOCAL = 'http://127.0.0.1:3018';
 const IP = `10.248.${Number(marca) % 200}.1`;
 const cabM = { 'content-type': 'application/json', 'x-api-key': chave, 'x-real-ip': IP };
 const PALAVRA = `Palavra-${marca}-da-entrada-rust`;
@@ -41,7 +47,7 @@ const TS: any = await import(`/tmp/lh-cofre-ponte-e${marca}.mjs`);
 
 const apps = await semear(tela, chave);
 const app = apps[0];
-await fetch(`${API}/admin/apps/${app.id}`, { method: 'PUT', headers: cabM, body: JSON.stringify({ cofre_liberado: true, platform_url: tela }) });
+sql(`UPDATE aplicativos SET cofre_liberado = true, usa_login_hub = true, platform_url = 'https://${APPHOST}', webauthn_rp_id = 'astralwavelabel.com' WHERE id = ${Number(app.id)}`);
 const email = `rsteste-en-${marca}@exemplo.invalid`;
 const senha = `En-${marca}-Rust-9`;
 const convite = (await (await fetch(`${API}/admin/users`, { method: 'POST', headers: cabM, body: JSON.stringify({ app_id: Number(app.id), email, name: 'Rsteste Entrada', role: 'user' }) })).json()) as any;
@@ -67,10 +73,30 @@ const cab = { 'content-type': 'application/json', authorization: `Bearer ${tm}`,
     const chaveCofre = TS.novaChave();
     await fetch(`${API}/cofre/cofres/${idCofre}`, { method: 'PUT', headers: cab, body: JSON.stringify({ dados: TS.cifrarJson(conta, { nome: 'Geral', chave: TS.b64(chaveCofre), ordem: 0 }, TS.adCofre(e.dono, idCofre)) }) });
     const idItem = '00000000-0000-4000-8000-0000000000e2';
-    await fetch(`${API}/cofre/itens/${idItem}`, { method: 'PUT', headers: cab, body: JSON.stringify({ cofre_id: idCofre, dados: TS.cifrarJson(chaveCofre, { titulo: 'Login do app', usuario: email, senha, url: tela, totp: a2.segredo, notas: '' }, TS.adItem(idCofre, idItem)) }) });
+    await fetch(`${API}/cofre/itens/${idItem}`, { method: 'PUT', headers: cab, body: JSON.stringify({ cofre_id: idCofre, dados: TS.cifrarJson(chaveCofre, { titulo: 'Login do app', usuario: email, senha, url: `https://${APPHOST}`, totp: a2.segredo, notas: '' }, TS.adItem(idCofre, idItem)) }) });
 }
 
 const b = await abrir(portaCdp);
+b.aoEvento(async ({ method, params }) => {
+    if (method !== 'Fetch.requestPaused') return;
+    const { requestId, request } = params;
+    try {
+        const u = new URL(request.url);
+        if (u.host === APPHOST) { await b.cmd('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [{ name: 'content-type', value: 'text/html' }], body: Buffer.from('<!doctype html><title>app de teste</title>').toString('base64') }); return; }
+        if (u.host !== HOST) throw new Error(`host inesperado ${u.host}`);
+        const h: Record<string, string> = {};
+        for (const k of ['content-type', 'authorization', 'x-api-key']) { const v = request.headers[k] ?? request.headers[k.replace(/(^|-)./g, (c: string) => c.toUpperCase())]; if (v) h[k] = v; }
+        h['x-real-ip'] = IP;
+        const r = await fetch(`${LOCAL}${u.pathname}${u.search}`, { method: request.method, headers: h, body: ['GET', 'HEAD'].includes(request.method) ? undefined : (request.postData ?? '') });
+        const corpo = Buffer.from(await r.arrayBuffer());
+        const saida = [...r.headers.entries()].filter(([k]) => !['content-encoding', 'content-length', 'transfer-encoding', 'connection'].includes(k)).map(([name, value]) => ({ name, value }));
+        await b.cmd('Fetch.fulfillRequest', { requestId, responseCode: r.status, responseHeaders: saida, body: corpo.toString('base64') });
+    } catch (e) {
+        await b.cmd('Fetch.failRequest', { requestId, errorReason: 'Failed' });
+        resultados.push([`falha ao atender ${request?.url}`, false, String(e)]);
+    }
+});
+await b.cmd('Fetch.enable', { patterns: [{ urlPattern: `${ORIGEM}/*`, requestStage: 'Request' }, { urlPattern: `https://${APPHOST}/*`, requestStage: 'Request' }] });
 const texto = () => b.js('document.body.innerText') as Promise<string>;
 const clica = (id: string) => b.js(`(() => { const x = document.getElementById(${JSON.stringify(id)}); if (!x) return false; x.click(); return true; })()`);
 const existe = (id: string, ms = 10000) => b.esperar(`!!document.getElementById(${JSON.stringify(id)})`, ms);
@@ -82,21 +108,21 @@ const verifica = async (hash: string) => {
 };
 const abrirCofre = async () => { await existe('entrada-abrir-senha', 15000); await b.preencher('ent-pp', PALAVRA); await clica('entrada-abrir-senha'); };
 
-await b.ir(`${tela}/login`);
+await b.ir(`${ORIGEM}/login`);
 await existe('email');
 await b.js(`localStorage.clear(); true`);
-await b.ir(`${tela}/cofre/entrada?passe=qualquer`);
+await b.ir(`${ORIGEM}/cofre/entrada?passe=qualquer`);
 confere('sem sessão: oferece entrar no LoginHUB', await existe('entrada-hub', 12000), await texto());
 await clica('entrada-hub');
 confere('o botão leva ao /meu-cofre com o caminho de volta', await b.esperar(`location.pathname === '/meu-cofre' && location.search.includes('volta=')`), await b.js('location.href'));
 await b.js(`localStorage.setItem('loginhub.rs.token', JSON.stringify(${JSON.stringify(tm)})); true`);
-await b.ir(`${tela}/cofre/entrada`);
+await b.ir(`${ORIGEM}/cofre/entrada`);
 confere('sem passe no link: erro claro', await existe('entrada-erro', 12000), await texto());
-await b.ir(`${tela}/cofre/entrada?passe=passe-invalido`);
+await b.ir(`${ORIGEM}/cofre/entrada?passe=passe-invalido`);
 confere('passe inválido: o pedido não vale mais', await existe('entrada-erro', 12000), await texto());
 
 // ---- cadastro
-await b.ir(`${tela}/cofre/entrada?passe=${encodeURIComponent(await passeCadastro())}`);
+await b.ir(`${ORIGEM}/cofre/entrada?passe=${encodeURIComponent(await passeCadastro())}`);
 confere('o cadastro pede para abrir o cofre', await existe('entrada-abrir-senha', 12000) && (await texto()).includes('Guardar a entrada do'), await texto());
 await abrirCofre();
 confere('cofre aberto: mostra a conta e o botão "Guardar no cofre"', await existe('entrada-guardar', LENTO) && (await texto()).includes(email), await texto());
@@ -105,7 +131,7 @@ confere('guardar devolve o usuário ao app com #cofre-entrada=guardada', await b
 confere('a chave de entrada está no hub e o item no cofre (cifrado)', sql('SELECT count(*) FROM cofre_entradas') === '1' && sql('SELECT count(*) FROM cofre_itens') === '2', `${sql('SELECT count(*) FROM cofre_entradas')} / ${sql('SELECT count(*) FROM cofre_itens')}`);
 
 // ---- entrar com a chave guardada
-await b.ir(`${tela}/cofre/entrada?passe=${encodeURIComponent(await passeEntrada())}`);
+await b.ir(`${ORIGEM}/cofre/entrada?passe=${encodeURIComponent(await passeEntrada())}`);
 await abrirCofre();
 confere('com a entrada guardada, o botão "Entrar como <conta>" aparece', await b.esperar(`!!document.querySelector('.entrar-como')`, LENTO), await texto());
 await b.js(`document.querySelector('.entrar-como').click()`);
@@ -118,7 +144,7 @@ confere('o hub aceita a assinatura Ed25519 feita no navegador (200 com sessão)'
 sql('DELETE FROM cofre_entradas');
 sql(`DELETE FROM cofre_itens WHERE id <> '00000000-0000-4000-8000-0000000000e2'`);
 await dorme(31000);
-await b.ir(`${tela}/cofre/entrada?passe=${encodeURIComponent(await passeEntrada())}`);
+await b.ir(`${ORIGEM}/cofre/entrada?passe=${encodeURIComponent(await passeEntrada())}`);
 await abrirCofre();
 confere('sem chave de entrada, o cofre oferece o login guardado do app', await b.esperar(`!!document.querySelector('.entrar-item')`, LENTO), await texto());
 await b.js(`document.querySelector('.entrar-item').click()`);

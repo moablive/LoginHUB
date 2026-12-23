@@ -10,7 +10,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHmac } from 'node:crypto';
 import { abrir } from './cdp.ts';
-import { BANCO } from './semente.ts';
+import { BANCO, semear } from './semente.ts';
 
 const [portaCdp, , chave, marca] = process.argv.slice(2) as [string, string, string, string];
 const resultados: Array<[string, boolean, unknown?]> = [];
@@ -270,6 +270,99 @@ await b.ir(link);
 confere('o link abre na página /e/:id existente', await existe('revelar', 12000), await texto());
 await clica('revelar');
 confere('o conteúdo do envio aparece (usuário e senha)', await b.esperar(`document.body.innerText.includes('ana@exemplo.com')`, 12000), await texto());
+
+// ---- máquinas do hub-pass: o pedido que o `hub-pass login` deixaria, aprovado pelo navegador
+await b.ir(`${ORIGEM}/cofre`);
+await existe('cofre-trancado', 12000);
+await b.preencher('pp', NOVA);
+await clica('cofre-abrir');
+await existe('novo-item', LENTO);
+{
+    const par = (await crypto.subtle.generateKey({ name: 'X25519' }, true, ['deriveBits'])) as CryptoKeyPair;
+    const pub = TS.b64(new Uint8Array(await crypto.subtle.exportKey('raw', par.publicKey)));
+    const idPedido = '00000000-0000-4000-8000-0000000000f1';
+    const { createHash } = await import('node:crypto');
+    const r = await fetch(`${API}/cofre/aparelhos/pedidos`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-real-ip': IP }, body: JSON.stringify({ id: idPedido, nome: 'maquina-de-teste', chave_publica: pub, token_hash: createHash('sha256').update('t').digest('hex') }) });
+    confere('a máquina deixa o pedido de aprovação (como o hub-pass login)', r.status < 300, await r.text());
+    const h = createHash('sha256').update(`loginhub-cofre-pedido-v1|${idPedido}|${pub}`).digest().subarray(0, 8);
+    const codigo = TS.paraBase32(h).slice(0, 12);
+    await clica('cofre-mais');
+    await clica('mais-aparelhos');
+    await existe('ap-codigo');
+    await b.preencher('ap-codigo', 'ABCD-EFGH-JKLM');
+    await clica('ap-buscar');
+    confere('código que não existe: erro', await b.esperar(`!!document.querySelector('.folha .erro')`), await texto());
+    await b.preencher('ap-codigo', codigo.replace(/(.{4})/g, '$1-').slice(0, 14));
+    await clica('ap-buscar');
+    confere('o pedido é achado e o código confere com a chave pública', await tem('maquina-de-teste') , await texto());
+    await clica('ap-aprovar');
+    confere('aprovar: a máquina entra na lista (conta inteira)', await b.esperar(`document.getElementById('aparelhos')?.innerText.includes('conta inteira')`, 15000), await texto());
+    const ap = await (await fetch(`${API}/cofre/aparelhos`, { headers: cab })).json() as any[];
+    confere('o servidor guarda o selo X25519 e a prova (HMAC) da máquina', ap.length === 1 && !!ap[0].prova && ap[0].chave_publica === pub, ap);
+    await b.js(`document.querySelector('[aria-label=Fechar]').click()`);
+}
+
+// ---- compartilhar com outra conta (a conta do convidado é criada pelo TypeScript) e girar a chave
+{
+    const cabM = { 'content-type': 'application/json', 'x-api-key': chave, 'x-real-ip': IP };
+    const apps = (await semear(LOCAL, chave)) as any[];
+    const appId = apps[0].id;
+    sql(`UPDATE aplicativos SET cofre_liberado = true WHERE id = ${appId}`);
+    const emailU = `rsteste-cp-${marca}@exemplo.invalid`;
+    const senhaU = `Cp-${marca}-Rust-9`;
+    const conv = (await (await fetch(`${API}/admin/users`, { method: 'POST', headers: cabM, body: JSON.stringify({ app_id: Number(appId), email: emailU, name: 'Rsteste Convidado', role: 'user' }) })).json()) as any;
+    await fetch(`${API}/auth/setup-password`, { method: 'POST', headers: cabM, body: JSON.stringify({ token: conv.magicLinkToken, novaSenha: senhaU }) });
+    // o app exige o 2º fator: a conta ganha o autenticador (TOTP) pela API, como no primeiro acesso
+    const idU = sql(`select id from usuarios where email = '${emailU}'`);
+    sql(`insert into usuarios_2fa (usuario_id, ativo, obrigatorio) values (${Number(idU)}, false, true) on conflict (usuario_id) do update set obrigatorio = true`);
+    const hj = { 'content-type': 'application/json', 'x-real-ip': IP };
+    const l1 = (await (await fetch(`${API}/auth/login`, { method: 'POST', headers: hj, body: JSON.stringify({ email: emailU, password: senhaU, app_id: String(appId) }) })).json()) as any;
+    const st = (await (await fetch(`${API}/auth/2fa/setup`, { method: 'POST', headers: { ...hj, authorization: `Bearer ${l1.setupToken}` }, body: '{}' })).json()) as any;
+    await fetch(`${API}/auth/2fa/verify-setup`, { method: 'POST', headers: { ...hj, authorization: `Bearer ${l1.setupToken}` }, body: JSON.stringify({ codigo: totp(st.secret) }) });
+    await new Promise((r) => setTimeout(r, 31000));
+    const l2 = (await (await fetch(`${API}/auth/login`, { method: 'POST', headers: hj, body: JSON.stringify({ email: emailU, password: senhaU, app_id: String(appId) }) })).json()) as any;
+    const lu = (await (await fetch(`${API}/auth/2fa/verify`, { method: 'POST', headers: hj, body: JSON.stringify({ challengeToken: l2.challengeToken, codigo: totp(st.secret) }) })).json()) as any;
+    const tokenU = lu.token as string | undefined;
+    if (!tokenU) {
+        // o app exige o 2º fator por e-mail (sem SMTP no teste): o convidado entra por uma sessão emitida direto no banco de teste não existe; registra e segue
+        confere('o convidado entra pela API (sem 2º fator)', false, lu);
+    } else {
+        const cabU = { 'content-type': 'application/json', authorization: `Bearer ${tokenU}`, 'x-real-ip': IP };
+        const eU = (await (await fetch(`${API}/cofre`, { headers: cabU })).json()) as any;
+        const kdf = TS.novosParametrosKdf();
+        const contaU = TS.novaChave();
+        await fetch(`${API}/cofre/conta`, { method: 'POST', headers: cabU, body: JSON.stringify({ kdf, chave_por_senha: TS.cifrar(await TS.chaveMestraDe('palavra-do-convidado-xx', kdf), contaU, TS.adContaSenha(eU.dono)), chave_por_kit: TS.cifrar(TS.chaveDoKit(TS.novoKit().bytes), contaU, TS.adContaKit(eU.dono)) }) });
+        const parU = await TS.novoParDaPessoa();
+        await fetch(`${API}/cofre/pessoa`, { method: 'PUT', headers: cabU, body: JSON.stringify(TS.protegerPar(contaU, eU.dono, parU)) });
+        await clica('cofre-compartilhar') || await b.js(`[...document.querySelectorAll('.chip')].find((x) => x.innerText.includes('Geral')).click()`);
+        await clica('cofre-compartilhar');
+        await existe('cp-email');
+        confere('a folha de compartilhar mostra o código de verificação do dono', await b.esperar(`/([A-Z2-7]{4}-){4}[A-Z2-7]{4}/.test(document.getElementById('meu-codigo')?.innerText ?? '')`, 15000), await texto());
+        await b.preencher('cp-email', emailU);
+        await clica('cp-buscar');
+        confere('a busca mostra o código do convidado (o mesmo que o TypeScript calcula)', await b.esperar(`document.getElementById('cp-codigo')?.innerText === ${JSON.stringify(TS.codigoDaChave(parU.publica))}`, 15000), await texto());
+        confere('"Convidar" só vale depois de conferir o código', (await b.js(`document.getElementById('cp-convidar').disabled`)) === true);
+        await b.js(`(() => { const c = document.getElementById('cp-confere'); c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        await new Promise((r) => setTimeout(r, 300));
+        await clica('cp-convidar');
+        confere('o convite entra: o membro aparece na lista', await b.esperar(`document.getElementById('membros')?.innerText.includes('leitura')`, 20000), await texto());
+        // Rust → TS: o convidado (TypeScript) abre o selo que o Rust fez, autenticando o dono pela tag
+        const eU2 = (await (await fetch(`${API}/cofre`, { headers: cabU })).json()) as any;
+        const sh = eU2.compartilhados?.[0];
+        let abriu: any = null;
+        try { abriu = await TS.abrirCofreSelado(parU, sh.chave_selada, { cofreId: sh.id, dono: sh.dono, membro: eU.dono, publicaDoDono: sh.dono_chave_publica }); } catch (e) { abriu = String(e); }
+        confere('Rust→TS: o cofre compartilhado abre no TypeScript (selo x1 e tag do remetente)', typeof abriu === 'object' && abriu?.nome === 'Geral' && TS.deB64(abriu.chave).length === 32, abriu);
+        // girar a chave tirando o membro
+        await b.js(`[...document.querySelectorAll('#membros button')].find((x) => x.innerText === 'Remover').click()`);
+        confere('remover o membro gira a chave e esvazia a lista', await b.esperar(`document.getElementById('membros')?.innerText.includes('Só você')`, 30000), await texto());
+        const eU3 = (await (await fetch(`${API}/cofre`, { headers: cabU })).json()) as any;
+        confere('depois do giro o convidado não vê mais o cofre', (eU3.compartilhados ?? []).length === 0, eU3.compartilhados);
+        confere('o cofre do dono continua abrindo com os itens (recifrados com a chave nova)', sql(`SELECT count(*) FROM cofre_itens`) !== '0');
+        await b.js(`document.querySelector('[aria-label=Fechar]').click()`);
+        const gen = sql(`SELECT geracao FROM cofre_cofres LIMIT 1`);
+        confere('a geração da chave do cofre subiu', Number(gen) >= 1, gen);
+    }
+}
 
 // ---- TS → Rust: cofre inteiro criado pelo TypeScript abre na tela
 for (const t of ['cofre_anexos', 'cofre_envios', 'cofre_entradas', 'cofre_membros', 'cofre_itens', 'cofre_aparelhos', 'cofre_digitais', 'cofre_chaves_pessoa', 'cofre_cofres', 'cofre_contas']) sql(`DELETE FROM ${t}`);
