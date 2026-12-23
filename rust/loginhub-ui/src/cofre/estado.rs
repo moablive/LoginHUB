@@ -251,7 +251,7 @@ impl Cofre {
         req("POST", "/cofre/conta", &corpo).await?;
         self.carregar().await?;
         self.conta.set(Some(conta));
-        self.salvar_cofre("Geral", None, None).await?;
+        self.salvar_cofre("Geral", None, None, None).await?;
         Ok(kit)
     }
 
@@ -402,7 +402,7 @@ impl Cofre {
     }
 
     /// Cria (sem `id`) ou regrava um cofre e devolve o id. `aparencia`: (ícone, cor, imagem — `Some("")` tira a que havia).
-    pub async fn salvar_cofre(&self, nome: &str, id: Option<&str>, aparencia: Option<(Option<String>, Option<String>, Option<String>)>) -> R<String> {
+    pub async fn salvar_cofre(&self, nome: &str, id: Option<&str>, aparencia: Option<(Option<String>, Option<String>, Option<String>)>, pai: Option<Option<String>>) -> R<String> {
         self.exige_rede()?;
         let conta = self.conta_aberta()?;
         let dono = self.dono()?;
@@ -416,7 +416,11 @@ impl Cofre {
         };
         let ordens: Vec<f64> = self.aberto.with_untracked(|a| a.cofres.iter().filter_map(|c| c.ordem).collect());
         let ordem = match &existente { Some(e) => e.ordem, None => ordens.iter().cloned().reduce(f64::max).map(|m| m + 1.0) };
-        let novo = CofreAberto { id: existente.as_ref().map(|e| e.id.clone()).unwrap_or_else(cripto::novo_id), nome: nome.trim().to_string(), chave: match &existente { Some(e) => e.chave.clone(), None => cripto::nova_chave()? }, icone: icone.clone(), cor: cor.clone(), imagem, ordem, geracao: None };
+        // `pai`: `None` mantém o que havia; `Some(None)` volta para cofre principal; `Some(Some(id))` põe dentro de outro cofre (um nível só).
+        let proprios = self.aberto.with_untracked(|a| a.cofres.clone());
+        let pai = match pai { Some(p) => p, None => existente.as_ref().and_then(|e| cofre::pai_efetivo(&proprios, e)).map(String::from) };
+        cofre::validar_pai(&proprios, id, pai.as_deref()).map_err(Falha::cod)?;
+        let novo = CofreAberto { id: existente.as_ref().map(|e| e.id.clone()).unwrap_or_else(cripto::novo_id), nome: nome.trim().to_string(), chave: match &existente { Some(e) => e.chave.clone(), None => cripto::nova_chave()? }, icone: icone.clone(), cor: cor.clone(), imagem, ordem, geracao: None, pai };
         req("PUT", &format!("/cofre/cofres/{}", novo.id), &json!({ "dados": cofre::cifrar_cofre(&conta, &dono, &novo)? })).await?;
         self.recarregar().await?;
         if let Some(e) = existente.filter(|e| e.nome != novo.nome || e.icone != icone || e.cor != cor) {
@@ -449,6 +453,14 @@ impl Cofre {
     pub async fn apagar_cofre(&self, id: &str) -> R<()> {
         self.exige_rede()?;
         if self.aberto.with_untracked(|a| a.compartilhados.iter().any(|c| c.base.id == id)) { return Err(Falha::cod("SO_O_DONO")); }
+        // Os sub-cofres de um cofre apagado sobem para a raiz (só o registro cifrado deles muda; os itens ficam onde estão).
+        let conta = self.conta_aberta()?;
+        let dono = self.dono()?;
+        let filhos: Vec<CofreAberto> = self.aberto.with_untracked(|a| a.cofres.iter().filter(|c| c.pai.as_deref() == Some(id)).cloned().collect());
+        for mut f in filhos {
+            f.pai = None;
+            req("PUT", &format!("/cofre/cofres/{}", f.id), &json!({ "dados": cofre::cifrar_cofre(&conta, &dono, &f)? })).await?;
+        }
         req("DELETE", &format!("/cofre/cofres/{id}"), &Value::Null).await?;
         self.recarregar().await
     }
@@ -670,7 +682,7 @@ impl Cofre {
         let app = &pedido["app"];
         let (app_id, usuario_id) = (app["id"].as_i64().unwrap_or(0), conta["id"].as_i64().unwrap_or(0));
         if self.entradas_do_app(app_id).iter().any(|i| i.dados["entrada"]["usuario_id"].as_i64() == Some(usuario_id)) { return Ok(()); }
-        if self.aberto.with_untracked(|a| a.cofres.is_empty()) { self.salvar_cofre("Geral", None, None).await?; }
+        if self.aberto.with_untracked(|a| a.cofres.is_empty()) { self.salvar_cofre("Geral", None, None, None).await?; }
         let alvo = self.aberto.with_untracked(|a| a.cofres.first().map(|c| c.id.clone())).ok_or_else(|| Falha::cod("COFRE_NAO_ENCONTRADO"))?;
         let (publica, privada) = compartilhar::nova_chave_de_entrada()?;
         let id = cripto::novo_id();

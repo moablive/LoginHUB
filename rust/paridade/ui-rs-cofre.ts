@@ -192,7 +192,7 @@ await b.js(`document.querySelector('.chip-editar')?.click()`);
 confere('o lápis do cofre abre o editor do cofre', await existe('cf-url-imagem'), await texto());
 await b.preencher('cf-url-imagem', `${ORIGEM}/favicon.svg`);
 await clica('cf-usar-url');
-confere('a URL vira a imagem do cofre (prévia no editor)', await b.esperar(`!!document.querySelector('.folha img.previa')`), await texto());
+confere('a URL vira a imagem do cofre (prévia no editor)', await b.esperar(`!!document.querySelector('.folha .ed-quadro img')`), await texto());
 await clica('cf-salvar');
 confere('depois de salvar, a barra lateral mostra a imagem no lugar do emoji', await b.esperar(`!!document.querySelector('.chip-linha .ico-cofre .ico-img')`), await b.js(`document.querySelector('.cofre-lateral')?.innerHTML.slice(0, 300)`));
 await b.js(`document.querySelector('.chip-editar')?.click()`);
@@ -228,6 +228,119 @@ await clica('mais-senha');
 confere('escolher uma opção fecha o menu e abre a folha', await b.esperar(`!${menuAberto} && !!document.querySelector('.folha')`), await texto());
 await b.js(`document.querySelector('.folha-topo button')?.click()`);
 await b.preencher('cofre-busca', '');
+
+// ---- cofre pai e sub-cofres: editor novo (prévia ao vivo, "Dentro de", ícone/cor em grades) e a hierarquia na barra
+const linhasCofres = () => b.js(`[...document.querySelectorAll('.cofre-lateral .chip-linha')].map((l) => ({ n: l.querySelector('.chip-nome').innerText.trim(), sub: l.classList.contains('subcofre') }))`) as Promise<Array<{ n: string; sub: boolean }>>;
+const editarCofre = (nome: string) => b.js(`[...document.querySelectorAll('.chip-linha')].find((l) => l.querySelector('.chip-nome')?.innerText.trim() === ${JSON.stringify(nome)})?.querySelector('[aria-label="Editar o cofre"]')?.click()`);
+const subDe = (nome: string) => b.js(`[...document.querySelectorAll('.chip-linha')].find((l) => l.querySelector('.chip-nome')?.innerText.trim() === ${JSON.stringify(nome)})?.querySelector('[aria-label="Novo sub-cofre"]')?.click()`);
+const escolhePai = (nome: string) => b.js(`(() => { const s = document.getElementById('cf-pai'); const o = [...s.options].find((x) => x.text === ${JSON.stringify(nome)}); if (!o) return false; s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+const opcoesPai = () => b.js(`[...document.getElementById('cf-pai').options].map((o) => o.text)`) as Promise<string[]>;
+const fechaFolha = () => b.js(`document.querySelector('.folha-topo button')?.click()`);
+const cofresDoServidor = async () => {
+    const e = await estado();
+    const conta = TS.decifrar(await TS.chaveMestraDe(PALAVRA, e.conta.kdf), e.conta.chave_por_senha, TS.adContaSenha(e.dono));
+    return e.cofres.map((c: any) => ({ id: c.id, ...TS.decifrarJson(conta, c.dados, TS.adCofre(e.dono, c.id)) })) as Array<{ id: string; nome: string; pai?: string }>;
+};
+const pausa = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+await clica('novo-cofre');
+confere('o editor novo tem prévia, nome, "Dentro de", ícone, cor, imagem e rodapé com Cancelar/Salvar', await existe('cf-nome') && !!(await b.js(`document.querySelector('.ed-cofre .ed-topo .ed-quadro') && document.getElementById('cf-pai') && document.querySelectorAll('.ed-ico').length >= 20 && document.querySelectorAll('.ed-cor').length === 10 && document.getElementById('cf-cancelar') && document.getElementById('cf-salvar')`)), await texto());
+confere('a prévia diz "Sem nome" e "Cofre principal" antes de digitar', (await b.js(`document.getElementById('cf-previa-nome').innerText`)) === 'Sem nome' && (await b.js(`document.getElementById('cf-previa-pai').innerText`)) === 'Cofre principal');
+await b.preencher('cf-nome', 'Sul Alimentos');
+confere('a prévia acompanha o nome digitado', await b.esperar(`document.getElementById('cf-previa-nome').innerText === 'Sul Alimentos'`), await texto());
+await b.js(`document.querySelector('.ed-ico[aria-label="Empresa"]').click()`);
+await b.js(`document.querySelector('.ed-cor[aria-label="Verde"]').click()`);
+confere('ícone e cor escolhidos ficam marcados (aria-pressed) e a prévia muda o emoji', (await b.js(`document.querySelector('.ed-ico[aria-label="Empresa"]').getAttribute('aria-pressed') + document.querySelector('.ed-cor[aria-label="Verde"]').getAttribute('aria-pressed')`)) === 'truetrue' && (await b.js(`document.querySelector('.ed-topo .ed-quadro').innerText`)) === '🏢');
+await clica('cf-salvar');
+confere('o cofre pai aparece na barra', await b.esperar(`[...document.querySelectorAll('.cofre-lateral .chip-nome')].some((x) => x.innerText.trim() === 'Sul Alimentos')`), await texto());
+await clica('novo-cofre');
+await existe('cf-pai');
+await b.preencher('cf-nome', 'Outro cofre');
+await clica('cf-salvar');
+await b.esperar(`[...document.querySelectorAll('.cofre-lateral .chip-nome')].some((x) => x.innerText.trim() === 'Outro cofre')`);
+
+// NETWORK dentro de Sul Alimentos, pelo "+" do cofre pai
+await subDe('Sul Alimentos');
+confere('"+ Sub-cofre" abre o editor já com o cofre pai escolhido', await existe('cf-pai') && (await b.js(`document.querySelector('.folha-topo h2').innerText`)) === 'Novo sub-cofre' && (await b.js(`document.getElementById('cf-previa-pai').innerText`)) === 'Sub-cofre de Sul Alimentos', await texto());
+confere('a lista "Dentro de" só tem cofres principais (nenhum sub-cofre)', (await opcoesPai()).length === 4 && (await opcoesPai()).every((o) => ['Nenhum (cofre principal)', 'Geral', 'Sul Alimentos', 'Outro cofre'].includes(o)), await opcoesPai());
+await b.preencher('cf-nome', 'NETWORK');
+await b.js(`document.querySelector('.ed-ico[aria-label="Rede"]').click()`);
+await clica('cf-salvar');
+confere('o sub-cofre aparece recuado logo abaixo do pai', await b.esperar(`(() => { const l = [...document.querySelectorAll('.cofre-lateral .chip-linha')].map((x) => [x.querySelector('.chip-nome').innerText.trim(), x.classList.contains('subcofre')]); const i = l.findIndex((x) => x[0] === 'Sul Alimentos'); return i >= 0 && l[i + 1]?.[0] === 'NETWORK' && l[i + 1][1] === true && l[i][1] === false; })()`), JSON.stringify(await linhasCofres()));
+{
+    const l = await cofresDoServidor();
+    const sul = l.find((x) => x.nome === 'Sul Alimentos'), net = l.find((x) => x.nome === 'NETWORK');
+    confere('no servidor o pai fica só dentro do registro cifrado do sub-cofre (e o pai não tem pai)', !!sul && !!net && net.pai === sul.id && sul.pai === undefined, l.map((x) => [x.nome, x.pai]));
+    confere('o TypeScript (cripto.ts) abre o registro com o campo novo, sem perder o resto', !!net && typeof (net as any).chave === 'string');
+}
+
+// recolher e expandir
+confere('o cofre pai ganha a seta de recolher (aria-expanded=true)', (await b.js(`document.querySelector('.chip-seta[aria-expanded="true"]')?.getAttribute('aria-label')`)) === 'Esconder os sub-cofres', await texto());
+await b.js(`document.querySelector('.chip-seta[aria-expanded]').click()`);
+confere('recolher esconde o sub-cofre e lembra no navegador', await b.esperar(`!document.querySelector('.cofre-lateral .chip-linha.subcofre') && document.querySelector('.chip-seta[aria-expanded]').getAttribute('aria-expanded') === 'false'`) && (await b.js(`localStorage.getItem('loginhub.rs.cofres-recolhidos')`)) !== '[]', await linhasCofres());
+await b.js(`document.querySelector('.chip-seta[aria-expanded]').click()`);
+confere('expandir mostra o sub-cofre de novo', await b.esperar(`!!document.querySelector('.cofre-lateral .chip-linha.subcofre')`), await linhasCofres());
+
+// o pai mostra os atalhos dos sub-cofres; o sub-cofre abre vazio
+await b.js(`[...document.querySelectorAll('.chip-linha')].find((l) => l.querySelector('.chip-nome').innerText.trim() === 'Sul Alimentos').querySelector('.chip').click()`);
+confere('abrir o pai mostra o atalho do sub-cofre', await b.esperar(`!![...document.querySelectorAll('.sub-atalho')].find((x) => x.innerText.includes('NETWORK'))`), await texto());
+await b.js(`[...document.querySelectorAll('.sub-atalho')].find((x) => x.innerText.includes('NETWORK')).click()`);
+confere('o atalho abre o sub-cofre (título da lista)', await b.esperar(`document.querySelector('.lista-cab h2')?.innerText.includes('NETWORK')`), await texto());
+
+// regras do editor
+await editarCofre('Sul Alimentos');
+await existe('cf-pai');
+confere('quem tem sub-cofres não pode entrar em outro (campo travado e explicado)', (await b.js(`document.getElementById('cf-pai').disabled`)) === true && (await tem('tem 1 sub-cofre')) && (await b.js(`document.getElementById('cf-pai').options.length`)) >= 1, await texto());
+await fechaFolha();
+await editarCofre('NETWORK');
+await existe('cf-pai');
+confere('o editor do sub-cofre mostra o pai e não oferece ele mesmo nem outros sub-cofres', (await b.js(`document.getElementById('cf-previa-pai').innerText`)) === 'Sub-cofre de Sul Alimentos' && !(await opcoesPai()).includes('NETWORK') && (await opcoesPai()).includes('Outro cofre') && (await b.js(`document.getElementById('cf-pai').disabled`)) === false, await opcoesPai());
+confere('a ordem do sub-cofre lista só os irmãos dele (aqui, ele sozinho)', (await b.js(`document.querySelectorAll('#cf-ordem li').length`)) === 1);
+
+// mover para outro pai
+confere('escolher outro pai muda a prévia', await escolhePai('Outro cofre') && await b.esperar(`document.getElementById('cf-previa-pai').innerText === 'Sub-cofre de Outro cofre'`), await b.js(`document.getElementById('cf-pai')?.outerHTML.slice(0, 600) + ' | prévia: ' + document.getElementById('cf-previa-pai')?.innerText`));
+await clica('cf-salvar');
+confere('mover: o sub-cofre passa a ficar sob o outro pai', await b.esperar(`(() => { const l = [...document.querySelectorAll('.cofre-lateral .chip-linha')].map((x) => x.querySelector('.chip-nome').innerText.trim()); return l.indexOf('NETWORK') === l.indexOf('Outro cofre') + 1; })()`), JSON.stringify(await linhasCofres()));
+{
+    const l = await cofresDoServidor();
+    confere('no servidor o pai do sub-cofre mudou', l.find((x) => x.nome === 'NETWORK')?.pai === l.find((x) => x.nome === 'Outro cofre')?.id, l.map((x) => [x.nome, x.pai]));
+}
+// tirar do pai (volta para a lista principal) e voltar a pôr
+await editarCofre('NETWORK');
+await existe('cf-pai');
+await b.js(`(() => { const s = document.getElementById('cf-pai'); s.value = ''; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+confere('"Nenhum" volta a prévia para cofre principal', await b.esperar(`document.getElementById('cf-previa-pai').innerText === 'Cofre principal'`));
+await clica('cf-salvar');
+confere('sem pai o cofre sai de dentro do outro', await b.esperar(`![...document.querySelectorAll('.cofre-lateral .chip-linha.subcofre')].length`), JSON.stringify(await linhasCofres()));
+await editarCofre('NETWORK');
+await existe('cf-pai');
+await escolhePai('Outro cofre');
+await clica('cf-salvar');
+await b.esperar(`!!document.querySelector('.cofre-lateral .chip-linha.subcofre')`);
+
+// apagar o pai: o sub-cofre sobe para a lista principal (não é apagado)
+await editarCofre('Outro cofre');
+await existe('cf-apagar');
+await clica('cf-apagar');
+confere('apagar o pai avisa que o sub-cofre volta para a lista principal', await tem('sub-cofre(s) dele não são apagados'), await texto());
+await clica('cf-apagar-ok');
+confere('o pai some e o sub-cofre continua, agora como cofre principal', await b.esperar(`(() => { const l = [...document.querySelectorAll('.cofre-lateral .chip-linha')].map((x) => [x.querySelector('.chip-nome').innerText.trim(), x.classList.contains('subcofre')]); return !l.some((x) => x[0] === 'Outro cofre') && l.some((x) => x[0] === 'NETWORK' && !x[1]); })()`), JSON.stringify(await linhasCofres()));
+{
+    const l = await cofresDoServidor();
+    confere('no servidor o sub-cofre promovido ficou sem pai', l.find((x) => x.nome === 'NETWORK')?.pai === undefined && !l.some((x) => x.nome === 'Outro cofre'), l.map((x) => [x.nome, x.pai]));
+}
+// limpeza do bloco: os cofres de teste saem (também prova o apagar sem filhos)
+for (const nome of ['NETWORK', 'Sul Alimentos']) {
+    await editarCofre(nome);
+    await existe('cf-apagar');
+    await clica('cf-apagar');
+    confere(`apagar ${nome} (sem sub-cofres) mostra o aviso simples`, await tem('Apagar o cofre apaga todos os itens dele. Não dá para desfazer.'), await texto());
+    await clica('cf-apagar-ok');
+    await b.esperar(`![...document.querySelectorAll('.cofre-lateral .chip-nome')].some((x) => x.innerText.trim() === ${JSON.stringify(nome)})`);
+    await pausa(300);
+}
+confere('depois da limpeza só resta o cofre Geral', JSON.stringify((await linhasCofres()).map((x) => x.n)) === JSON.stringify(['Geral']), JSON.stringify(await linhasCofres()));
+await b.js(`document.querySelector('.cofre-lateral .chip').click()`);
 
 // ---- cartão
 await clica('novo-item');

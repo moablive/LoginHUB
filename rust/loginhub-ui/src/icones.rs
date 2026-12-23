@@ -26,6 +26,7 @@ fn caminho(nome: &str) -> &'static str {
         "editar" => "M4 20h4L19 9l-4-4L4 16zM13.500 6.500l4 4",
         "lixeira" => "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6",
         "voltar" => "M15 5l-7 7 7 7",
+        "seta" => "M9 6l6 6-6 6",
         "menu" => "M4 7h16M4 12h16M4 17h16",
         "sinc" => "M20 11a8 8 0 0 0-14.500-3.500L4 9M4 4v5h5M4 13a8 8 0 0 0 14.500 3.500L20 15M20 20v-5h-5",
         "enviar" => "M10 14l10-10M20 4l-6 16-4-6-6-4z",

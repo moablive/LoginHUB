@@ -33,6 +33,8 @@ pub struct CofreAberto {
     pub imagem: Option<String>,
     pub ordem: Option<f64>,
     pub geracao: Option<i64>,
+    /// Id do cofre pai (sub-cofre de um nível): vive só no registro cifrado; ausente = cofre principal.
+    pub pai: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -101,6 +103,7 @@ fn abrir_registro(conta: &[u8], dono: &str, c: &Value) -> Result<CofreAberto, Er
         imagem: ot(&d, "imagem").filter(|i| imagem_do_cofre_valida(i)),
         ordem: d.get("ordem").and_then(|o| o.as_f64()),
         geracao: c.get("geracao").and_then(|g| g.as_i64()),
+        pai: ot(&d, "pai").filter(|p| !p.is_empty() && *p != id),
         id,
     })
 }
@@ -150,7 +153,7 @@ pub fn abrir_tudo(conta: &[u8], estado: &Value, fixado: &dyn Fn(&str) -> Option<
                 };
                 abertos_ids.push(id.clone());
                 r.compartilhados.push(CofreCompartilhado {
-                    base: CofreAberto { id: id.clone(), nome: d.nome, chave, icone: d.icone, cor: d.cor, imagem: None, ordem: None, geracao: c.get("geracao").and_then(|g| g.as_i64()) },
+                    base: CofreAberto { id: id.clone(), nome: d.nome, chave, icone: d.icone, cor: d.cor, imagem: None, ordem: None, geracao: c.get("geracao").and_then(|g| g.as_i64()), pai: None },
                     papel: t(&c, "papel"),
                     dono: dono_c.clone(),
                     dono_nome: ot(&c, "dono_nome"),
@@ -224,7 +227,7 @@ pub fn trocar_senha(nova: &str, conta: &[u8], dono: &str) -> Result<Value, Erro>
 
 // ------------------------------------------------------------ registros cifrados
 
-/// O que vai cifrado no registro do cofre: nome, chave e, quando existem, ícone, cor, imagem e ordem.
+/// O que vai cifrado no registro do cofre: nome, chave e, quando existem, ícone, cor, imagem, ordem e o cofre pai.
 pub fn dados_do_cofre(c: &CofreAberto) -> Map<String, Value> {
     let mut m = Map::new();
     m.insert("nome".into(), json!(c.nome));
@@ -232,8 +235,27 @@ pub fn dados_do_cofre(c: &CofreAberto) -> Map<String, Value> {
     if let Some(i) = c.icone.as_ref().filter(|s| !s.is_empty()) { m.insert("icone".into(), json!(i)); }
     if let Some(i) = c.cor.as_ref().filter(|s| !s.is_empty()) { m.insert("cor".into(), json!(i)); }
     if let Some(i) = c.imagem.as_ref().filter(|i| imagem_do_cofre_valida(i)) { m.insert("imagem".into(), json!(i)); }
+    if let Some(p) = c.pai.as_ref().filter(|p| !p.is_empty() && **p != c.id) { m.insert("pai".into(), json!(p)); }
     if let Some(o) = c.ordem { m.insert("ordem".into(), if o.fract() == 0.0 { json!(o as i64) } else { json!(o) }); }
     m
+}
+
+/// O pai que vale para a tela: só de um nível e só entre cofres próprios. Pai que sumiu, que é o próprio cofre ou que também é sub-cofre = raiz.
+pub fn pai_efetivo<'a>(cofres: &'a [CofreAberto], c: &CofreAberto) -> Option<&'a str> {
+    let p = c.pai.as_deref().filter(|p| *p != c.id)?;
+    let pai = cofres.iter().find(|x| x.id == p)?;
+    pai.pai.is_none().then_some(pai.id.as_str())
+}
+
+/// Confere se `id` (cofre novo = `None`) pode ficar dentro de `pai`. Códigos: `PAI_INVALIDO` (não existe ou é ele mesmo), `PAI_E_SUBCOFRE`
+/// (só um nível) e `COFRE_TEM_SUBCOFRES` (quem já tem sub-cofres não vira sub-cofre).
+pub fn validar_pai(cofres: &[CofreAberto], id: Option<&str>, pai: Option<&str>) -> Result<(), &'static str> {
+    let Some(pai) = pai else { return Ok(()) };
+    if Some(pai) == id { return Err("PAI_INVALIDO"); }
+    let Some(p) = cofres.iter().find(|x| x.id == pai) else { return Err("PAI_INVALIDO") };
+    if pai_efetivo(cofres, p).is_some() { return Err("PAI_E_SUBCOFRE"); }
+    if id.is_some_and(|i| cofres.iter().any(|x| x.pai.as_deref() == Some(i))) { return Err("COFRE_TEM_SUBCOFRES"); }
+    Ok(())
 }
 
 pub fn cifrar_cofre(conta: &[u8], dono: &str, c: &CofreAberto) -> Result<String, Erro> {
@@ -250,7 +272,7 @@ mod testes {
 
     fn estado_de_teste(conta: &[u8], dono: &str) -> (Value, Vec<u8>) {
         let chave_cofre = cripto::nova_chave().unwrap();
-        let c = CofreAberto { id: "c1".into(), nome: "Geral".into(), chave: chave_cofre.clone(), icone: Some("casa".into()), cor: None, imagem: None, ordem: Some(0.0), geracao: Some(1) };
+        let c = CofreAberto { id: "c1".into(), nome: "Geral".into(), chave: chave_cofre.clone(), icone: Some("casa".into()), cor: None, imagem: None, ordem: Some(0.0), geracao: Some(1), pai: None };
         let item = json!({ "titulo": "Banco", "usuario": "ana", "senha": "s", "url": "", "totp": "", "notas": "", "tipo": "login", "campo_novo_desconhecido": [1, 2] });
         let estado = json!({
             "dono": dono, "conta": null,
@@ -259,6 +281,42 @@ mod testes {
             "pessoa": null, "compartilhados": [], "membros": [], "digitais": []
         });
         (estado, chave_cofre)
+    }
+
+    fn cofre_de_teste(id: &str, pai: Option<&str>) -> CofreAberto {
+        CofreAberto { id: id.into(), nome: id.into(), chave: vec![1; 32], icone: None, cor: None, imagem: None, ordem: None, geracao: None, pai: pai.map(String::from) }
+    }
+
+    #[test]
+    fn o_pai_atravessa_o_registro_cifrado_e_cofre_antigo_abre_sem_pai() {
+        let conta = [6u8; 32];
+        let filho = cofre_de_teste("f1", Some("p1"));
+        let estado = json!({ "dono": "u:9", "conta": null, "cofres": [
+            { "id": "f1", "dados": cifrar_cofre(&conta, "u:9", &filho).unwrap(), "geracao": 0 },
+            { "id": "p1", "dados": cifrar_cofre(&conta, "u:9", &cofre_de_teste("p1", None)).unwrap(), "geracao": 0 }],
+            "itens": [], "pessoa": null, "compartilhados": [], "membros": [], "digitais": [] });
+        let a = abrir_tudo(&conta, &estado, &|_| None);
+        assert_eq!(a.ilegiveis, 0);
+        assert_eq!(a.cofres.iter().find(|c| c.id == "f1").unwrap().pai.as_deref(), Some("p1"));
+        assert_eq!(a.cofres.iter().find(|c| c.id == "p1").unwrap().pai, None);
+        assert!(!dados_do_cofre(&cofre_de_teste("p1", None)).contains_key("pai"));
+        assert!(!dados_do_cofre(&cofre_de_teste("x", Some("x"))).contains_key("pai"));
+    }
+
+    #[test]
+    fn regras_do_cofre_pai() {
+        let l = vec![cofre_de_teste("a", None), cofre_de_teste("b", Some("a")), cofre_de_teste("c", None), cofre_de_teste("d", Some("sumiu"))];
+        assert_eq!(validar_pai(&l, Some("c"), Some("a")), Ok(()));
+        assert_eq!(validar_pai(&l, None, Some("a")), Ok(()));
+        assert_eq!(validar_pai(&l, Some("c"), None), Ok(()));
+        assert_eq!(validar_pai(&l, Some("c"), Some("c")), Err("PAI_INVALIDO"));
+        assert_eq!(validar_pai(&l, Some("c"), Some("nao")), Err("PAI_INVALIDO"));
+        assert_eq!(validar_pai(&l, Some("c"), Some("b")), Err("PAI_E_SUBCOFRE"));
+        assert_eq!(validar_pai(&l, Some("a"), Some("c")), Err("COFRE_TEM_SUBCOFRES"));
+        assert_eq!(pai_efetivo(&l, &l[1]), Some("a"));
+        assert_eq!(pai_efetivo(&l, &l[3]), None);
+        assert_eq!(pai_efetivo(&l, &l[0]), None);
+        assert_eq!(validar_pai(&l, Some("c"), Some("d")), Ok(()));
     }
 
     #[test]

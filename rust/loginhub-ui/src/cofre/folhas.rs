@@ -6,7 +6,7 @@ use super::pagina::rodar;
 use super::util::*;
 use crate::{kit::Folha, uteis};
 use leptos::{prelude::*, task::spawn_local};
-use loginhub_core::{cofre::{imagem_do_cofre_valida, ItemAberto}, envio as nucleo_envio, cripto};
+use loginhub_core::{cofre::{self, imagem_do_cofre_valida, ItemAberto}, envio as nucleo_envio, cripto};
 use serde_json::{json, Value};
 
 fn ctx() -> Cofre {
@@ -17,30 +17,49 @@ fn titulo(s: &'static str) -> Signal<String> {
     Signal::derive(move || s.to_string())
 }
 
-// ------------------------------------------------------------------ cofre (nome, aparência, ordem)
+// ------------------------------------------------------------------ cofre (nome, aparência, cofre pai, ordem)
 
+/// O quadrado do cofre (prévia grande do editor e da barra): imagem, se houver, ou o emoji do ícone sobre a cor do cofre.
+fn quadro_do_cofre(imagem: Option<String>, icone: &str, cor: &str) -> impl IntoView {
+    let miolo = match imagem { Some(i) => view! { <img src=i alt="" /> }.into_any(), None => emoji_do_cofre(Some(icone)).into_any() };
+    view! { <span class="ed-quadro" style=format!("--c:{}", cor_do_cofre(Some(cor))) aria-hidden="true">{miolo}</span> }
+}
+
+/// Editor do cofre: prévia ao vivo, nome, "Dentro de" (cofre pai, um nível), ícone, cor, imagem (arquivo ou URL), ordem entre irmãos e a zona
+/// de perigo. `pai_inicial` preenche o "Dentro de" ao criar um sub-cofre a partir do pai.
 #[component]
-pub fn EditorDeCofre(id: Option<String>, ao_fechar: Callback<()>, ao_apagado: Callback<()>) -> impl IntoView {
+pub fn EditorDeCofre(id: Option<String>, pai_inicial: Option<String>, ao_fechar: Callback<()>, ao_apagado: Callback<()>) -> impl IntoView {
     let c = ctx();
-    let atual = id.as_ref().and_then(|i| c.aberto.with_untracked(|a| a.cofres.iter().find(|x| &x.id == i).cloned()));
+    let (atual, pai_atual, qtd_filhos) = c.aberto.with_untracked(|a| {
+        let atual = id.as_ref().and_then(|i| a.cofres.iter().find(|x| &x.id == i).cloned());
+        let pai = atual.as_ref().and_then(|x| cofre::pai_efetivo(&a.cofres, x).map(String::from));
+        let filhos = id.as_ref().map(|i| a.cofres.iter().filter(|x| cofre::pai_efetivo(&a.cofres, x) == Some(i.as_str())).count()).unwrap_or(0);
+        (atual, pai, filhos)
+    });
     let nome = RwSignal::new(atual.as_ref().map(|x| x.nome.clone()).unwrap_or_default());
     let icone = RwSignal::new(atual.as_ref().and_then(|x| x.icone.clone()).unwrap_or_else(|| "carteira".into()));
     let cor = RwSignal::new(atual.as_ref().and_then(|x| x.cor.clone()).unwrap_or_else(|| "roxo".into()));
     let imagem = RwSignal::new(atual.as_ref().and_then(|x| x.imagem.clone()));
+    let pai = RwSignal::new(pai_atual.or(pai_inicial).unwrap_or_default());
     let url_imagem = RwSignal::new(String::new());
     let tinha_imagem = imagem.get_untracked().is_some();
     let erro = RwSignal::new(None::<String>);
     let ocupado = RwSignal::new(false);
     let apagar = RwSignal::new(false);
     let novo = id.is_none();
-    let (id_salvar, id_apagar) = (id.clone(), id.clone());
-    let salvar = move |_| {
+    let (id_salvar, id_apagar, id_ordem) = (id.clone(), id.clone(), id.clone());
+    // Cofres onde este pode ficar: os principais (sem pai) que não são ele mesmo; quem já tem sub-cofres não entra em outro.
+    let candidatos = move || { let meu = id.clone(); c.aberto.with(|a| a.cofres.iter().filter(|x| cofre::pai_efetivo(&a.cofres, x).is_none() && Some(&x.id) != meu.as_ref()).map(|x| (x.id.clone(), x.nome.clone())).collect::<Vec<_>>()) };
+    let nome_do_pai = move |p: &str| c.aberto.with(|a| a.cofres.iter().find(|x| x.id == p).map(|x| x.nome.clone())).unwrap_or_default();
+    let salvar = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
         let n = nome.get_untracked();
         if n.trim().is_empty() { return erro.set(Some("Dê um nome ao cofre.".into())); }
         let img = match imagem.get_untracked() { Some(i) if imagem_do_cofre_valida(&i) => Some(i), Some(_) => return erro.set(Some("A imagem é grande demais para o cofre. Escolha outra.".into())), None => if tinha_imagem { Some(String::new()) } else { None } };
         let id = id_salvar.clone();
+        let p = Some(pai.get_untracked()).filter(|p| !p.is_empty());
         rodar(ocupado, erro, "Não foi possível salvar o cofre.", async move {
-            c.salvar_cofre(&n, id.as_deref(), Some((Some(icone.get_untracked()), Some(cor.get_untracked()), img))).await?;
+            c.salvar_cofre(&n, id.as_deref(), Some((Some(icone.get_untracked()), Some(cor.get_untracked()), img)), Some(p)).await?;
             ao_fechar.run(());
             Ok(())
         });
@@ -49,42 +68,80 @@ pub fn EditorDeCofre(id: Option<String>, ao_fechar: Callback<()>, ao_apagado: Ca
         let Some(id) = id_apagar.clone() else { return };
         rodar(ocupado, erro, "Não foi possível apagar o cofre.", async move { c.apagar_cofre(&id).await?; ao_apagado.run(()); ao_fechar.run(()); Ok(()) });
     };
+    // Ordem entre irmãos (principais entre si, ou os sub-cofres do mesmo pai); a gravação leva a lista inteira.
+    let irmaos = Callback::new(move |_: ()| -> Vec<(String, String)> {
+        let Some(meu) = id_ordem.clone() else { return vec![] };
+        c.aberto.with(|a| {
+            let meu_pai = a.cofres.iter().find(|x| x.id == meu).and_then(|x| cofre::pai_efetivo(&a.cofres, x));
+            a.cofres.iter().filter(|x| cofre::pai_efetivo(&a.cofres, x) == meu_pai).map(|x| (x.id.clone(), x.nome.clone())).collect()
+        })
+    });
     let mover = move |id: String, delta: i32| {
+        let sib: Vec<String> = irmaos.run(()).into_iter().map(|x| x.0).collect();
+        let Some(p) = sib.iter().position(|x| *x == id) else { return };
+        let q = p as i32 + delta;
+        if q < 0 || q >= sib.len() as i32 { return; }
         let mut ids: Vec<String> = c.aberto.with_untracked(|a| a.cofres.iter().map(|x| x.id.clone()).collect());
-        let Some(p) = ids.iter().position(|x| *x == id) else { return };
-        let q = (p as i32 + delta).clamp(0, ids.len() as i32 - 1) as usize;
-        if q == p { return; }
-        ids.swap(p, q);
+        let (i, j) = (ids.iter().position(|x| *x == sib[p]), ids.iter().position(|x| *x == sib[q as usize]));
+        let (Some(i), Some(j)) = (i, j) else { return };
+        ids.swap(i, j);
         rodar(ocupado, erro, "Não foi possível reordenar.", async move { c.reordenar_cofres(&ids).await });
     };
+    let titulo_folha = Signal::derive(move || if novo { if pai.get().is_empty() { "Novo cofre".to_string() } else { "Novo sub-cofre".to_string() } } else { "Editar o cofre".to_string() });
     view! {
-        <Folha titulo=Signal::derive(move || if novo { "Novo cofre".to_string() } else { "Editar o cofre".to_string() }) ao_fechar=ao_fechar>
-            <label for="cf-nome">"Nome"</label>
-            <input id="cf-nome" prop:value=move || nome.get() on:input=move |ev| nome.set(event_target_value(&ev)) />
-            <label>"Ícone"</label>
-            <div class="grade-icones">{ICONES.iter().map(|(i, n, e)| { let i = *i; view! { <button type="button" class=move || if icone.get() == i { "chip ativo" } else { "chip" } title=*n on:click=move |_| icone.set(i.to_string())>{*e}</button> } }).collect_view()}</div>
-            <label>"Cor"</label>
-            <div class="grade-icones">{CORES.iter().map(|(i, n, h)| { let i = *i; view! { <button type="button" class=move || if cor.get() == i { "chip ativo" } else { "chip" } title=*n style=format!("background:{h}33;border-color:{h}") on:click=move |_| cor.set(i.to_string())>{*n}</button> } }).collect_view()}</div>
-            <label>"Imagem no lugar do ícone (opcional)"</label>
-            <div class="foto-edicao">{move || imagem.get().map(|i| view! { <img class="previa" src=i alt="" /> })}
-                <input type="file" accept="image/png,image/jpeg,image/webp" on:change=move |ev| { let input: web_sys::HtmlInputElement = event_target(&ev); crate::kit::quadrado(input, move |r| match r { Ok(u) => { imagem.set(Some(u)); erro.set(None) } Err(m) => erro.set(Some(m)) }); } />
-                <Show when=move || imagem.get().is_some()><button type="button" class="mini sec" on:click=move |_| imagem.set(None)>"Tirar"</button></Show></div>
-            <label for="cf-url-imagem">"…ou o endereço de uma imagem (URL)"</label>
-            <div class="linha-form">
-                <input id="cf-url-imagem" type="url" placeholder="https://exemplo.com/logo.png" prop:value=move || url_imagem.get() on:input=move |ev| url_imagem.set(event_target_value(&ev)) />
-                <button type="button" class="mini sec" id="cf-usar-url" on:click=move |_| crate::kit::quadrado_da_url(&url_imagem.get_untracked(), move |r| match r { Ok(u) => { imagem.set(Some(u)); erro.set(None); url_imagem.set(String::new()) } Err(m) => erro.set(Some(m)) })>"Usar"</button>
-            </div>
-            <p class="peq">"A imagem é baixada aqui no navegador, reduzida e guardada cifrada no cofre — o endereço não é guardado."</p>
-            <Show when=move || erro.get().is_some()><p class="erro" role="alert">{move || erro.get().unwrap_or_default()}</p></Show>
-            <button type="button" id="cf-salvar" disabled=move || ocupado.get() on:click=salvar>"Salvar"</button>
-            {(!novo).then(|| view! {
-                <h3>"Ordem dos cofres"</h3>
-                <ul class="cats">{move || c.aberto.with(|a| a.cofres.iter().map(|x| (x.id.clone(), x.nome.clone())).collect::<Vec<_>>()).into_iter().map(|(i, n)| { let (a, b) = (i.clone(), i.clone()); view! { <li class="cat"><span class="meio">{n}</span>
-                    <button type="button" class="mini sec" aria-label="Subir" on:click=move |_| mover(a.clone(), -1)>"▲"</button><button type="button" class="mini sec" aria-label="Descer" on:click=move |_| mover(b.clone(), 1)>"▼"</button></li> } }).collect_view()}</ul>
-                <Show when=move || !apagar.get() fallback=move || view! { <p class="aviso">"Apagar o cofre apaga todos os itens dele. Não dá para desfazer."</p><button type="button" class="perigo" id="cf-apagar-ok" disabled=move || ocupado.get() on:click=apagar_ok.clone()>"Apagar de vez"</button> }>
-                    <button type="button" class="sec perigo-txt" id="cf-apagar" on:click=move |_| apagar.set(true)>"Apagar este cofre"</button>
-                </Show>
-            })}
+        <Folha titulo=titulo_folha ao_fechar=ao_fechar>
+            <form class="ed-cofre" on:submit=salvar>
+                <div class="ed-topo">
+                    {move || quadro_do_cofre(imagem.get(), &icone.get(), &cor.get())}
+                    <div class="ed-topo-txt">
+                        <p class="ed-nome-previa" id="cf-previa-nome">{move || { let n = nome.get(); if n.trim().is_empty() { "Sem nome".to_string() } else { n } }}</p>
+                        <p class="peq" id="cf-previa-pai">{move || { let p = pai.get(); if p.is_empty() { "Cofre principal".to_string() } else { format!("Sub-cofre de {}", nome_do_pai(&p)) } }}</p>
+                    </div>
+                </div>
+                <label for="cf-nome">"Nome"</label>
+                <input id="cf-nome" autocomplete="off" placeholder="Ex.: Sul Alimentos" prop:value=move || nome.get() on:input=move |ev| nome.set(event_target_value(&ev)) />
+                <label for="cf-pai">"Dentro de"</label>
+                <select id="cf-pai" disabled={qtd_filhos > 0} prop:value=move || pai.get() on:change=move |ev| pai.set(event_target_value(&ev))>
+                    <option value="" selected=move || pai.get().is_empty()>"Nenhum (cofre principal)"</option>
+                    {move || candidatos().into_iter().map(|(i, n)| { let i2 = i.clone(); view! { <option value=i selected=move || pai.get() == i2>{n}</option> } }).collect_view()}
+                </select>
+                <p class="peq ed-dica">{if qtd_filhos > 0 { format!("Este cofre tem {qtd_filhos} sub-cofre(s), então fica no nível principal. Há só um nível de sub-cofres.") } else { "Escolha um cofre para este ficar dentro dele, como um sub-cofre (ex.: NETWORK dentro de Sul Alimentos).".to_string() }}</p>
+                <fieldset class="ed-bloco"><legend>"Ícone"</legend>
+                    <div class="ed-grade ed-icones" role="group" aria-label="Ícone do cofre">{ICONES.iter().map(|(i, n, e)| { let i = *i; view! { <button type="button" class="ed-ico" aria-pressed=move || (icone.get() == i).to_string() aria-label=*n title=*n on:click=move |_| icone.set(i.to_string())>{*e}</button> } }).collect_view()}</div>
+                </fieldset>
+                <fieldset class="ed-bloco"><legend>"Cor"</legend>
+                    <div class="ed-grade ed-cores" role="group" aria-label="Cor do cofre">{CORES.iter().map(|(i, n, h)| { let i = *i; view! { <button type="button" class="ed-cor" aria-pressed=move || (cor.get() == i).to_string() aria-label=*n title=*n style=format!("--c:{h}") on:click=move |_| cor.set(i.to_string())></button> } }).collect_view()}</div>
+                </fieldset>
+                <fieldset class="ed-bloco"><legend>"Imagem no lugar do ícone (opcional)"</legend>
+                    <div class="ed-imagem">
+                        <input id="cf-arquivo" type="file" accept="image/png,image/jpeg,image/webp" aria-label="Enviar uma imagem" on:change=move |ev| { let input: web_sys::HtmlInputElement = event_target(&ev); crate::kit::quadrado(input, move |r| match r { Ok(u) => { imagem.set(Some(u)); erro.set(None) } Err(m) => erro.set(Some(m)) }); } />
+                        <Show when=move || imagem.get().is_some()><button type="button" class="mini sec" id="cf-tirar-imagem" on:click=move |_| imagem.set(None)>"Tirar imagem"</button></Show>
+                    </div>
+                    <label for="cf-url-imagem">"…ou o endereço de uma imagem (URL)"</label>
+                    <div class="linha-form">
+                        <input id="cf-url-imagem" type="url" placeholder="https://exemplo.com/logo.png" prop:value=move || url_imagem.get() on:input=move |ev| url_imagem.set(event_target_value(&ev)) />
+                        <button type="button" class="mini sec" id="cf-usar-url" on:click=move |_| crate::kit::quadrado_da_url(&url_imagem.get_untracked(), move |r| match r { Ok(u) => { imagem.set(Some(u)); erro.set(None); url_imagem.set(String::new()) } Err(m) => erro.set(Some(m)) })>"Usar"</button>
+                    </div>
+                    <p class="peq">"A imagem é baixada aqui no navegador, reduzida e guardada cifrada no cofre — o endereço não é guardado."</p>
+                </fieldset>
+                {(!novo).then(|| view! {
+                    <details class="ed-ordem" id="cf-ordem">
+                        <summary>"Ordem na lista"</summary>
+                        <ul class="cats">{move || irmaos.run(()).into_iter().map(|(i, n)| { let (a, b) = (i.clone(), i.clone()); view! { <li class="cat"><span class="meio">{n}</span>
+                            <button type="button" class="mini sec" aria-label="Subir" on:click=move |_| mover(a.clone(), -1)>"▲"</button><button type="button" class="mini sec" aria-label="Descer" on:click=move |_| mover(b.clone(), 1)>"▼"</button></li> } }).collect_view()}</ul>
+                    </details>
+                    <div class="ed-perigo">
+                        <Show when=move || !apagar.get() fallback=move || view! { <p class="aviso">{if qtd_filhos > 0 { format!("Apagar o cofre apaga todos os itens dele. Os {qtd_filhos} sub-cofre(s) dele não são apagados: voltam para a lista principal. Não dá para desfazer.") } else { "Apagar o cofre apaga todos os itens dele. Não dá para desfazer.".to_string() }}</p><button type="button" class="perigo" id="cf-apagar-ok" disabled=move || ocupado.get() on:click=apagar_ok.clone()>"Apagar de vez"</button> }>
+                            <button type="button" class="sec perigo-txt" id="cf-apagar" on:click=move |_| apagar.set(true)>"Apagar este cofre"</button>
+                        </Show>
+                    </div>
+                })}
+                <Show when=move || erro.get().is_some()><p class="erro" role="alert">{move || erro.get().unwrap_or_default()}</p></Show>
+                <div class="ed-rodape">
+                    <button type="button" class="sec" id="cf-cancelar" on:click=move |_| ao_fechar.run(())>"Cancelar"</button>
+                    <button type="submit" id="cf-salvar" disabled=move || ocupado.get()>"Salvar"</button>
+                </div>
+            </form>
         </Folha>
     }
 }

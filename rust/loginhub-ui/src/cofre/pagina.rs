@@ -10,7 +10,7 @@ use super::util::*;
 use crate::{icones::icone, kit::Folha, sessao, uteis};
 use gloo_storage::{LocalStorage, Storage};
 use leptos::{prelude::*, task::spawn_local};
-use loginhub_core::cofre::ItemAberto;
+use loginhub_core::cofre::{self as nucleo_cofre, ItemAberto};
 use serde_json::Value;
 use std::future::Future;
 
@@ -43,6 +43,7 @@ pub struct EdicaoDeItem {
 /// Cores dos ícones de item (texto branco, contraste AA para texto grande e negrito).
 const PALETA: [&str; 8] = ["#0572ec", "#7c3aed", "#c2410c", "#0f766e", "#be185d", "#4d7c0f", "#1d4ed8", "#a21caf"];
 const CHAVE_FAVORITOS: &str = "loginhub.rs.favoritos";
+const CHAVE_RECOLHIDOS: &str = "loginhub.rs.cofres-recolhidos";
 
 fn cor_do_item(titulo: &str) -> &'static str {
     let h = titulo.to_lowercase().bytes().fold(7u32, |a, b| a.wrapping_mul(31).wrapping_add(b as u32));
@@ -117,6 +118,10 @@ pub fn CofrePagina(modo: Modo, #[prop(optional)] ao_sair: Option<Callback<()>>) 
     let copiado = RwSignal::new(None::<String>);
     let form = RwSignal::new(None::<EdicaoDeItem>);
     let editor_cofre = RwSignal::new(None::<Option<String>>);
+    // Cofre pai já escolhido ao abrir o editor por "+ Sub-cofre"; e os cofres principais com os sub-cofres recolhidos na barra (lembrado no navegador).
+    let pai_novo = RwSignal::new(None::<String>);
+    let recolhidos = RwSignal::new(LocalStorage::get::<Vec<String>>(CHAVE_RECOLHIDOS).unwrap_or_default());
+    Effect::new(move |_| { let r = recolhidos.get(); let _ = LocalStorage::set(CHAVE_RECOLHIDOS, r); });
     let mostrar_digitais = RwSignal::new(false);
     let mostrar_aparelhos = RwSignal::new(false);
     let mostrar_senha_nova = RwSignal::new(false);
@@ -232,6 +237,23 @@ pub fn CofrePagina(modo: Modo, #[prop(optional)] ao_sair: Option<Callback<()>>) 
 
     // ----- lista
     let todos_cofres = move || c.aberto.with(|a| a.cofres.iter().map(|x| (x.id.clone(), x.nome.clone(), x.icone.clone(), x.cor.clone(), "dono".to_string(), x.imagem.clone())).chain(a.compartilhados.iter().map(|x| (x.base.id.clone(), x.base.nome.clone(), x.base.icone.clone(), x.base.cor.clone(), x.papel.clone(), x.base.imagem.clone()))).collect::<Vec<_>>());
+    // A barra: cada cofre principal e, logo abaixo (se não estiver recolhido), os sub-cofres dele; depois os cofres que outras contas compartilharam comigo.
+    // (id, nome, ícone, cor, papel, imagem, nível, quantidade de sub-cofres)
+    let linhas_cofres = move || {
+        let rec = recolhidos.get();
+        c.aberto.with(|a| {
+            let mut v: Vec<(String, String, Option<String>, Option<String>, String, Option<String>, u8, usize)> = vec![];
+            for r in a.cofres.iter().filter(|x| nucleo_cofre::pai_efetivo(&a.cofres, x).is_none()) {
+                let filhos: Vec<_> = a.cofres.iter().filter(|x| nucleo_cofre::pai_efetivo(&a.cofres, x) == Some(r.id.as_str())).collect();
+                v.push((r.id.clone(), r.nome.clone(), r.icone.clone(), r.cor.clone(), "dono".into(), r.imagem.clone(), 0, filhos.len()));
+                if !rec.contains(&r.id) {
+                    for f in filhos { v.push((f.id.clone(), f.nome.clone(), f.icone.clone(), f.cor.clone(), "dono".into(), f.imagem.clone(), 1, 0)); }
+                }
+            }
+            for x in &a.compartilhados { v.push((x.base.id.clone(), x.base.nome.clone(), x.base.icone.clone(), x.base.cor.clone(), x.papel.clone(), x.base.imagem.clone(), 0, 0)); }
+            v
+        })
+    };
     let visiveis = move || {
         let termo = busca.get().trim().to_lowercase();
         let atual = cofre_atual.get();
@@ -546,21 +568,31 @@ pub fn CofrePagina(modo: Modo, #[prop(optional)] ao_sair: Option<Callback<()>>) 
                         <small class="peq">{move || if c.offline.get() { format!("Sem internet · cópia de {}", quando_sincronizou()) } else if !quando_sincronizou().is_empty() { format!("Sincronizado {}", quando_sincronizou()) } else { String::new() }}</small></div></div>
                     <nav class="nav" aria-label="Cofres e categorias">
                         <p class="nav-titulo">"Cofres"</p>
-                        {move || todos_cofres().into_iter().map(|(id, nome, icone_c, cor, papel, imagem_c)| {
+                        {move || {
+                            let algum_pai = linhas_cofres().iter().any(|l| l.7 > 0);
+                            linhas_cofres().into_iter().map(|(id, nome, icone_c, cor, papel, imagem_c, nivel, filhos)| {
                             let id2 = id.clone();
                             let id3 = id.clone();
                             let id4 = id.clone();
+                            let id5 = id.clone();
+                            let id6 = id.clone();
                             let n = c.aberto.with(|a| a.itens.iter().filter(|i| i.cofre_id == id).count());
                             let compart = papel != "dono";
                             let icone_vista = match imagem_c { Some(i) => view! { <img class="ico-img" src=i alt="" /> }.into_any(), None => view! { {emoji_do_cofre(icone_c.as_deref())} }.into_any() };
                             let cor = cor_do_cofre(cor.as_deref());
-                            view! { <div class="chip-linha" style=format!("--c:{cor}")>
+                            let seta = if filhos > 0 {
+                                view! { <button type="button" class="chip-seta" aria-label=move || if recolhidos.with(|r| r.contains(&id5)) { "Mostrar os sub-cofres" } else { "Esconder os sub-cofres" } aria-expanded=move || (!recolhidos.with(|r| r.contains(&id6))).to_string() on:click={ let id = id.clone(); move |_| recolhidos.update(|r| { if let Some(p) = r.iter().position(|x| *x == id) { r.remove(p); } else { r.push(id.clone()); } })}>{icone("seta")}</button> }.into_any()
+                            } else if algum_pai && nivel == 0 { view! { <span class="chip-seta vazio" aria-hidden="true"></span> }.into_any() } else { ().into_any() };
+                            let id_sub = id.clone();
+                            view! { <div class=if nivel == 1 { "chip-linha subcofre" } else { "chip-linha" } style=format!("--c:{cor}")>
+                                {seta}
                                 <button type="button" class=move || if cofre_atual.get().as_deref() == Some(&id2) { "chip ativo" } else { "chip" } style=format!("--c:{cor}") on:click=move |_| { cofre_atual.set(Some(id3.clone())); menu.set(false); }>
                                 <span class="ico-cofre" aria-hidden="true">{icone_vista}</span><span class="chip-nome">{nome}</span>{compart.then(|| view! { <span class="selo azul">{papel.clone()}</span> })}<span class="contagem">{n}</span></button>
-                                {(!compart).then(|| view! { <button type="button" class="chip-editar" title="Editar o cofre: nome, ícone, cor ou imagem" aria-label="Editar o cofre" disabled=move || c.offline.get() on:click=move |_| editor_cofre.set(Some(Some(id4.clone())))>{icone("editar")}</button> })}
+                                {(!compart).then(|| view! { <button type="button" class="chip-editar" title="Editar o cofre: nome, ícone, cor, imagem ou cofre pai" aria-label="Editar o cofre" disabled=move || c.offline.get() on:click=move |_| editor_cofre.set(Some(Some(id4.clone())))>{icone("editar")}</button> })}
+                                {(!compart && nivel == 0).then(|| view! { <button type="button" class="chip-editar chip-sub" title="Novo sub-cofre dentro deste" aria-label="Novo sub-cofre" disabled=move || c.offline.get() on:click=move |_| { pai_novo.set(Some(id_sub.clone())); editor_cofre.set(Some(None)); }>{icone("mais")}</button> })}
                             </div> }
-                        }).collect_view()}
-                        <button type="button" class="chip novo" id="novo-cofre" disabled=move || c.offline.get() on:click=move |_| editor_cofre.set(Some(None))><span class="ico-cofre" aria-hidden="true">{icone("mais")}</span><span class="chip-nome">"+ Novo cofre"</span></button>
+                        }).collect_view() }}
+                        <button type="button" class="chip novo" id="novo-cofre" disabled=move || c.offline.get() on:click=move |_| { pai_novo.set(None); editor_cofre.set(Some(None)); }><span class="ico-cofre" aria-hidden="true">{icone("mais")}</span><span class="chip-nome">"+ Novo cofre"</span></button>
                         <p class="nav-titulo">"Categorias"</p>
                         {cat("todos", "Todos os itens", "todos")}
                         {cat("fav", "Favoritos", "estrela")}
@@ -610,13 +642,25 @@ pub fn CofrePagina(modo: Modo, #[prop(optional)] ao_sair: Option<Callback<()>>) 
                         <div><h2>{titulo_lista}</h2><p class="peq">{move || { let n = visiveis().len(); format!("{n} {}", if n == 1 { "item" } else { "itens" }) }}</p></div>
                         {move || cofre_atual.get().map(|id| {
                             let proprio = c.aberto.with(|a| a.cofres.iter().any(|x| x.id == id));
-                            let (i1, i2) = (id.clone(), id.clone());
+                            let (i1, i2, i3) = (id.clone(), id.clone(), id.clone());
+                            let raiz = proprio && c.aberto.with(|a| a.cofres.iter().find(|x| x.id == id).is_some_and(|x| nucleo_cofre::pai_efetivo(&a.cofres, x).is_none()));
                             view! { <div class="acoes">
                                 {proprio.then(|| view! { <button type="button" class="mini" on:click=move |_| editor_cofre.set(Some(Some(i1.clone())))>{icone("editar")}"Editar o cofre"</button> })}
+                                {raiz.then(|| view! { <button type="button" class="mini" id="cofre-novo-sub" on:click=move |_| { pai_novo.set(Some(i3.clone())); editor_cofre.set(Some(None)); }>{icone("mais")}"Sub-cofre"</button> })}
                                 <button type="button" class="mini" id="cofre-compartilhar" on:click=move |_| compartilhar_cofre.set(Some(i2.clone()))>{icone("compart")}{if proprio { "Compartilhar" } else { "Sobre este cofre" }}</button>
                             </div> }
                         })}
                     </div>
+                    {move || cofre_atual.get().map(|id| {
+                        let subs: Vec<(String, String, Option<String>, Option<String>, Option<String>, usize)> = c.aberto.with(|a| a.cofres.iter().filter(|x| nucleo_cofre::pai_efetivo(&a.cofres, x) == Some(id.as_str())).map(|x| (x.id.clone(), x.nome.clone(), x.icone.clone(), x.cor.clone(), x.imagem.clone(), a.itens.iter().filter(|i| i.cofre_id == x.id).count())).collect());
+                        (!subs.is_empty()).then(|| view! { <div class="sub-atalhos" aria-label="Sub-cofres deste cofre" role="group">
+                            {subs.into_iter().map(|(sid, nome, ic, co, im, n)| {
+                                let cor = cor_do_cofre(co.as_deref());
+                                let vista = match im { Some(i) => view! { <img class="ico-img" src=i alt="" /> }.into_any(), None => view! { {emoji_do_cofre(ic.as_deref())} }.into_any() };
+                                view! { <button type="button" class="sub-atalho" style=format!("--c:{cor}") on:click=move |_| cofre_atual.set(Some(sid.clone()))><span class="ico-cofre" aria-hidden="true">{vista}</span><span>{nome}</span><span class="contagem">{n}</span></button> }
+                            }).collect_view()}
+                        </div> })
+                    })}
                 <Show when=move || erro.get().is_some()><p class="erro esq" role="alert">{move || erro.get().unwrap_or_default()}</p></Show>
                 <Show when=move || c.aberto.with(|a| a.ilegiveis > 0)><p class="aviso">{move || format!("{} registro(s) não abriram (corrompidos ou mexidos no servidor).", c.aberto.with(|a| a.ilegiveis))}</p></Show>
                 {move || c.aberto.with(|a| a.nao_verificados.clone()).into_iter().map(|n| {
@@ -667,7 +711,7 @@ pub fn CofrePagina(modo: Modo, #[prop(optional)] ao_sair: Option<Callback<()>>) 
 
         // ----- folhas
         {move || form.get().map(|e| view! { <FormularioItem edicao=e ao_fechar=Callback::new(move |_| form.set(None)) /> })}
-        {move || editor_cofre.get().map(|id| view! { <EditorDeCofre id=id ao_fechar=Callback::new(move |_| editor_cofre.set(None)) ao_apagado=Callback::new(move |_| cofre_atual.set(None)) /> })}
+        {move || editor_cofre.get().map(|id| view! { <EditorDeCofre id=id pai_inicial=pai_novo.get_untracked() ao_fechar=Callback::new(move |_| { if let Some(p) = pai_novo.get_untracked() { recolhidos.update(|r| r.retain(|x| *x != p)); } pai_novo.set(None); editor_cofre.set(None); }) ao_apagado=Callback::new(move |_| cofre_atual.set(None)) /> })}
         {move || mostrar_digitais.get().then(|| view! { <Digitais ao_fechar=Callback::new(move |_| mostrar_digitais.set(false)) /> })}
         {move || mostrar_aparelhos.get().then(|| view! { <Aparelhos codigo=aprovar_codigo.clone() ao_fechar=Callback::new(move |_| mostrar_aparelhos.set(false)) /> })}
         {move || mostrar_senha_nova.get().then(|| view! { <NovaSenha ao_fechar=Callback::new(move |_| mostrar_senha_nova.set(false)) /> })}
