@@ -240,6 +240,39 @@ pub fn dados_do_cofre(c: &CofreAberto) -> Map<String, Value> {
     m
 }
 
+/// Marca de e-mail reconhecida pelo domínio do usuário (`fulano@gmail.com`) ou, na falta dele, pelo endereço do site (`mail.google.com`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MarcaEmail {
+    Gmail,
+    Outlook,
+}
+
+fn dominio_confere(dominio: &str, bases: &[&str]) -> bool {
+    bases.iter().any(|b| dominio == *b || dominio.strip_suffix(b).is_some_and(|resto| resto.ends_with('.')))
+}
+
+fn marca_do_dominio(dominio: &str) -> Option<MarcaEmail> {
+    let d = dominio.trim().trim_end_matches('.').to_lowercase();
+    if d.is_empty() { return None; }
+    // Gmail: gmail.com, googlemail.com (e subdomínios); Outlook: outlook.*, hotmail.*, live.* (conta Microsoft) e os endereços do webmail.
+    if dominio_confere(&d, &["gmail.com", "googlemail.com", "mail.google.com"]) { return Some(MarcaEmail::Gmail); }
+    let primeiro = d.split('.').next().unwrap_or("");
+    if matches!(primeiro, "outlook" | "hotmail" | "live" | "msn") || dominio_confere(&d, &["outlook.com", "hotmail.com", "live.com", "outlook.office.com", "outlook.office365.com"]) { return Some(MarcaEmail::Outlook); }
+    None
+}
+
+/// Item de login cujo usuário é um e-mail Gmail/Outlook (pelo que vem depois do `@`) ganha o ícone da marca sozinho; sem e-mail, vale o host do site.
+pub fn marca_de_email(usuario: &str, url: &str) -> Option<MarcaEmail> {
+    let u = usuario.trim();
+    if let Some((_, dom)) = u.rsplit_once('@') {
+        if let Some(m) = marca_do_dominio(dom) { return Some(m); }
+    }
+    let sem_esquema = url.trim().split("://").last().unwrap_or("");
+    let host = sem_esquema.split(['/', '?', '#']).next().unwrap_or("").split('@').last().unwrap_or("").split(':').next().unwrap_or("");
+    // Só endereços de e-mail da marca (não `google.com` ou `microsoft.com` em geral).
+    match marca_do_dominio(host) { Some(MarcaEmail::Gmail) if host.contains("mail") => Some(MarcaEmail::Gmail), Some(MarcaEmail::Outlook) => Some(MarcaEmail::Outlook), _ => None }
+}
+
 /// O pai que vale para a tela: só de um nível e só entre cofres próprios. Pai que sumiu, que é o próprio cofre ou que também é sub-cofre = raiz.
 pub fn pai_efetivo<'a>(cofres: &'a [CofreAberto], c: &CofreAberto) -> Option<&'a str> {
     let p = c.pai.as_deref().filter(|p| *p != c.id)?;
@@ -378,5 +411,28 @@ mod testes {
         let mut v = vec!["zebra", "Álamo", "alfa"];
         v.sort_by_key(|s| chave_de_ordem(s));
         assert_eq!(v, ["Álamo", "alfa", "zebra"]);
+    }
+
+    #[test]
+    fn marca_do_email_pelo_dominio() {
+        use MarcaEmail::*;
+        assert_eq!(marca_de_email("ana@gmail.com", ""), Some(Gmail));
+        assert_eq!(marca_de_email("Ana@GMAIL.COM", ""), Some(Gmail));
+        assert_eq!(marca_de_email("ana@googlemail.com", ""), Some(Gmail));
+        assert_eq!(marca_de_email("ana@outlook.com", ""), Some(Outlook));
+        assert_eq!(marca_de_email("sul@outlook.com.br", ""), Some(Outlook));
+        assert_eq!(marca_de_email("x@hotmail.com", ""), Some(Outlook));
+        assert_eq!(marca_de_email("x@live.com", ""), Some(Outlook));
+        assert_eq!(marca_de_email("x@notgmail.com", ""), None);
+        assert_eq!(marca_de_email("x@gmail.com.evil.io", ""), None);
+        assert_eq!(marca_de_email("x@empresa.com.br", ""), None);
+        assert_eq!(marca_de_email("sem-arroba", ""), None);
+        assert_eq!(marca_de_email("", ""), None);
+        // sem e-mail: o endereço do webmail
+        assert_eq!(marca_de_email("ana", "https://mail.google.com/mail/u/0"), Some(Gmail));
+        assert_eq!(marca_de_email("ana", "outlook.live.com/mail"), Some(Outlook));
+        assert_eq!(marca_de_email("ana", "https://www.google.com"), None);
+        // o e-mail de outro provedor vence o site
+        assert_eq!(marca_de_email("ana@empresa.com", "https://mail.google.com"), Some(Gmail));
     }
 }

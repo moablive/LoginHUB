@@ -50,15 +50,53 @@ fn cor_do_item(titulo: &str) -> &'static str {
     PALETA[(h as usize) % PALETA.len()]
 }
 
-/// O ícone arredondado do item: inicial do título (login), cartão ou documento, numa cor que vem do título.
-fn ico_item(tipo: &str, titulo: &str, grande: bool) -> impl IntoView {
-    let cor = cor_do_item(titulo);
-    let miolo = match tipo {
+/// O ícone arredondado do item: a imagem que a pessoa escolheu, a marca do e-mail (Gmail/Outlook, reconhecida sozinha pelo domínio do usuário),
+/// ou a inicial do título (login), cartão ou documento, numa cor que vem do título.
+fn ico_item(i: &ItemAberto, grande: bool) -> impl IntoView {
+    let tipo = tipo_normal(i);
+    let titulo = i.texto("titulo");
+    let classe = if grande { "ico-item grande" } else { "ico-item" };
+    let propria = i.texto("icone");
+    if tipo == "login" && propria.starts_with("data:image/") {
+        return view! { <span class=format!("{classe} com-imagem") aria-hidden="true"><img class="ico-img" src=propria alt="" /></span> }.into_any();
+    }
+    if tipo == "login" {
+        match nucleo_cofre::marca_de_email(&i.texto("usuario"), &i.texto("url")) {
+            Some(nucleo_cofre::MarcaEmail::Gmail) => return view! { <span class=format!("{classe} marca-email marca-gmail") data-marca="gmail" aria-hidden="true">{marca_gmail()}</span> }.into_any(),
+            Some(nucleo_cofre::MarcaEmail::Outlook) => return view! { <span class=format!("{classe} marca-email marca-outlook") data-marca="outlook" aria-hidden="true">{marca_outlook()}</span> }.into_any(),
+            None => {}
+        }
+    }
+    let cor = cor_do_item(&titulo);
+    let miolo = match tipo.as_str() {
         "cartao" => icone("cartao").into_any(),
         "documento" => icone("documento").into_any(),
         _ => titulo.trim().chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_else(|| "?".into()).into_any(),
     };
-    view! { <span class=if grande { "ico-item grande" } else { "ico-item" } style=format!("background:{cor}") aria-hidden="true">{miolo}</span> }
+    view! { <span class=classe style=format!("background:{cor}") aria-hidden="true">{miolo}</span> }.into_any()
+}
+
+/// O envelope colorido do Gmail (desenhado aqui: nada é buscado na internet para mostrar o ícone).
+fn marca_gmail() -> impl IntoView {
+    view! {
+        <svg viewBox="0 0 24 24" class="marca-svg" focusable="false">
+            <path fill="#4285f4" d="M3 19h3.5v-8.9L2 6.7V18a1 1 0 0 0 1 1z" />
+            <path fill="#34a853" d="M17.5 19H21a1 1 0 0 0 1-1V6.7l-4.5 3.4z" />
+            <path fill="#fbbc04" d="M17.5 5.1v5l4.5-3.4v-.8c0-1.6-1.8-2.5-3.1-1.6z" />
+            <path fill="#ea4335" d="M6.5 10.1V5.1L12 9.2l5.5-4.1v5L12 14.2z" />
+            <path fill="#c5221f" d="M2 5.9v.8l4.5 3.4v-5L5.100 4.300C3.800 3.400 2 4.300 2 5.900z" />
+        </svg>
+    }
+}
+
+/// O envelope com o "O" do Outlook, em branco sobre o azul da marca.
+fn marca_outlook() -> impl IntoView {
+    view! {
+        <svg viewBox="0 0 24 24" class="marca-svg" focusable="false" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="8" cy="12" r="3.6" />
+            <path d="M13.200 7.500h6.800a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-6.800M13.800 9.200l3.200 2.600 3.800-2.800" />
+        </svg>
+    }
 }
 
 fn tipo_normal(i: &ItemAberto) -> String {
@@ -461,7 +499,7 @@ pub fn CofrePagina(modo: Modo, #[prop(optional)] ao_sair: Option<Callback<()>>) 
             <div class="detalhe">
                 <div class="detalhe-topo">
                     <button type="button" class="voltar-lista icone-btn" aria-label="Voltar para a lista" on:click=move |_| selecionado.set(None)>{icone("voltar")}</button>
-                    {ico_item(&tipo_ico, &titulo_item, true)}
+                    {ico_item(&i, true)}
                     <div class="meio"><h2 class="detalhe-titulo">{titulo_item.clone()}</h2><p class="peq">{cofre_txt}" · "{tipo_rot}</p></div>
                     <button type="button" class=move || if favoritos.get().contains(&id_fav) { "icone-btn fav ligado" } else { "icone-btn fav" } aria-label="Favorito" aria-pressed=move || favoritos.get().contains(&id_fav2).to_string() title="Favorito" on:click={let k = id.clone(); move |_| alternar_favorito(k.clone())}>{icone("estrela")}</button>
                 </div>
@@ -689,7 +727,7 @@ pub fn CofrePagina(modo: Modo, #[prop(optional)] ao_sair: Option<Callback<()>>) 
                             let tipo = tipo_normal(&i);
                             let cofre_nome = nome_do_cofre(&i.cofre_id);
                             let resumo = resumo_do_item(&i.dados);
-                            let ico = ico_item(&tipo, &titulo, false);
+                            let ico = ico_item(&i, false);
                             view! {
                                 <div class=move || if selecionado.get().as_deref() == Some(&id3) { "item-linha selecionado" } else { "item-linha" }>
                                     <button type="button" class="item-botao" id=format!("item-{id}") on:click=move |_| selecionado.set(Some(id2.clone()))>

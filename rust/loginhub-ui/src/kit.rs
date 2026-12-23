@@ -220,7 +220,7 @@ fn ler_quadrado(input: web_sys::HtmlInputElement, ao_pronto: impl Fn(Result<Stri
     let _ = leitor.read_as_data_url(&arquivo);
 }
 
-/// Encaixa a imagem INTEIRA num quadrado branco de 160 px (folga de 6% em cada lado, sem recorte) e devolve WebP (ou JPEG) como `data:` URL, pronto para ir cifrado no cofre (até 28 KB).
+/// Encaixa a imagem INTEIRA num quadrado de 160 px (sem recorte e sem moldura; as sobras levam a cor do canto da imagem) e devolve WebP (ou JPEG) como `data:` URL, pronto para ir cifrado no cofre (até 28 KB).
 fn desenhar_quadrado(img: &web_sys::HtmlImageElement) -> Result<String, String> {
     const LADO: u32 = 160;
     let (w, h) = (img.natural_width() as f64, img.natural_height() as f64);
@@ -232,11 +232,11 @@ fn desenhar_quadrado(img: &web_sys::HtmlImageElement) -> Result<String, String> 
     canvas.set_width(LADO);
     canvas.set_height(LADO);
     let ctx = canvas.get_context("2d").ok().flatten().and_then(|c| c.dyn_into::<web_sys::CanvasRenderingContext2d>().ok()).ok_or("Não foi possível processar a imagem neste navegador.")?;
-    // Fundo branco (o mesmo visual do logo da Astral Wave, legível no tema claro e no escuro, mesmo com PNG de fundo transparente).
-    ctx.set_fill_style_str("#ffffff");
+    // A imagem inteira cabe no quadrado, sem recorte e sem moldura: o que sobra (logo largo) é preenchido com a cor do canto da própria imagem
+    // (logo preto fica preto, logo branco fica branco); canto transparente = branco, legível no tema claro e no escuro.
+    ctx.set_fill_style_str(&cor_do_canto(&doc, img));
     ctx.fill_rect(0.0, 0.0, LADO as f64, LADO as f64);
-    let area = LADO as f64 * 0.88;
-    let escala = (area / w).min(area / h);
+    let escala = (LADO as f64 / w).min(LADO as f64 / h);
     let (dw, dh) = (w * escala, h * escala);
     ctx.draw_image_with_html_image_element_and_dw_and_dh(img, (LADO as f64 - dw) / 2.0, (LADO as f64 - dh) / 2.0, dw, dh)
         .map_err(|_| "Não foi possível processar a imagem neste navegador.".to_string())?;
@@ -245,6 +245,20 @@ fn desenhar_quadrado(img: &web_sys::HtmlImageElement) -> Result<String, String> 
         return Ok(webp);
     }
     canvas.to_data_url_with_type_and_encoder_options("image/jpeg", &wasm_bindgen::JsValue::from_f64(0.8)).map_err(|_| "Não foi possível processar a imagem.".to_string())
+}
+
+/// Cor do pixel do canto superior esquerdo da imagem (`rgb(r, g, b)`); transparente ou ilegível (canvas marcado pelo CORS) = branco.
+fn cor_do_canto(doc: &web_sys::Document, img: &web_sys::HtmlImageElement) -> String {
+    let branco = || "#ffffff".to_string();
+    let Some(c) = doc.create_element("canvas").ok().map(|e| e.unchecked_into::<web_sys::HtmlCanvasElement>()) else { return branco() };
+    c.set_width(1);
+    c.set_height(1);
+    let Some(x) = c.get_context("2d").ok().flatten().and_then(|x| x.dyn_into::<web_sys::CanvasRenderingContext2d>().ok()) else { return branco() };
+    if x.draw_image_with_html_image_element_and_sw_and_sh_and_dx_and_dy_and_dw_and_dh(img, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 1.0, 1.0).is_err() { return branco() }
+    match x.get_image_data(0.0, 0.0, 1.0, 1.0).map(|d| d.data().0) {
+        Ok(p) if p.len() == 4 && p[3] >= 250 => format!("rgb({}, {}, {})", p[0], p[1], p[2]),
+        _ => branco(),
+    }
 }
 
 /// Baixa uma imagem de um endereço `https://…` NO NAVEGADOR (só funciona quando o site de origem libera o CORS) e a reduz como `quadrado`.

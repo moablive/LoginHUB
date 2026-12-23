@@ -183,6 +183,21 @@ confere('editar o item grava a mudança', await b.esperar(`[...document.querySel
     confere('a edição preserva o campo que a tela não conhece ({futuro:{x:1}})', it?.futuro?.x === 1 && it.senha === 'senha-ts', it);
 }
 
+// ---- ícone automático de e-mail: Gmail e Outlook pelo domínio do usuário
+for (const [titulo, usuario] of [['Conta Google', 'ana.teste@gmail.com'], ['Conta Microsoft', 'ana.teste@outlook.com.br'], ['Outro e-mail', 'ana.teste@empresa.com.br']]) {
+    await clica('novo-item'); await clica('novo-login'); await existe('form-item');
+    await b.preencher('f-titulo', titulo); await b.preencher('f-usuario', usuario); await clica('f-gerar');
+    await clica('f-salvar');
+    await b.esperar(`[...document.querySelectorAll('#cofre-itens .item-botao')].some((x) => x.innerText.includes(${JSON.stringify(titulo)}))`);
+}
+const marcaDe = (titulo: string) => b.js(`[...document.querySelectorAll('#cofre-itens .item-botao')].find((x) => x.innerText.includes(${JSON.stringify(titulo)}))?.querySelector('.ico-item')?.getAttribute('data-marca') ?? ''`);
+confere('e-mail @gmail ganha o ícone do Gmail sozinho', (await marcaDe('Conta Google')) === 'gmail', await marcaDe('Conta Google'));
+confere('e-mail @outlook ganha o ícone do Outlook sozinho', (await marcaDe('Conta Microsoft')) === 'outlook', await marcaDe('Conta Microsoft'));
+confere('e-mail de outro domínio continua com a inicial do título', (await marcaDe('Outro e-mail')) === '' && (await b.js(`[...document.querySelectorAll('#cofre-itens .item-botao')].find((x) => x.innerText.includes('Outro e-mail')).querySelector('.ico-item').innerText.trim()`)) === 'O');
+confere('o ícone do Gmail é o envelope colorido (SVG) sobre fundo branco e o do Outlook é azul', (await b.js(`(() => { const q = (t) => [...document.querySelectorAll('#cofre-itens .item-botao')].find((x) => x.innerText.includes(t)).querySelector('.ico-item'); const g = q('Conta Google'), o = q('Conta Microsoft'); return !!g.querySelector('svg path') && getComputedStyle(g).backgroundColor === 'rgb(255, 255, 255)' && !!o.querySelector('svg circle') && getComputedStyle(o).backgroundColor === 'rgb(15, 108, 189)'; })()`)) === true);
+await b.js(`[...document.querySelectorAll('#cofre-itens .item-botao')].find((x) => x.innerText.includes('Conta Google')).click()`);
+confere('o detalhe do item também mostra o ícone da marca', await b.esperar(`document.querySelector('.detalhe-topo .ico-item[data-marca="gmail"]')`), await texto());
+
 // ---- busca
 await b.preencher('cofre-busca', 'github');
 confere('a busca filtra a lista', await b.esperar(`document.querySelectorAll('#cofre-itens .item-linha').length === 1`), await texto());
@@ -195,10 +210,16 @@ confere('o lápis do cofre abre o editor do cofre', await existe('cf-url-imagem'
 await b.preencher('cf-url-imagem', `${ORIGEM}/favicon.svg`);
 await clica('cf-usar-url');
 confere('a URL vira a imagem do cofre (prévia no editor)', await b.esperar(`!!document.querySelector('.folha .ed-quadro img')`), await texto());
+// logo largo com fundo preto enviado por arquivo: entra inteiro, sem moldura branca, e as sobras levam a cor do canto (preto)
+await b.js(`(async () => { const c = document.createElement('canvas'); c.width = 400; c.height = 100; const x = c.getContext('2d'); x.fillStyle = '#000'; x.fillRect(0, 0, 400, 100); x.fillStyle = '#fff'; x.fillRect(150, 30, 100, 40); const blob = await new Promise((ok) => c.toBlob(ok, 'image/png')); const d = new DataTransfer(); d.items.add(new File([blob], 'logo-largo.png', { type: 'image/png' })); const inp = document.getElementById('cf-arquivo'); inp.files = d.files; inp.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+await b.esperar(`(() => { const i = document.querySelector('.folha .ed-quadro img'); return !!i && i.src.startsWith('data:image/') && i.src.length > 100; })()`);
+await new Promise((r) => setTimeout(r, 600));
+const px = (await b.js(`new Promise((ok) => { const i = new Image(); i.onload = () => { const c = document.createElement('canvas'); c.width = i.naturalWidth; c.height = i.naturalHeight; const x = c.getContext('2d'); x.drawImage(i, 0, 0); const f = (a, b2) => Array.from(x.getImageData(a, b2, 1, 1).data).slice(0, 3).map((v) => (v < 40 ? 0 : v > 215 ? 255 : v)).join(','); ok([f(3, 3), f(80, 80), f(8, 80), f(80, 8)].join(' | ')); }; i.src = document.querySelector('.folha .ed-quadro img').src; })`)) as string;
+confere('logo largo de fundo preto: sem moldura branca (cantos e bordas pretos) e a figura inteira no centro', px === '0,0,0 | 255,255,255 | 0,0,0 | 0,0,0', px);
 await clica('cf-salvar');
 confere('depois de salvar, a barra lateral mostra a imagem no lugar do emoji', await b.esperar(`!!document.querySelector('.chip-linha .ico-cofre .ico-img')`), await b.js(`document.querySelector('.cofre-lateral')?.innerHTML.slice(0, 300)`));
 confere('o ícone do cofre ficou maior (30 px) e a imagem aparece inteira sobre fundo branco, como a da Astral Wave', (await b.js(`(() => { const t = document.querySelector('.chip-linha .ico-cofre:has(.ico-img)'); const r = t.getBoundingClientRect(), cs = getComputedStyle(t), im = getComputedStyle(t.querySelector('.ico-img')); return r.width >= 29 && r.height >= 29 && cs.backgroundColor === 'rgb(255, 255, 255)' && im.objectFit === 'contain'; })()`)) === true);
-confere('a imagem guardada tem fundo branco (não transparente) e a figura não é cortada', (await b.js(`new Promise((ok) => { const i = new Image(); i.onload = () => { const c = document.createElement('canvas'); c.width = i.naturalWidth; c.height = i.naturalHeight; const x = c.getContext('2d'); x.drawImage(i, 0, 0); const p = x.getImageData(2, 2, 1, 1).data; ok([p[0], p[1], p[2], p[3]].join(',')); }; i.src = document.querySelector('.chip-linha .ico-cofre .ico-img').src; })`)) === '255,255,255,255');
+confere('a imagem guardada é opaca (sem transparência) e já está na barra: o canto é o preto do logo enviado', (await b.js(`new Promise((ok) => { const i = new Image(); i.onload = () => { const c = document.createElement('canvas'); c.width = i.naturalWidth; c.height = i.naturalHeight; const x = c.getContext('2d'); x.drawImage(i, 0, 0); const p = x.getImageData(2, 2, 1, 1).data; ok([p[0], p[1], p[2], p[3]].join(',')); }; i.src = document.querySelector('.chip-linha .ico-cofre .ico-img').src; })`)) === '0,0,0,255');
 await b.js(`[...document.querySelectorAll('.lista-cab .acoes button')].find((x) => x.innerText.includes('Editar o cofre'))?.click()`);
 await existe('cf-url-imagem');
 await b.preencher('cf-url-imagem', 'isto-nao-e-url');
