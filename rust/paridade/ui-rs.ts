@@ -36,7 +36,7 @@ confere('senha errada mostra a mensagem da API', await esperar(`document.querySe
 await preencher('email', 'master@infra.local');
 await preencher('senha', chave);
 await js(`document.querySelector('button[type=submit]').click()`);
-confere('a chave master entra e vai ao painel', await esperar(`location.pathname === '/'`), await js('location.href'));
+confere('a chave master entra e vai ao painel', await esperar(`location.pathname === '/dashboard'`), await js('location.href'));
 confere('o painel lista os apps do hub', await esperar(`document.querySelectorAll('.linha-app').length > 3`), await js(`document.querySelectorAll('.linha-app').length`));
 // Painel: resumo, busca, status e exclusão (com um app descartável criado pela API, no ambiente de teste).
 const total = (await js(`document.querySelectorAll('.linha-app').length`)) as number;
@@ -91,7 +91,7 @@ confere('a sessão fica guardada no navegador', guardou === true, guardou);
 await js(`[...document.querySelectorAll('button')].find((b) => b.innerText.trim() === 'Sair').click()`);
 confere('Sair limpa a sessão e volta à entrada', await esperar(`location.pathname === '/login' && !localStorage.getItem('loginhub.rs.token')`), await js('location.href'));
 
-await cmd('Page.navigate', { url: `${tela}/` });
+await cmd('Page.navigate', { url: `${tela}/dashboard` });
 confere('sem sessão, o painel manda para a entrada', await esperar(`location.pathname === '/login'`), await js('location.href'));
 ws.close();
 console.log(JSON.stringify(resultados));

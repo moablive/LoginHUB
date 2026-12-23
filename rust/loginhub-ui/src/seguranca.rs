@@ -183,7 +183,7 @@ pub fn Seguranca() -> impl IntoView {
     };
     let ir_painel = {
         let navegar = use_navigate();
-        move |_| navegar("/", NavigateOptions::default())
+        move |_| navegar("/dashboard", NavigateOptions::default())
     };
 
     view! {

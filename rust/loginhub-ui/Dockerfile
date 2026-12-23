@@ -14,6 +14,7 @@ COPY loginhub-sync loginhub-sync
 COPY loginhub-api loginhub-api
 COPY hub-pass hub-pass
 COPY loginhub-ui loginhub-ui
+COPY loginhub-lp loginhub-lp
 WORKDIR /src/loginhub-ui
 # O cache do cargo e do target evita recompilar as dependências a cada mudança na tela.
 RUN --mount=type=cache,target=/src/target --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,target=/usr/local/cargo/git \
@@ -21,7 +22,7 @@ RUN --mount=type=cache,target=/src/target --mount=type=cache,target=/usr/local/c
 
 FROM nginx:alpine
 COPY --from=construtor /dist /usr/share/nginx/html
-# O endereço da API entra por variável (padrão: o container de produção); o ambiente de teste aponta para a API de teste.
-ENV API_UPSTREAM=http://server_loginhub_backend:3000 NGINX_ENVSUBST_FILTER=API_
+# Os endereços da API e da página de venda entram por variável (padrão: os containers de produção); o ambiente de teste aponta para os de teste.
+ENV API_UPSTREAM=http://server_loginhub_backend:3000 LP_UPSTREAM=http://server_loginhub_lp:80 NGINX_ENVSUBST_FILTER=^(API|LP)_
 COPY loginhub-ui/nginx.conf.template /etc/nginx/templates/default.conf.template
 EXPOSE 80

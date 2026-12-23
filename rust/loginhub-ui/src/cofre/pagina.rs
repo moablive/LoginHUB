@@ -435,7 +435,7 @@ pub fn CofrePagina(modo: Modo, #[prop(optional)] ao_sair: Option<Callback<()>>) 
                     <div><h1 style="text-align:left">"Cofre"</h1>
                         <p class="peq">{move || if c.offline.get() { format!("Sem internet · cópia de {}", quando_sincronizou()) } else if !quando_sincronizou().is_empty() { format!("Sincronizado {}", quando_sincronizou()) } else { String::new() }}</p></div>
                     <div class="acoes">
-                        {(modo == Modo::Painel).then(|| view! { <a class="botao pequeno" href="/" style="width:auto">"‹ Painel"</a> })}
+                        {(modo == Modo::Painel).then(|| view! { <a class="botao pequeno" href="/dashboard" style="width:auto">"‹ Painel"</a> })}
                         <button type="button" class="mini" disabled=move || c.sincronizando.get() on:click=move |_| { spawn_local(async move { if let Err(e) = c.sincronizar().await { erro.set(Some(mensagem_de(&e, "Não foi possível sincronizar agora."))); } }); }>{move || if c.sincronizando.get() { "Sincronizando…" } else { "Sincronizar" }}</button>
                         <button type="button" class="mini" id="cofre-trancar" on:click=trancar>"Trancar"</button>
                         <button type="button" class="mini" id="cofre-mais" on:click=move |_| mostrar_mais.update(|m| *m = !*m)>"Mais ▾"</button>

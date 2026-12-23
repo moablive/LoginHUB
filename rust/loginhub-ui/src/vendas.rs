@@ -224,7 +224,7 @@ pub fn Vendas() -> impl IntoView {
         <div class="painel vendas">
             <div class="topo">
                 <div class="cabecalho">
-                    <a class="voltar" href="/">"‹ Aplicativos"</a>
+                    <a class="voltar" href="/dashboard">"‹ Aplicativos"</a>
                     <h1 id="titulo-vendas">{move || app.get().map(|a| txt(&a, "nome")).filter(|n| !n.is_empty()).unwrap_or_else(|| "Vendas".into())}</h1>
                     <p class="sub esq">"Vendas · assinatura mensal, afiliados e comissões"</p>
                 </div>

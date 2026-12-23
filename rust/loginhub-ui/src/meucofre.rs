@@ -75,7 +75,7 @@ fn MasterEntrada(volta: Option<String>) -> impl IntoView {
     if webauthn::suportado() {
         spawn_local(async move { if let Ok((200, v)) = api::get("/auth/master-passkey/disponivel", None).await { digital_ok.set(v.get("disponivel") == Some(&Value::Bool(true))); } });
     }
-    let destino = volta.unwrap_or_else(|| "/".into());
+    let destino = volta.unwrap_or_else(|| "/dashboard".into());
     let (d1, d2, n1, n2) = (destino.clone(), destino, navegar.clone(), navegar);
     let entrar_chave = move |ev: SubmitEvent| {
         ev.prevent_default();

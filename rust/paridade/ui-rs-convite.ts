@@ -52,7 +52,7 @@ if (await b.js(`!!document.querySelector('.qr svg')`)) {
     await b.js(`[...document.querySelectorAll('button')].find((x) => x.innerText.includes('Ativar')).click()`);
     confere('código certo: 2FA ativado e 10 códigos de recuperação', await b.esperar(`document.querySelectorAll('.codigos li').length >= 8`), await b.js('document.body.innerText'));
     await b.js(`[...document.querySelectorAll('button')].find((x) => x.innerText.includes('Já guardei')).click()`);
-    confere('depois dos códigos, segue (painel ou "pronto no app")', await b.esperar(`location.pathname === '/' || document.body.innerText.includes('Tudo pronto')`), await b.js('location.href + document.body.innerText'));
+    confere('depois dos códigos, segue (painel ou "pronto no app")', await b.esperar(`location.pathname === '/dashboard' || document.body.innerText.includes('Tudo pronto')`), await b.js('location.href + document.body.innerText'));
 
     // Entrada com a senha nova + código do autenticador (espera a janela seguinte do TOTP: o mesmo código não vale duas vezes).
     await b.ir(`${tela}/login`);

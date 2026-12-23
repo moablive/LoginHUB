@@ -53,7 +53,7 @@ await b.esperar(`!!document.getElementById('email')`);
 await b.preencher('email', 'master@infra.local');
 await b.preencher('senha', chave);
 await b.js(`document.querySelector('button[type=submit]').click()`);
-await b.esperar(`location.pathname === '/'`);
+await b.esperar(`location.pathname === '/dashboard'`);
 
 // O painel liga à página de vendas do app 4.
 confere('o painel mostra o botão Vendas do app 4', await b.esperar(`!!document.querySelector('a[href="/apps/${V}/vendas"]')`), await texto());

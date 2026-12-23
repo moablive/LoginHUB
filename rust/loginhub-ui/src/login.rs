@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 /// Para onde ir depois de entrar: o `volta` da entrada pelo cofre (só caminho interno `/cofre/entrada?…`) ou o painel.
 fn destino() -> String {
     let q = web_sys::window().and_then(|w| w.location().search().ok()).unwrap_or_default();
-    q.trim_start_matches('?').split('&').find_map(|p| p.strip_prefix("volta=")).and_then(|v| js_sys::decode_uri_component(v).ok()).and_then(|s| s.as_string()).filter(|v| v.starts_with("/cofre/entrada?")).unwrap_or_else(|| "/".into())
+    q.trim_start_matches('?').split('&').find_map(|p| p.strip_prefix("volta=")).and_then(|v| js_sys::decode_uri_component(v).ok()).and_then(|s| s.as_string()).filter(|v| v.starts_with("/cofre/entrada?")).unwrap_or_else(|| "/dashboard".into())
 }
 
 /// Resposta do login ou do segundo fator: sessão pronta, desafio ou erro.

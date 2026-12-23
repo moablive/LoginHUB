@@ -44,7 +44,7 @@ await b.esperar(`!!document.getElementById('email')`);
 await b.preencher('email', 'master@infra.local');
 await b.preencher('senha', chave);
 await b.js(`document.querySelector('button[type=submit]').click()`);
-await b.esperar(`location.pathname === '/' && !!document.querySelector('.admins-grupo')`, 12000);
+await b.esperar(`location.pathname === '/dashboard' && !!document.querySelector('.admins-grupo')`, 12000);
 
 confere('o cabeçalho do grupo tem o botão Admins com a contagem (0)', (await contagem()) === '0', await texto());
 confere('cada app da organização tem o botão Admins', await b.js(`document.querySelectorAll('.admins-app').length > 0`));

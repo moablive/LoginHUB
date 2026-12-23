@@ -92,7 +92,7 @@ pub fn DefinirSenha() -> impl IntoView {
                 match api::get("/admin/eu", Some(&passe)).await {
                     Ok((200, _)) => {
                         sessao::gravar(&passe);
-                        navegar("/", NavigateOptions::default());
+                        navegar("/dashboard", NavigateOptions::default());
                     }
                     _ => etapa.set(Etapa::ProntoNoApp),
                 }

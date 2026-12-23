@@ -311,7 +311,7 @@ pub fn Usuarios() -> impl IntoView {
     view! {
         <div class="painel usuarios">
             <div class="topo">
-                <div><a class="voltar" href="/">"‹ Aplicativos"</a>
+                <div><a class="voltar" href="/dashboard">"‹ Aplicativos"</a>
                     <h1 class="esq" id="titulo-app">{move || { let n = app_txt("nome"); if n.is_empty() { "Usuários".to_string() } else { n } }}</h1>
                     <p class="peq" id="contagem">{move || format!("Gestão de usuários{}", if carregando.get() { String::new() } else { let n = usuarios.get().len(); format!(" · {n} {}", if n == 1 { "usuário" } else { "usuários" }) })}</p></div>
                 <div class="acoes"><button type="button" class="botao pequeno" id="convidar" on:click=move |_| novo.set(true)>"Convidar usuário"</button></div>

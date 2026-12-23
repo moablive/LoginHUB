@@ -57,7 +57,7 @@ await b.esperar(`!!document.getElementById('email')`);
 await b.preencher('email', 'master@infra.local');
 await b.preencher('senha', chave);
 await b.js(`document.querySelector('button[type=submit]').click()`);
-await b.esperar(`location.pathname === '/'`);
+await b.esperar(`location.pathname === '/dashboard'`);
 
 // Sem sessão a rota manda à entrada.
 const tokenSalvo = await b.js(`localStorage.getItem('loginhub.rs.token')`);

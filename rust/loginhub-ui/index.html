@@ -4,7 +4,17 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>LoginHUB</title>
+    <meta name="theme-color" content="#f2f2f7" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/pwa-192x192.png" />
     <link data-trunk rel="icon" type="image/svg+xml" href="favicon.svg" />
+    <!-- PWA: manifest e ícones ficam na raiz (a página de venda também usa /pwa-192x192.png). -->
+    <link data-trunk rel="copy-file" href="public/manifest.webmanifest" />
+    <link data-trunk rel="copy-file" href="public/pwa-192x192.png" />
+    <link data-trunk rel="copy-file" href="public/pwa-512x512.png" />
+    <link data-trunk rel="copy-file" href="public/pwa-512x512-maskable.png" />
     <link data-trunk rel="copy-file" href="favicon.svg" />
     <link data-trunk rel="css" href="estilo.css" />
     <link data-trunk rel="rust" data-wasm-opt="z" />

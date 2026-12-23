@@ -31,14 +31,16 @@ mod seguranca;
 mod sessao;
 
 use leptos::prelude::*;
-use leptos_router::{components::{Route, Router, Routes}, path};
+use leptos_router::{components::{Redirect, Route, Router, Routes}, path};
 
 #[component]
 fn App() -> impl IntoView {
     view! {
         <Router>
             <Routes fallback=|| view! { <login::Login /> }>
-                <Route path=path!("/") view=painel::Painel />
+                <Route path=path!("/dashboard") view=painel::Painel />
+                // O `/` do domínio é a página de venda (nginx); quem chega aqui por dentro do app vai ao painel.
+                <Route path=path!("/") view=|| view! { <Redirect path="/dashboard" /> } />
                 <Route path=path!("/login") view=login::Login />
                 <Route path=path!("/enrolar-2fa") view=enrolar::Enrolar />
                 <Route path=path!("/e/:id") view=envio::Envio />

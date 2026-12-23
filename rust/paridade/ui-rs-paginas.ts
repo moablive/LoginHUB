@@ -31,7 +31,7 @@ await b.esperar(`!!document.getElementById('email')`);
 await b.preencher('email', 'master@infra.local');
 await b.preencher('senha', chave);
 await b.js(`document.querySelector('button[type=submit]').click()`);
-await b.esperar(`location.pathname === '/'`);
+await b.esperar(`location.pathname === '/dashboard'`);
 await b.ir(`${tela}/seguranca`);
 confere('Master em /seguranca: só a explicação, sem botão de ativar', await b.esperar(`document.body.innerText.includes('Master Key não tem verificação')`) && (await b.js(`document.getElementById('ativar') === null`)), await b.js('document.body.innerText'));
 

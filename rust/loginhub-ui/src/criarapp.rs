@@ -90,12 +90,12 @@ pub fn CriarApp() -> impl IntoView {
     let nav2 = use_navigate();
     view! {
         <div class="painel estreito">
-            <Cabecalho titulo="Novo aplicativo" subtitulo="Provisionamento de novo tenant" voltar="/" voltar_texto="Aplicativos" />
+            <Cabecalho titulo="Novo aplicativo" subtitulo="Provisionamento de novo tenant" voltar="/dashboard" voltar_texto="Aplicativos" />
             <Show when=move || !sucesso.get() fallback={
                 let nav2 = nav2.clone();
                 move || view! {
                     <div class="cartao-lista"><h2>"Tenant provisionado!"</h2><p class="sub">"O aplicativo e o usuário administrador foram criados com sucesso."</p>
-                    <button type="button" id="voltar-lista" on:click={let nav2 = nav2.clone(); move |_| nav2("/", NavigateOptions::default())}>"Voltar para a lista"</button></div>
+                    <button type="button" id="voltar-lista" on:click={let nav2 = nav2.clone(); move |_| nav2("/dashboard", NavigateOptions::default())}>"Voltar para a lista"</button></div>
                 }
             }>
                 <form on:submit=move |ev| enviar.run(ev)>
