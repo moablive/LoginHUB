@@ -209,6 +209,13 @@ pub fn url_http(u: &str) -> bool {
     l.starts_with("http://") || l.starts_with("https://")
 }
 
+/// O clique num campo do detalhe copia o valor? Não quando caiu num botão ou link do campo, nem quando a pessoa está selecionando texto.
+pub fn clique_no_campo(e: &leptos::ev::MouseEvent) -> bool {
+    use wasm_bindgen::JsCast;
+    let em_controle = e.target().and_then(|t| t.dyn_into::<web_sys::Element>().ok()).and_then(|x| x.closest("button, a, input").ok().flatten()).is_some();
+    !em_controle && !crate::toque::selecionando()
+}
+
 /// Copia e, 30 s depois, limpa a área de transferência (como o `copiar` da Vue).
 pub fn copiar_e_limpar(texto: String, depois: impl FnOnce() + 'static) {
     crate::uteis::copiar(texto, move || {

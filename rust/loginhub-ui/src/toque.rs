@@ -5,7 +5,7 @@ use std::cell::{Cell, RefCell};
 use wasm_bindgen::{prelude::Closure, JsCast, JsValue};
 use web_sys::{AudioContext, AudioContextState, Element, Event, Node, OscillatorType, PointerEvent};
 
-const ALVO_CLIQUE: &str = "button, [role=\"button\"], input[type=\"submit\"], input[type=\"button\"], summary, a.botao";
+const ALVO_CLIQUE: &str = "button, [role=\"button\"], input[type=\"submit\"], input[type=\"button\"], summary, a.botao, .linha.copiavel, .linha-extra";
 const ALVO_HOVER: &str = ".item-linha .item-botao, .detalhe .linha";
 
 thread_local! {
@@ -50,6 +50,11 @@ fn tick_hover() {
     });
 }
 
+/// Há texto selecionado na página (a pessoa arrastou para selecionar, não clicou).
+pub fn selecionando() -> bool {
+    web_sys::window().and_then(|w| w.get_selection().ok().flatten()).is_some_and(|s| !s.is_collapsed())
+}
+
 fn alvo(e: &Event, seletor: &str) -> Option<Element> {
     e.target()?.dyn_into::<Element>().ok()?.closest(seletor).ok().flatten()
 }
@@ -58,7 +63,7 @@ fn alvo(e: &Event, seletor: &str) -> Option<Element> {
 pub fn ligar() {
     let Some(doc) = web_sys::window().and_then(|w| w.document()) else { return };
     let clique = Closure::<dyn Fn(Event)>::new(|e: Event| {
-        if alvo(&e, ALVO_CLIQUE).is_some_and(|el| !el.matches(":disabled, [aria-disabled=\"true\"]").unwrap_or(false)) { tic(); }
+        if alvo(&e, ALVO_CLIQUE).is_some_and(|el| !el.matches(":disabled, [aria-disabled=\"true\"]").unwrap_or(false) && !(selecionando() && el.matches(".copiavel, .linha-extra").unwrap_or(false))) { tic(); }
     });
     let _ = doc.add_event_listener_with_callback_and_bool("click", clique.as_ref().unchecked_ref(), true);
     clique.forget();

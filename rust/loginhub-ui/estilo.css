@@ -321,6 +321,7 @@ button.nome-btn:hover:not(:disabled) { background: none; }
 .detalhe .linha:hover .mini, .detalhe .linha:focus-within .mini { opacity: 1; }
 .detalhe .linha .ok { margin: 0; }
 .detalhe .linha, .detalhe .lista > p.peq { transition: background var(--t), box-shadow var(--t); }
+.detalhe .linha.copiavel, .detalhe .linha-extra { cursor: pointer; }
 @media (hover: hover) {
   /* o campo sob o mouse acende (azul com barra à esquerda, como na tela anterior); a "Força" da senha acende junto */
   .detalhe .linha:hover, .detalhe .linha:hover + p.peq, .detalhe .linha:has(+ p.peq:hover), .detalhe .lista > .linha + p.peq:hover { background: color-mix(in srgb, var(--azul) 14%, var(--sup)); box-shadow: inset 3px 0 0 var(--azul); }

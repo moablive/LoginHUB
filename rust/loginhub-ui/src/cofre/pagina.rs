@@ -464,8 +464,9 @@ pub fn CofrePagina(modo: Modo, #[prop(optional)] ao_sair: Option<Callback<()>>) 
         let linha = move |rotulo: &'static str, valor: String, chave: String, secreto: bool, mono: bool| {
             let (k, v, k2, v2) = (chave.clone(), valor.clone(), chave.clone(), valor.clone());
             let mostrar = move || !secreto || revelados.get().contains(&k);
+            let (kc, vc) = (chave.clone(), valor.clone());
             view! {
-                <div class="linha">
+                <div class="linha copiavel" title="Clique para copiar" on:click=move |e| if clique_no_campo(&e) { copiar(vc.clone(), kc.clone()) }>
                     <div class="meio">
                         <p class="peq">{rotulo}</p>
                         <p class=if mono { "mono" } else { "" }>{move || if mostrar() { v.clone() } else { "••••••••••••".to_string() }}</p>
@@ -510,18 +511,20 @@ pub fn CofrePagina(modo: Modo, #[prop(optional)] ao_sair: Option<Callback<()>>) 
             view! {
                 <div class="lista">
                     {(!i.texto("usuario").is_empty()).then(|| linha("Usuário / e-mail", i.texto("usuario"), format!("{id}:u"), false, false))}
-                    {(!senha.is_empty()).then(|| { let (rot, cor) = forca_da_senha(&senha); view! { {linha("Senha", senha.clone(), format!("{id}:s"), true, true)} <p class="peq" style=format!("padding:0 12px 8px;color:{cor}")>"Força: "{rot}</p> } })}
+                    {(!senha.is_empty()).then(|| { let (rot, cor) = forca_da_senha(&senha); let (vs, ks) = (senha.clone(), format!("{id}:s")); view! { {linha("Senha", senha.clone(), format!("{id}:s"), true, true)} <p class="peq linha-extra" title="Clique para copiar" on:click=move |e| if clique_no_campo(&e) { copiar(vs.clone(), ks.clone()) } style=format!("padding:0 12px 8px;color:{cor}")>"Força: "{rot}</p> } })}
                     {(!totp_txt.is_empty()).then(|| { let tt = totp_txt.clone(); let idt = id.clone(); view! {
                         {move || match codigo_de(&tt, agora.get()) {
-                            Some((cod, resta)) => { let cod2 = cod.clone(); let idk = format!("{idt}:t"); let idk2 = idk.clone(); view! {
-                                <div class="linha"><div class="meio"><p class="peq">"Código 2FA"</p><p class="mono grande">{cod}<span class="peq">" "{resta}"s"</span></p></div>{anel(resta)}
+                            Some((cod, resta)) => { let cod2 = cod.clone(); let idk = format!("{idt}:t"); let idk2 = idk.clone(); let (cc, kc) = (cod.clone(), idk.clone()); view! {
+                                <div class="linha copiavel" title="Clique para copiar" on:click=move |e| if clique_no_campo(&e) { copiar(cc.clone(), kc.clone()) }><div class="meio"><p class="peq">"Código 2FA"</p><p class="mono grande">{cod}<span class="peq">" "{resta}"s"</span></p></div>{anel(resta)}
                                 <Show when=move || copiado.get().as_deref() == Some(&idk2)><span class="ok peq">"copiado"</span></Show>
                                 <button type="button" class="mini" on:click=move |_| copiar(cod2.clone(), idk.clone())>"Copiar"</button></div> }.into_any() }
                             None => view! { <div class="linha"><p class="peq erro esq">"A chave do 2FA deste item está inválida."</p></div> }.into_any(),
                         }}
                     } })}
-                    {url_http(&url).then(|| view! { <div class="linha"><div class="meio"><p class="peq">"Site"</p><a href=url.clone() target="_blank" rel="noopener noreferrer">{url.clone()}</a></div></div> })}
-                    {(!notas.is_empty()).then(|| view! { <div class="linha"><div class="meio"><p class="peq">"Notas"</p><p class="texto-quebra">{notas.clone()}</p></div></div> })}
+                    {url_http(&url).then(|| { let (v, k, k2) = (url.clone(), format!("{id}:l"), format!("{id}:l")); view! { <div class="linha copiavel" title="Clique para copiar" on:click=move |e| if clique_no_campo(&e) { copiar(v.clone(), k.clone()) }><div class="meio"><p class="peq">"Site"</p><a href=url.clone() target="_blank" rel="noopener noreferrer">{url.clone()}</a></div>
+                        <Show when=move || copiado.get().as_deref() == Some(&k2)><span class="ok peq">"copiado"</span></Show></div> } })}
+                    {(!notas.is_empty()).then(|| { let (v, k, k2) = (notas.clone(), format!("{id}:n"), format!("{id}:n")); view! { <div class="linha copiavel" title="Clique para copiar" on:click=move |e| if clique_no_campo(&e) { copiar(v.clone(), k.clone()) }><div class="meio"><p class="peq">"Notas"</p><p class="texto-quebra">{notas.clone()}</p></div>
+                        <Show when=move || copiado.get().as_deref() == Some(&k2)><span class="ok peq">"copiado"</span></Show></div> } })}
                     {campos.into_iter().enumerate().map(|(n, f)| { let secreto = f.get("secreto") == Some(&Value::Bool(true)); linha(Box::leak(t(&f, "rotulo").into_boxed_str()), t(&f, "valor"), format!("{id}:c{n}"), secreto, false) }).collect_view()}
                     {entrada.map(|e| view! { <div class="linha"><div class="meio"><p class="peq">"Entrada pelo cofre"</p><p>{t(&e, "app_nome")}" · "{t(&e, "conta")}</p></div></div> })}
                 </div>
@@ -850,8 +853,9 @@ pub fn CofrePagina(modo: Modo, #[prop(optional)] ao_sair: Option<Callback<()>>) 
 fn sensivel(d: &Value, item_id: &str, copiar: impl Fn(String, String) + Copy + 'static, copiado: RwSignal<Option<String>>) -> impl IntoView {
     let linha = move |rotulo: &'static str, valor: String, chave: String| {
         let (v, k) = (valor.clone(), chave.clone());
+        let (vc, kc) = (valor.clone(), chave.clone());
         view! {
-            <div class="linha"><div class="meio"><p class="peq">{rotulo}</p><p class="mono">{valor}</p></div>
+            <div class="linha copiavel" title="Clique para copiar" on:click=move |e| if clique_no_campo(&e) { copiar(vc.clone(), kc.clone()) }><div class="meio"><p class="peq">{rotulo}</p><p class="mono">{valor}</p></div>
                 <Show when={let k2 = chave.clone(); move || copiado.get().as_deref() == Some(&k2)}><span class="ok peq">"copiado"</span></Show>
                 <button type="button" class="mini" on:click=move |_| copiar(v.clone(), k.clone())>"Copiar"</button></div>
         }

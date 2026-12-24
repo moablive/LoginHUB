@@ -388,7 +388,27 @@ await new Promise((r) => setTimeout(r, 300));
 await foto('hover-campo');
 await rato('mouseMoved', await centro(`document.querySelectorAll('.detalhe .linha')[1].querySelector('.peq')`));
 await new Promise((r) => setTimeout(r, 200));
+const clicaEm = async (expr: string) => { const p = await centro(expr); await b.js(`window.__notas.length = 0; window.__copiado = null; true`); await rato('mouseMoved', p); await b.js(`window.__notas.length = 0; true`); await rato('mousePressed', p); await rato('mouseReleased', p); await new Promise((r) => setTimeout(r, 250)); return JSON.parse(await b.js(`JSON.stringify([window.__copiado, window.__notas.join()])`)) as [string | null, string]; };
+const campo = (rotulo: string) => `[...document.querySelectorAll('.detalhe .linha')].find((l) => l.querySelector('.peq')?.innerText === ${JSON.stringify(rotulo)})`;
+const abreItem = async (titulo: string) => { await b.js(`[...document.querySelectorAll('.cofre-lateral button')].find((x) => x.innerText.includes('Todos os itens')).click()`); await b.esperar(`[...document.querySelectorAll('.item-linha .item-botao')].some((x) => x.innerText.includes(${JSON.stringify(titulo)}))`); await b.js(`[...document.querySelectorAll('.item-linha .item-botao')].find((x) => x.innerText.includes(${JSON.stringify(titulo)})).click()`); return b.esperar(`document.querySelector('.detalhe-titulo')?.innerText.includes(${JSON.stringify(titulo)})`); };
 confere('andar dentro do mesmo campo não repete o som', (await b.js(`window.__notas.length`)) === 1, await b.js(`JSON.stringify(window.__notas)`));
+const noEmail = await clicaEm(`${campo('Usuário / e-mail')}.querySelector('p:not(.peq)')`);
+confere('clicar no e-mail copia o e-mail, com o tic', noEmail[0] === 'ana.teste@gmail.com' && noEmail[1] === '880,1320', noEmail);
+const naSenha = await clicaEm(`${campo('Senha')}.querySelector('p:not(.peq)')`);
+confere('clicar na senha copia a senha sem mostrá-la', !!naSenha[0] && !naSenha[0].includes('•') && naSenha[1] === '880,1320' && (await b.js(`${campo('Senha')}.innerText.includes('••••') && ${campo('Senha')}.innerText.includes('copiado')`)), [naSenha[0]?.length, naSenha[1]]);
+const naForca = await clicaEm(`document.querySelector('.detalhe .linha-extra')`);
+confere('clicar na faixa da força também copia a senha', naForca[0] === naSenha[0], naForca[0]?.length);
+const noMostrar = await clicaEm(`[...${campo('Senha')}.querySelectorAll('button')].find((x) => x.innerText === 'Mostrar')`);
+confere('Mostrar só mostra: não copia', noMostrar[0] === null && !(await b.js(`${campo('Senha')}.innerText.includes('••••')`)), noMostrar[0] === null);
+await b.js(`(() => { const p = ${campo('Usuário / e-mail')}.querySelector('p:not(.peq)'); window.__copiado = null; getSelection().selectAllChildren(p); p.click(); getSelection().removeAllRanges(); })()`);
+confere('selecionar o texto do campo não dispara a cópia', (await b.js(`window.__copiado`)) === null, await b.js(`window.__copiado`));
+confere('abre o item com 2FA', await abreItem('GitHub'), await texto());
+const no2fa = await clicaEm(`${campo('Código 2FA')}.querySelector('p:not(.peq)')`);
+confere('clicar no código 2FA copia o código', /^\d{6}$/.test(no2fa[0] ?? ''), no2fa);
+await b.js(`window.__notas.length = 0; true`); await new Promise((r) => setTimeout(r, 2600));
+confere('com o mouse parado no 2FA, a troca do segundo não repete o som', (await b.js(`window.__notas.length`)) === 0, await b.js(`JSON.stringify(window.__notas)`));
+await foto('clique-2fa');
+await abreItem('E-mail Google');
 await rato('mouseMoved', [5, 5]);
 
 // regras do editor
