@@ -283,7 +283,8 @@ button.nome-btn:hover:not(:disabled) { background: none; }
 .lista-itens { flex: 1 1 auto; min-height: 0; overflow-y: auto; margin: 0 -14px; padding: 0 14px 20px; background: transparent; border: 0; border-radius: 0; box-shadow: none; }
 .item-linha { margin-bottom: 2px; }
 .item-linha .item-botao { padding: 8px 10px; min-height: 56px; border-radius: var(--raio); gap: 12px; border: 1px solid transparent; }
-.item-linha .item-botao:hover:not(:disabled) { background: var(--sup); }
+.item-linha:not(.selecionado) .item-botao:hover:not(:disabled) { background: color-mix(in srgb, var(--azul) 12%, var(--fundo)); }
+.item-linha.selecionado .item-botao:hover:not(:disabled) { background: var(--azul-h); }
 .item-linha.selecionado .item-botao { background: var(--azul); color: #fff; }
 .item-linha.selecionado .peq, .item-linha.selecionado .estrela-mini, .item-linha.selecionado .selo { color: rgba(255, 255, 255, .85); }
 .item-linha.selecionado .selo { background: rgba(255, 255, 255, .18); }
@@ -319,6 +320,12 @@ button.nome-btn:hover:not(:disabled) { background: none; }
 .detalhe .linha .mini { opacity: 0; transition: opacity var(--t), background var(--t); }
 .detalhe .linha:hover .mini, .detalhe .linha:focus-within .mini { opacity: 1; }
 .detalhe .linha .ok { margin: 0; }
+.detalhe .linha, .detalhe .lista > p.peq { transition: background var(--t), box-shadow var(--t); }
+@media (hover: hover) {
+  /* o campo sob o mouse acende (azul com barra à esquerda, como na tela anterior); a "Força" da senha acende junto */
+  .detalhe .linha:hover, .detalhe .linha:hover + p.peq, .detalhe .linha:has(+ p.peq:hover), .detalhe .lista > .linha + p.peq:hover { background: color-mix(in srgb, var(--azul) 14%, var(--sup)); box-shadow: inset 3px 0 0 var(--azul); }
+  .detalhe .linha:has(+ p.peq:hover) .mini { opacity: 1; }
+}
 .detalhe .linha a { overflow-wrap: anywhere; }
 .detalhe .linha > .peq.erro { padding: 4px 0; }
 .detalhe .lista > p.peq { background: var(--sup); padding: 0 16px 10px !important; margin-top: -4px; border-bottom: 1px solid var(--borda); }

@@ -31,6 +31,7 @@ mod painel;
 mod senha;
 mod seguranca;
 mod sessao;
+mod toque;
 
 use leptos::prelude::*;
 use leptos_router::{components::{Redirect, Route, Router, Routes}, path};
@@ -61,5 +62,6 @@ fn App() -> impl IntoView {
 
 fn main() {
     console_error_panic_hook::set_once();
+    toque::ligar();
     leptos::mount::mount_to_body(App);
 }

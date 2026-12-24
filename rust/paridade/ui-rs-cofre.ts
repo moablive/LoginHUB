@@ -365,6 +365,31 @@ await b.js(`[...document.querySelectorAll('.sub-atalho')].find((x) => x.innerTex
 confere('o atalho abre o sub-cofre (título da lista)', await b.esperar(`document.querySelector('.lista-cab h2')?.innerText.includes('NETWORK')`), await texto());
 confere('sem imagem, o cabeçalho mostra o mesmo emoji da barra lateral', await b.esperar(`(() => { const t = document.querySelector('.lista-nome > .ico-cofre')?.textContent; return !!t && t === document.querySelector('.chip.ativo .ico-cofre')?.textContent; })()`), await b.js(`document.querySelector('.lista-nome')?.outerHTML.slice(0, 300)`));
 await foto('cabecalho-emoji');
+// Hover e som nos campos do detalhe: mouse de verdade (DevTools). As notas tocadas são anotadas e a área de transferência é simulada (não mexe na do Mac).
+await b.js(`(() => { window.__notas = []; const o = OscillatorNode.prototype.start; OscillatorNode.prototype.start = function (...a) { window.__notas.push(this.frequency.value); return o.apply(this, a); }; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (t) => { window.__copiado = t; return Promise.resolve(); } } }); })()`);
+const centro = (expr: string) => b.js(`(() => { const r = (${expr}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`) as Promise<[number, number]>;
+const rato = async (type: string, [x, y]: [number, number]) => { await b.cmd('Input.dispatchMouseEvent', { type, x, y, ...(type === 'mouseMoved' ? {} : { button: 'left', clickCount: 1 }) }); };
+const fundoDa = (n: number) => b.js(`getComputedStyle(document.querySelectorAll('.detalhe .linha')[${n}]).backgroundColor`);
+await rato('mouseMoved', [5, 5]);
+await new Promise((r) => setTimeout(r, 300));
+const apagado = await fundoDa(0);
+const botaoCopiar = await centro(`[...document.querySelectorAll('.detalhe .linha')][0].querySelector('button:last-of-type')`);
+await rato('mouseMoved', botaoCopiar);
+await new Promise((r) => setTimeout(r, 300));
+confere('passar o mouse acende o campo do detalhe e mostra o Copiar', (await fundoDa(0)) !== apagado && (await b.js(`document.querySelector('.detalhe .linha').querySelector('button:last-of-type').matches(':hover') && getComputedStyle(document.querySelector('.detalhe .linha button:last-of-type')).opacity === '1'`)), [apagado, await fundoDa(0)]);
+await b.js(`window.__notas.length = 0; true`); // a passada do mouse acima já tocou o hover: os cliques anteriores liberaram o áudio
+await rato('mousePressed', botaoCopiar); await rato('mouseReleased', botaoCopiar);
+confere('clicar em Copiar copia o valor e toca o tic (880 e 1320 Hz)', await b.esperar(`window.__copiado === document.querySelector('.detalhe .linha .meio p:not(.peq)').innerText && window.__notas.join() === '880,1320'`), await b.js(`JSON.stringify([window.__copiado, window.__notas])`));
+await new Promise((r) => setTimeout(r, 700));
+await b.js(`window.__notas.length = 0; true`);
+await rato('mouseMoved', await centro(`document.querySelectorAll('.detalhe .linha')[1].querySelector('.meio')`));
+confere('entrar no campo seguinte toca o som leve do hover, uma vez só', await b.esperar(`window.__notas.join() === '1040'`), await b.js(`JSON.stringify(window.__notas)`));
+await new Promise((r) => setTimeout(r, 300));
+await foto('hover-campo');
+await rato('mouseMoved', await centro(`document.querySelectorAll('.detalhe .linha')[1].querySelector('.peq')`));
+await new Promise((r) => setTimeout(r, 200));
+confere('andar dentro do mesmo campo não repete o som', (await b.js(`window.__notas.length`)) === 1, await b.js(`JSON.stringify(window.__notas)`));
+await rato('mouseMoved', [5, 5]);
 
 // regras do editor
 await editarCofre('Sul Alimentos');
