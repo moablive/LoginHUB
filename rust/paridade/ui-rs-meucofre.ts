@@ -92,6 +92,7 @@ await b.preencher('f-titulo', 'Item do usuário');
 await b.preencher('f-senha', 'segredo-do-usuario');
 await clica('f-salvar');
 confere('o item é salvo no cofre do usuário', await b.esperar(`document.body.innerText.includes('Item do usuário')`), await texto());
+const sessaoDoUsuario = (await b.js(`localStorage.getItem('loginhub.rs.token')`)) as string;
 // compartilhar: o usuário já tem o par de chaves (gerado ao abrir) e vê o próprio código
 await b.js(`[...document.querySelectorAll('.chip')].find((x) => x.innerText.includes('Geral')).click()`);
 await clica('cofre-compartilhar');
@@ -102,5 +103,31 @@ await b.js(`[...document.querySelectorAll('.item-botao')].find((x) => x.innerTex
 confere('"Sair da conta" volta para a entrada', await existe('meu-cofre-login'), await texto());
 await irMeu();
 confere('depois de sair, a sessão não volta sozinha', await existe('meu-cofre-login'), await texto());
+
+// ---- assinante/usuário de app só tem o cofre: nenhuma tela de administração abre, nem pisca
+await b.cmd('Page.enable');
+await b.cmd('Page.addScriptToEvaluateOnNewDocument', { source: `window.__menuAdmin = false; new MutationObserver(() => { if (document.querySelector('.casca, .lateral .marca-lateral, .cofre-lateral a[href="/dashboard"]')) window.__menuAdmin = true; }).observe(document, { childList: true, subtree: true });` });
+const comSessao = (t: string) => b.js(`localStorage.setItem('loginhub.rs.token', ${JSON.stringify(t)}); localStorage.removeItem('loginhub.rs.master'); true`);
+await comSessao(sessaoDoUsuario);
+for (const rota of ['/dashboard', '/apps/new', `/apps/${app.id}/users`, `/apps/${app.id}/vendas`, '/seguranca']) {
+    await b.ir(`${tela}${rota}`);
+    confere(`usuário comum em ${rota.replace(String(app.id), ':id')}: vai para o próprio cofre, sem o menu de admin`, (await b.esperar(`location.pathname === '/meu-cofre' && !!document.querySelector('.meu-cofre')`, 12000)) && (await b.js(`window.__menuAdmin`)) === false, await b.js(`JSON.stringify([location.pathname, window.__menuAdmin, document.body.innerText.slice(0, 200)])`));
+}
+await b.ir(`${tela}/cofre`);
+confere('usuário comum em /cofre (o do painel): vai para o próprio cofre', await b.esperar(`location.pathname === '/meu-cofre' && !!document.querySelector('.meu-cofre')`, 12000), await b.js('location.href'));
+const adm = await Promise.all(['/admin/apps', '/admin/eu', '/admin/users', '/admin/categorias', `/admin/apps/${app.id}/users`, `/admin/apps/${app.id}/vendas`].map(async (r) => (await fetch(`${API}${r}`, { headers: { authorization: `Bearer ${JSON.parse(sessaoDoUsuario)}`, 'x-real-ip': IP } })).status));
+confere('a API recusa (403) as rotas de admin com essa sessão', adm.every((x) => x === 403), adm);
+await fetch(`${API}/admin/apps/${app.id}`, { method: 'PUT', headers: cab, body: JSON.stringify({ cofre_liberado: false }) });
+await b.ir(`${tela}/dashboard`);
+confere('app sem o cofre liberado: a pessoa vê o aviso, não o painel', await b.esperar(`location.pathname === '/meu-cofre' && document.body.innerText.includes('não está liberado')`, 12000), await texto());
+await fetch(`${API}/admin/apps/${app.id}`, { method: 'PUT', headers: cab, body: JSON.stringify({ cofre_liberado: true }) });
+await comSessao(JSON.stringify('sessao-que-nao-existe'));
+await b.ir(`${tela}/dashboard`);
+confere('sessão inválida volta ao login', await b.esperar(`location.pathname === '/login'`, 12000), await b.js('location.href'));
+const mestre = ((await (await fetch(`${API}/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-real-ip': IP }, body: JSON.stringify({ email: 'master@infra.local', password: chave }) })).json()) as any).token as string;
+await comSessao(JSON.stringify(mestre));
+await b.ir(`${tela}/dashboard`);
+confere('o master continua com o painel completo', await b.esperar(`location.pathname === '/dashboard' && document.querySelector('.lateral')?.innerText.includes('Aplicativos')`, 12000), await texto());
+await b.js(`localStorage.clear(); true`);
 console.log(JSON.stringify(resultados));
 process.exit(0);
