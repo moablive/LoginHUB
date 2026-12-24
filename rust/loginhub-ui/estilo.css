@@ -277,6 +277,9 @@ button.nome-btn:hover:not(:disabled) { background: none; }
 .lista-cab { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin: 2px 2px 10px; }
 .lista-cab h2 { font-size: 20px; letter-spacing: -.01em; }
 .lista-cab .acoes { justify-content: flex-start; }
+.lista-nome { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.lista-nome > div { min-width: 0; overflow-wrap: anywhere; }
+.lista-nome > .ico-cofre { width: 42px; height: 42px; border-radius: 11px; font-size: 24px; }
 .lista-itens { flex: 1 1 auto; min-height: 0; overflow-y: auto; margin: 0 -14px; padding: 0 14px 20px; background: transparent; border: 0; border-radius: 0; box-shadow: none; }
 .item-linha { margin-bottom: 2px; }
 .item-linha .item-botao { padding: 8px 10px; min-height: 56px; border-radius: var(--raio); gap: 12px; border: 1px solid transparent; }

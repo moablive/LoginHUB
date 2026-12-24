@@ -727,7 +727,14 @@ pub fn CofrePagina(modo: Modo, #[prop(optional)] ao_sair: Option<Callback<()>>) 
                         </div>
                     </div>
                     <div class="lista-cab">
-                        <div><h2>{titulo_lista}</h2><p class="peq">{move || { let n = visiveis().len(); format!("{n} {}", if n == 1 { "item" } else { "itens" }) }}</p></div>
+                        <div class="lista-nome">
+                            {move || cofre_atual.get().and_then(|id| todos_cofres().into_iter().find(|x| x.0 == id)).map(|(_, _, ic, co, _, im)| {
+                                let cor = cor_do_cofre(co.as_deref());
+                                let vista = match im { Some(i) => view! { <img class="ico-img" src=i alt="" /> }.into_any(), None => view! { {emoji_do_cofre(ic.as_deref())} }.into_any() };
+                                view! { <span class="ico-cofre" aria-hidden="true" style=format!("--c:{cor}")>{vista}</span> }
+                            })}
+                            <div><h2>{titulo_lista}</h2><p class="peq">{move || { let n = visiveis().len(); format!("{n} {}", if n == 1 { "item" } else { "itens" }) }}</p></div>
+                        </div>
                         {move || cofre_atual.get().map(|id| {
                             let proprio = c.aberto.with(|a| a.cofres.iter().any(|x| x.id == id));
                             let (i1, i2, i3) = (id.clone(), id.clone(), id.clone());

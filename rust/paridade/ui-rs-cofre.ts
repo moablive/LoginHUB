@@ -9,6 +9,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { createHmac } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
 import { abrir } from './cdp.ts';
 import { BANCO, semear } from './semente.ts';
 
@@ -247,6 +248,8 @@ await b.cmd('Emulation.clearDeviceMetricsOverride', {});
 await b.preencher('cofre-busca', 'github');
 confere('a busca filtra a lista', await b.esperar(`document.querySelectorAll('#cofre-itens .item-linha').length === 1`), await texto());
 
+// Com CAPTURAS_DIR no ambiente, guarda também um PNG da tela nesses pontos, para olhar o visual.
+const foto = async (nome: string) => { const dir = process.env.CAPTURAS_DIR; if (dir) writeFileSync(`${dir}/${nome}.png`, Buffer.from((await b.cmd('Page.captureScreenshot', { format: 'png' })).data, 'base64')); };
 // Imagem do cofre por URL: o botão "Editar o cofre" do cabeçalho da lista abre o editor; a imagem (do próprio host, sem CORS a liberar) vira o ícone.
 await b.js(`document.querySelector('.cofre-lateral .chip-linha .chip')?.click()`);
 await b.esperar(`!!document.querySelector('.lista-cab .acoes')`);
@@ -263,6 +266,8 @@ const px = (await b.js(`new Promise((ok) => { const i = new Image(); i.onload = 
 confere('logo largo de fundo preto: sem moldura branca (cantos e bordas pretos) e a figura inteira no centro', px === '0,0,0 | 255,255,255 | 0,0,0 | 0,0,0', px);
 await clica('cf-salvar');
 confere('depois de salvar, a barra lateral mostra a imagem no lugar do emoji', await b.esperar(`!!document.querySelector('.chip-linha .ico-cofre .ico-img')`), await b.js(`document.querySelector('.cofre-lateral')?.innerHTML.slice(0, 300)`));
+confere('o cabeçalho da lista mostra o ícone do cofre ao lado do nome, com a mesma imagem da barra', await b.esperar(`(() => { const t = document.querySelector('.lista-nome > .ico-cofre'), i = t?.querySelector('.ico-img'), h = document.querySelector('.lista-nome h2'); if (!i || !h) return false; const r = t.getBoundingClientRect(), n = h.getBoundingClientRect(); return i.src === document.querySelector('.chip.ativo .ico-img')?.src && r.width >= 40 && r.right <= n.left && r.top < n.bottom && r.bottom > n.top; })()`), await b.js(`document.querySelector('.lista-nome')?.outerHTML.slice(0, 300)`));
+await foto('cabecalho-imagem');
 confere('o ícone do cofre ficou maior (30 px) e a imagem aparece inteira sobre fundo branco, como a da Astral Wave', (await b.js(`(() => { const t = document.querySelector('.chip-linha .ico-cofre:has(.ico-img)'); const r = t.getBoundingClientRect(), cs = getComputedStyle(t), im = getComputedStyle(t.querySelector('.ico-img')); return r.width >= 29 && r.height >= 29 && cs.backgroundColor === 'rgb(255, 255, 255)' && im.objectFit === 'contain'; })()`)) === true);
 confere('a imagem guardada é opaca (sem transparência) e já está na barra: o canto é o preto do logo enviado', (await b.js(`new Promise((ok) => { const i = new Image(); i.onload = () => { const c = document.createElement('canvas'); c.width = i.naturalWidth; c.height = i.naturalHeight; const x = c.getContext('2d'); x.drawImage(i, 0, 0); const p = x.getImageData(2, 2, 1, 1).data; ok([p[0], p[1], p[2], p[3]].join(',')); }; i.src = document.querySelector('.chip-linha .ico-cofre .ico-img').src; })`)) === '0,0,0,255');
 await b.js(`[...document.querySelectorAll('.lista-cab .acoes button')].find((x) => x.innerText.includes('Editar o cofre'))?.click()`);
@@ -358,6 +363,8 @@ await b.js(`[...document.querySelectorAll('.chip-linha')].find((l) => l.querySel
 confere('abrir o pai mostra o atalho do sub-cofre', await b.esperar(`!![...document.querySelectorAll('.sub-atalho')].find((x) => x.innerText.includes('NETWORK'))`), await texto());
 await b.js(`[...document.querySelectorAll('.sub-atalho')].find((x) => x.innerText.includes('NETWORK')).click()`);
 confere('o atalho abre o sub-cofre (título da lista)', await b.esperar(`document.querySelector('.lista-cab h2')?.innerText.includes('NETWORK')`), await texto());
+confere('sem imagem, o cabeçalho mostra o mesmo emoji da barra lateral', await b.esperar(`(() => { const t = document.querySelector('.lista-nome > .ico-cofre')?.textContent; return !!t && t === document.querySelector('.chip.ativo .ico-cofre')?.textContent; })()`), await b.js(`document.querySelector('.lista-nome')?.outerHTML.slice(0, 300)`));
+await foto('cabecalho-emoji');
 
 // regras do editor
 await editarCofre('Sul Alimentos');
