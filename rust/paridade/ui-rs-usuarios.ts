@@ -242,6 +242,13 @@ const gama = `Rsteste Gama ${marca}`;
 await criar(G, gama, `rsteste-gama-${marca}@exemplo.invalid`);
 await pagina(G);
 confere('app com código: a linha mostra o código AW-', await aguardar(async () => ((await b.js(`(${linha(gama)})?.querySelector('.codigo-linha')?.innerText`)) ?? '').startsWith('AW-')), await texto());
+// Desenho da linha: nome, e-mail, último login e código um embaixo do outro (em 23/12/2026 o botão base virou flex e os punha lado a lado), selos na mesma altura.
+for (const [w, h] of [[1440, 900], [1000, 900], [390, 844]] as const) {
+    await b.cmd('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: w < 900 });
+    const d = (await b.js(`(() => { const r = ${linha(gama)}; const t = [...r.querySelectorAll('.nome-btn > *')].map((e) => e.getBoundingClientRect()); const s = [...r.querySelectorAll('.selos > .selo')].map((e) => e.getBoundingClientRect().top); return { empilhado: t.length >= 4 && t.every((x, i) => i === 0 || x.top >= t[i - 1].bottom - 2), selos: Math.max(...s) - Math.min(...s), altura: r.offsetHeight, sobra: document.documentElement.scrollWidth - innerWidth }; })()`)) as any;
+    confere(`linha do usuário em ${w} px: textos empilhados, selos alinhados, sem rolagem lateral`, d?.empilhado === true && d.selos < 2 && d.altura < 300 && d.sobra <= 0, d);
+}
+await b.cmd('Emulation.clearDeviceMetricsOverride');
 await clica(gama, '.nome-btn');
 await clicaId('acao-acesso');
 confere('a ficha mostra o código de artista', await b.esperar(`(document.getElementById('codigo-artista')?.innerText ?? '').startsWith('AW-')`), await texto());

@@ -83,7 +83,7 @@ a.botao:hover { background: var(--azul-h); }
 .ok { color: var(--ok); font-size: 13px; margin-top: 12px; text-align: center; }
 .aviso { background: var(--alerta-sub); color: var(--texto); border: 1px solid color-mix(in srgb, var(--alerta) 35%, transparent); border-radius: var(--raio); padding: 12px 14px; margin: 8px 0; font-size: 13.5px; }
 .aviso input { margin: 6px 0; }
-.selo { display: inline-flex; align-items: center; background: var(--sup3); color: var(--suave); border-radius: 999px; padding: 2px 9px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.selo { margin: 0; display: inline-flex; align-items: center; background: var(--sup3); color: var(--suave); border-radius: 999px; padding: 2px 9px; font-size: 12px; font-weight: 600; white-space: nowrap; }
 .selo.ok { background: var(--ok-sub); color: var(--ok); }
 .selo.erro { background: var(--erro-sub); color: var(--erro); }
 .selo.alerta { background: var(--alerta-sub); color: var(--alerta); }
@@ -196,7 +196,17 @@ a.botao:hover { background: var(--azul-h); }
 .busca-linha { display: flex; gap: 8px; padding: 12px 16px; align-items: center; }
 .busca-linha .busca { flex: 1; }
 .busca-linha select { width: auto; }
-.linha-user { display: flex; gap: 12px; align-items: center; padding: 12px 16px; border-top: 1px solid var(--borda); flex-wrap: wrap; }
+/* Usuário: foto e nome à esquerda; à direita, selos em cima e botões embaixo. Em grade, para toda linha ter o mesmo desenho (em flex, cada uma
+   quebrava num ponto, conforme o telefone, o botão 2FA ou o tamanho do IP). */
+.linha-user { display: grid; grid-template-columns: 40px minmax(0, 1fr) fit-content(510px); grid-template-areas: "foto nome selos" "foto nome acoes"; column-gap: 12px; row-gap: 8px; align-items: center; padding: 12px 16px; border-top: 1px solid var(--borda); }
+.linha-user > .avatar { grid-area: foto; }
+.linha-user > .nome-btn { grid-area: nome; display: block; min-width: 0; overflow-wrap: anywhere; }
+.linha-user > .selos { grid-area: selos; justify-content: flex-end; }
+.linha-user > .acoes { grid-area: acoes; }
+.linha-user > .selos > .peq:empty { display: none; }
+/* Botão da folha de opções: título e, embaixo, a explicação (o botão base é flex e punha os dois lado a lado). */
+.item-botao:has(> .bloco-txt) { flex-wrap: wrap; gap: 2px 8px; }
+.item-botao > .bloco-txt { flex: 0 0 100%; }
 .avatar { border-radius: 50%; object-fit: cover; display: inline-grid; place-items: center; background: var(--azul-sub); color: var(--azul-txt); font-weight: 700; flex: none; }
 button.nome-btn { width: auto; flex: 1; min-width: 200px; margin: 0; padding: 0; min-height: 40px; background: none; color: inherit; text-align: left; font-weight: 400; border: 0; justify-content: flex-start; }
 button.nome-btn:hover:not(:disabled) { background: none; }
@@ -328,6 +338,8 @@ button.nome-btn:hover:not(:disabled) { background: none; }
 @media (max-width: 1099px) {
   .cofre-app { grid-template-columns: minmax(280px, min(var(--w-lista, 380px), calc(100vw - 360px))) minmax(0, 1fr); }
   .alca-lateral { display: none; }
+  .linha-user { grid-template-columns: 40px minmax(0, 1fr); grid-template-areas: "foto nome" "foto selos" "foto acoes"; align-items: start; }
+  .linha-user > .selos, .linha-user > .acoes { justify-content: flex-start; }
   .cofre-lateral { position: fixed; z-index: 35; inset: 0 auto 0 0; width: min(300px, 86vw); transform: translateX(-102%); transition: transform 160ms ease; }
   .cofre-app.menu-aberto .cofre-lateral { transform: none; box-shadow: var(--sombra-forte); }
   .cofre-app.menu-aberto .cofre-veu { display: block; position: fixed; inset: 0; z-index: 34; background: rgba(10, 14, 22, .5); }
@@ -347,6 +359,7 @@ button.nome-btn:hover:not(:disabled) { background: none; }
   .linha-app { gap: 10px; padding: 12px; }
   .linha-app .meio { flex-basis: calc(100% - 70px); }
   .linha-app .acoes { width: 100%; justify-content: flex-start; }
+  .linha-user { grid-template-areas: "foto nome" "selos selos" "acoes acoes"; }
   button.mini, .botao.pequeno, a.botao.pequeno { min-height: 40px; }
   .cofre-app { grid-template-columns: minmax(0, 1fr); }
   .cofre-alca { display: none; }
