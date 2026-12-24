@@ -455,6 +455,28 @@ confere('mover: o sub-cofre passa a ficar sob o outro pai', await b.esperar(`(()
     const l = await cofresDoServidor();
     confere('no servidor o pai do sub-cofre mudou', l.find((x) => x.nome === 'NETWORK')?.pai === l.find((x) => x.nome === 'Outro cofre')?.id, l.map((x) => [x.nome, x.pai]));
 }
+// a busca fica no cofre aberto (e nos sub-cofres dele); em todos, só por "Todos os itens"
+{
+    await abrirCofre('NETWORK');
+    await clica('novo-item'); await clica('novo-login'); await existe('form-item');
+    await b.preencher('f-titulo', 'Roteador github'); await b.preencher('f-usuario', 'rede'); await clica('f-gerar'); await clica('f-salvar');
+    await b.esperar(`[...document.querySelectorAll('#cofre-itens .item-botao')].some((x) => x.innerText.includes('Roteador github'))`);
+    const achados = () => b.js(`[...document.querySelectorAll('#cofre-itens .item-botao')].map((x) => x.querySelector('b').innerText.trim() + ' @ ' + x.querySelector('.selo').innerText.trim())`) as Promise<string[]>;
+    const buscarEm = async (cofre: string) => { await abrirCofre(cofre); await b.preencher('cofre-busca', 'github'); await pausa(300); return achados(); };
+    const vazio = await buscarEm('Sul Alimentos');
+    confere('busca com um cofre aberto não traz item de outro cofre', vazio.length === 0 && await tem('A busca olha só o cofre aberto'), vazio);
+    confere('o campo diz onde está buscando', (await b.js(`document.getElementById('cofre-busca').placeholder`)) === 'Buscar em Sul Alimentos');
+    await foto('busca-no-cofre');
+    const doPai = await buscarEm('Outro cofre');
+    confere('busca no cofre pai inclui o sub-cofre, e só ele', JSON.stringify(doPai) === JSON.stringify(['Roteador github @ NETWORK']), doPai);
+    const geral = await buscarEm('Geral');
+    confere('busca no Geral traz só itens do Geral', geral.length > 0 && geral.every((x) => x.endsWith(' @ Geral')), geral);
+    await b.js(`[...document.querySelectorAll('.cofre-lateral .nav-item')].find((x) => x.innerText.includes('Todos os itens')).click()`);
+    await pausa(300);
+    const tudo = await achados();
+    confere('"Todos os itens" busca em todos os cofres', tudo.includes('Roteador github @ NETWORK') && tudo.some((x) => x.endsWith(' @ Geral')) && (await b.js(`document.getElementById('cofre-busca').placeholder`)) === 'Buscar itens', tudo);
+    await b.preencher('cofre-busca', '');
+}
 // tirar do pai (volta para a lista principal) e voltar a pôr
 await editarCofre('NETWORK');
 await existe('cf-pai');

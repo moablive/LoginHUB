@@ -343,7 +343,9 @@ pub fn CofrePagina(modo: Modo, #[prop(optional)] ao_sair: Option<Callback<()>>) 
         c.aberto.with(|a| a.itens.iter().filter(|i| {
             let tn = tipo_normal(i);
             let passa_tipo = match tipo { "fav" => favs.contains(&i.id), "login" | "cartao" | "documento" => tn == tipo, "compart" => a.compartilhados.iter().any(|x| x.base.id == i.cofre_id), _ => true };
-            passa_tipo && (!termo.is_empty() || atual.is_none() || atual.as_deref() == Some(&i.cofre_id))
+            // Com um cofre aberto, a busca fica nele e nos sub-cofres dele; para buscar em tudo, "Todos os itens".
+            let no_cofre = atual.as_deref().is_none_or(|id| i.cofre_id == id || (!termo.is_empty() && a.cofres.iter().any(|x| x.id == i.cofre_id && nucleo_cofre::pai_efetivo(&a.cofres, x) == Some(id))));
+            passa_tipo && no_cofre
                 && (termo.is_empty() || [i.texto("titulo"), i.texto("usuario"), i.texto("url"), resumo_do_item(&i.dados)].iter().any(|s| s.to_lowercase().contains(&termo)))
         }).cloned().collect::<Vec<_>>())
     };
@@ -354,6 +356,8 @@ pub fn CofrePagina(modo: Modo, #[prop(optional)] ao_sair: Option<Callback<()>>) 
     let papel_de = move |id: &str| c.aberto.with(|a| a.compartilhados.iter().find(|x| x.base.id == id).map(|x| x.papel.clone()).unwrap_or_else(|| "dono".into()));
     let pode_escrever = move |id: &str| papel_de(id) != "leitura";
     let nome_do_cofre = move |id: &str| todos_cofres().into_iter().find(|x| x.0 == id).map(|x| x.1).unwrap_or_default();
+
+    let rotulo_busca = move || cofre_atual.get().map(|id| format!("Buscar em {}", nome_do_cofre(&id))).unwrap_or_else(|| "Buscar itens".into());
 
     let novo_item = move |tipo: &'static str| {
         novo_menu.set(false);
@@ -718,7 +722,7 @@ pub fn CofrePagina(modo: Modo, #[prop(optional)] ao_sair: Option<Callback<()>>) 
                     <div class="lista-topo">
                         <button type="button" class="icone-btn menu-btn" aria-label="Abrir o menu" on:click=move |_| menu.update(|m| *m = !*m)>{icone("menu")}</button>
                         <div class="campo-busca">{icone("busca")}
-                            <input class="busca" id="cofre-busca" type="search" placeholder="Buscar itens" aria-label="Buscar itens" aria-keyshortcuts="/" prop:value=move || busca.get() on:input=move |ev| busca.set(event_target_value(&ev)) />
+                            <input class="busca" id="cofre-busca" type="search" placeholder=rotulo_busca aria-label=rotulo_busca aria-keyshortcuts="/" prop:value=move || busca.get() on:input=move |ev| busca.set(event_target_value(&ev)) />
                             <kbd class="atalho" aria-hidden="true">"/"</kbd></div>
                         <div class="menu-novo">
                             <button type="button" id="novo-item" aria-haspopup="menu" aria-expanded=move || novo_menu.get().to_string() disabled=move || c.offline.get() on:click=move |_| { mostrar_mais.set(false); novo_menu.update(|m| *m = !*m) }>"+ Novo item"</button>
@@ -775,7 +779,7 @@ pub fn CofrePagina(modo: Modo, #[prop(optional)] ao_sair: Option<Callback<()>>) 
                 }).collect_view()}
 
                     <div class="lista lista-itens" id="cofre-itens">
-                        <Show when=move || visiveis().is_empty()><div class="vazio">{icone("cofre")}<p><b>{move || if busca.get().is_empty() { "Nenhum item aqui ainda." } else { "Nada encontrado." }}</b></p><p class="sub">{move || if busca.get().is_empty() { "Use + Novo item para guardar um login, um cartão ou um documento." } else { "Tente outra palavra ou limpe a busca." }}</p></div></Show>
+                        <Show when=move || visiveis().is_empty()><div class="vazio">{icone("cofre")}<p><b>{move || if busca.get().is_empty() { "Nenhum item aqui ainda." } else { "Nada encontrado." }}</b></p><p class="sub">{move || if busca.get().is_empty() { "Use + Novo item para guardar um login, um cartão ou um documento." } else if cofre_atual.get().is_some() { "A busca olha só o cofre aberto. Para procurar em todos, escolha Todos os itens." } else { "Tente outra palavra ou limpe a busca." }}</p></div></Show>
                         <For each=visiveis key=|i| format!("{}{}", i.id, i.atualizado_em) children=move |i| {
                             let id = i.id.clone();
                             let (id2, id3, id4) = (id.clone(), id.clone(), id.clone());
