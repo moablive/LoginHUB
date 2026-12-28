@@ -180,7 +180,14 @@ pub async fn assinar_prf(opcoes: &Value, sais: Option<&Value>) -> Result<(Value,
     }
     if Object::keys(&por).length() > 0 {
         let prf = Object::new();
-        pr(&prf, "evalByCredential", por.into());
+        let chaves = Object::keys(&por);
+        if chaves.length() == 1 {
+            // Uma só passkey com PRF: `eval` simples (o Safari do iPhone aceita melhor que o `evalByCredential`). Se o aparelho
+            // usar outra passkey, o segredo não serve e a tela só pede a biometria do cofre como antes.
+            if let Some(e) = Reflect::get(&por, &chaves.get(0)).ok().filter(|e| e.is_object()) { pr(&prf, "eval", e); }
+        } else {
+            pr(&prf, "evalByCredential", por.into());
+        }
         let ext = Object::new();
         pr(&ext, "prf", prf.into());
         pr(&pk, "extensions", ext.into());
@@ -226,7 +233,11 @@ pub async fn criar_prf(opcoes: &Value, sal: Option<&[u8]>) -> Result<Value, Erro
         pr(&pk, "timeout", t.into());
     }
     pr(&pk, "attestation", "none".into());
-    pr(&pk, "excludeCredentials", credenciais(opcoes.get("excludeCredentials"), None)?.into());
+    // A digital que também abre o cofre (com PRF) nasce ao lado da passkey antiga do aparelho, não no lugar dela: sem `excludeCredentials`,
+    // o iPhone não recusa com "este aparelho já está cadastrado".
+    if sal.is_none() {
+        pr(&pk, "excludeCredentials", credenciais(opcoes.get("excludeCredentials"), None)?.into());
+    }
     if let Some(s) = opcoes.get("authenticatorSelection") {
         pr(&pk, "authenticatorSelection", para_js(s));
     }

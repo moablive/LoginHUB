@@ -336,6 +336,7 @@ pub fn Digitais(ao_fechar: Callback<()>) -> impl IntoView {
     view! {
         <Folha titulo=titulo("Digitais deste cofre") ao_fechar=ao_fechar>
             <p class="sub texto-quebra">"A digital (ou o Face ID) abre o cofre sem a palavra-passe. O segredo da digital nunca sai do aparelho; o hub só guarda a chave da conta embrulhada por ele."</p>
+            {c.painel.get_value().then(|| view! { <p class="aviso texto-quebra">"Como master: a digital cadastrada aqui também entra no painel e abre o cofre, com uma biometria só. Cadastre uma nova em cada aparelho (Mac, iPhone) e depois, em Digital do master, tire a antiga."</p> })}
             <Show when=move || !super::prf::suportada()><p class="aviso">"Este navegador não tem passkey (ou a página não é https)."</p></Show>
             <div class="lista" id="digitais">
                 <Show when=move || c.digitais.get().is_empty()><p class="sub" style="padding:12px">"Nenhuma digital ainda."</p></Show>
