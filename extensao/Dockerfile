@@ -28,6 +28,8 @@ COPY extensao/public public
 COPY --from=wasm /pkg src/wasm
 COPY rust/loginhub-ui/favicon.svg favicon.svg
 RUN mkdir -p public/icons && for t in 16 32 48 128; do rsvg-convert -w $t -h $t favicon.svg -o public/icons/$t.png; done
+ARG EXT_VERSAO=0.3.0
+ENV EXT_VERSAO=$EXT_VERSAO
 RUN npx tsc --noEmit && node build.mjs
 
 FROM scratch AS saida

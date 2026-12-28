@@ -152,6 +152,8 @@ $("busca").addEventListener("input", () => void listar());
 $("sinc").addEventListener("click", () => void pedir<number>({ tipo: "sincronizar" }).then(() => desenharCofres(), (e: Error) => { $("erro-ok").textContent = e.message; }));
 $("sair").addEventListener("click", () => void pedir<Estado>({ tipo: "sair" }).then(desenhar));
 
+$("versao").textContent = `LoginHUB ${chrome.runtime.getManifest().version_name ?? chrome.runtime.getManifest().version}`;
+
 void (async () => {
   const [aba] = await chrome.tabs.query({ active: true, currentWindow: true });
   hostAtual = hostDe(aba?.url ?? "");
