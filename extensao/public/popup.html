@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LoginHUB</title>
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+<header>
+  <img src="icons/48.png" alt="" width="28" height="28">
+  <b>LoginHUB</b>
+  <button id="sinc" class="icone" title="Sincronizar" hidden>↻</button>
+  <button id="sair" class="icone" title="Desconectar esta máquina" hidden>⏻</button>
+</header>
+<main>
+  <section id="v-sem" hidden>
+    <p class="grande">Seus logins e códigos 2FA do cofre, direto nas páginas.</p>
+    <p class="mut">A extensão se conecta como uma máquina aprovada por você, igual ao hub-pass: nada de senha digitada aqui.</p>
+    <button id="conectar" class="prim">Conectar ao LoginHUB</button>
+    <p id="erro-sem" class="erro"></p>
+  </section>
+  <section id="v-esp" hidden>
+    <p class="grande">Aprove esta máquina no cofre</p>
+    <p class="mut">Abra o cofre, toque no ícone do terminal e digite o código. Vale por 10 minutos.</p>
+    <div id="codigo" class="codigo"></div>
+    <a id="abrir" class="prim" target="_blank" rel="noreferrer">Abrir o cofre e aprovar</a>
+    <a id="abrir-app" class="sec" target="_blank" rel="noreferrer">Sou usuário de aplicativo (Meu cofre)</a>
+    <p id="erro-esp" class="erro"></p>
+  </section>
+  <section id="v-ok" hidden>
+    <input id="busca" type="search" placeholder="Buscar no cofre" autocomplete="off">
+    <p id="site" class="mut"></p>
+    <ul id="lista"></ul>
+    <p id="vazio" class="mut" hidden>Nada encontrado.</p>
+    <p id="erro-ok" class="erro"></p>
+  </section>
+</main>
+<script src="popup.js"></script>
+</body>
+</html>

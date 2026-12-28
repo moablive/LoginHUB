@@ -1,0 +1,16 @@
+{
+  "name": "loginhub-extensao",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Extensão do LoginHUB para Chrome, Edge e Brave: preenche logins e códigos 2FA do cofre, no estilo do Proton Pass",
+  "scripts": {
+    "tipos": "tsc --noEmit",
+    "build": "node build.mjs"
+  },
+  "devDependencies": {
+    "@types/chrome": "0.0.287",
+    "esbuild": "0.24.2",
+    "typescript": "5.7.3"
+  }
+}

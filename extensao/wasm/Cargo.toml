@@ -1,0 +1,28 @@
+[package]
+name = "loginhub-ext"
+description = "Criptografia do LoginHUB para a extensão do navegador (WebAssembly): pareamento, abrir o estado do cofre e TOTP, pelo mesmo núcleo do hub-pass"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+# Fora do workspace de rust/: a extensão tem o próprio Cargo.lock e não mexe nos Dockerfiles da API e da tela.
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+loginhub-core = { path = "../../rust/loginhub-core" }
+# No navegador o sorteio de bytes vem do crypto.getRandomValues; a flag cfg está no Dockerfile.
+getrandom = { version = "0.3", features = ["wasm_js"] }
+getrandom02 = { package = "getrandom", version = "0.2", features = ["js"] }
+uuid = { version = "1", features = ["js"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+wasm-bindgen = "=0.2.130"
+console_error_panic_hook = "0.1"
+
+[profile.release]
+opt-level = "s"
+lto = true
