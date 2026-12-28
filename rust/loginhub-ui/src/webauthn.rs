@@ -153,6 +153,12 @@ fn base(c: &JsValue) -> Map<String, Value> {
 
 /// Entrar: o aparelho assina o desafio do hub. Devolve a `resposta` para o `/login/verificar`.
 pub async fn assinar(opcoes: &Value) -> Result<Value, Erro> {
+    assinar_prf(opcoes, None).await.map(|(r, _)| r)
+}
+
+/// Como `assinar`, e, se `sais` (`credencial -> sal` em base64) for dado, pede na MESMA biometria o segredo PRF da passkey usada:
+/// devolve também `(credencial, segredo)` quando o aparelho o entregou.
+pub async fn assinar_prf(opcoes: &Value, sais: Option<&Value>) -> Result<(Value, Option<(String, Vec<u8>)>), Erro> {
     if !suportado() {
         return Err(Erro::SemSuporte(None));
     }
@@ -165,7 +171,25 @@ pub async fn assinar(opcoes: &Value) -> Result<Value, Erro> {
     pr(&pk, "userVerification", "required".into());
     pr(&pk, "allowCredentials", credenciais(opcoes.get("allowCredentials"), Some(&["internal", "hybrid"]))?.into());
     pr(&pk, "hints", dicas());
+    let por = Object::new();
+    for (id, sal) in sais.and_then(|s| s.as_object()).into_iter().flatten() {
+        let Some(bytes) = sal.as_str().and_then(b64u_decodificar) else { continue };
+        let e = Object::new();
+        pr(&e, "first", Uint8Array::from(&bytes[..]).buffer().into());
+        pr(&por, id, e.into());
+    }
+    if Object::keys(&por).length() > 0 {
+        let prf = Object::new();
+        pr(&prf, "evalByCredential", por.into());
+        let ext = Object::new();
+        pr(&ext, "prf", prf.into());
+        pr(&pk, "extensions", ext.into());
+    }
     let c = pedir("get", pk).await?;
+    let segredo = Reflect::get(&c, &"getClientExtensionResults".into()).ok().and_then(|f| f.dyn_into::<Function>().ok()).and_then(|f| f.call0(&c).ok())
+        .and_then(|r| Reflect::get(&r, &"prf".into()).ok()).and_then(|p| Reflect::get(&p, &"results".into()).ok()).and_then(|r| Reflect::get(&r, &"first".into()).ok())
+        .and_then(|f| f.dyn_into::<ArrayBuffer>().ok())
+        .and_then(|b| Some((Reflect::get(&c, &"id".into()).ok()?.as_string()?, Uint8Array::new(&b).to_vec())));
     let r = Reflect::get(&c, &"response".into()).map_err(|_| Erro::SemSuporte(None))?;
     let mut m = base(&c);
     let mut resp = Map::new();
@@ -175,11 +199,16 @@ pub async fn assinar(opcoes: &Value) -> Result<Value, Erro> {
         }
     }
     m.insert("response".into(), Value::Object(resp));
-    Ok(Value::Object(m))
+    Ok((Value::Object(m), segredo))
 }
 
 /// Cadastrar: o aparelho cria a passkey. Devolve a `resposta` para o `/registro/verificar`.
 pub async fn criar(opcoes: &Value) -> Result<Value, Erro> {
+    criar_prf(opcoes, None).await
+}
+
+/// Como `criar`, pedindo a extensão PRF com o `sal` (a passkey passa a poder abrir o cofre).
+pub async fn criar_prf(opcoes: &Value, sal: Option<&[u8]>) -> Result<Value, Erro> {
     if !suportado() {
         return Err(Erro::SemSuporte(None));
     }
@@ -202,6 +231,15 @@ pub async fn criar(opcoes: &Value) -> Result<Value, Erro> {
         pr(&pk, "authenticatorSelection", para_js(s));
     }
     pr(&pk, "hints", dicas());
+    if let Some(sal) = sal {
+        let e = Object::new();
+        pr(&e, "first", Uint8Array::from(sal).buffer().into());
+        let prf = Object::new();
+        pr(&prf, "eval", e.into());
+        let ext = Object::new();
+        pr(&ext, "prf", prf.into());
+        pr(&pk, "extensions", ext.into());
+    }
     let c = pedir("create", pk).await?;
     let r = Reflect::get(&c, &"response".into()).map_err(|_| Erro::SemSuporte(None))?;
     let mut m = base(&c);

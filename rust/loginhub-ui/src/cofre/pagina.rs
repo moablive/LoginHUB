@@ -147,6 +147,7 @@ fn focar(id: &str) {
 pub fn CofrePagina(modo: Modo, #[prop(optional)] ao_sair: Option<Callback<()>>) -> impl IntoView {
     let c = Cofre::novo();
     provide_context(c);
+    c.painel.set_value(modo == Modo::Painel);
     let agora = relogio();
     let carregando = RwSignal::new(true);
     let apps_do_hub = RwSignal::new(Vec::<(i64, String)>::new());
@@ -264,7 +265,7 @@ pub fn CofrePagina(modo: Modo, #[prop(optional)] ao_sair: Option<Callback<()>>) 
     on_cleanup(move || { if modo == Modo::Usuario { c.trancar(); } });
 
     spawn_local(async move {
-        if let Err(e) = async { c.carregar().await?; if !c.esta_aberto() { c.restaurar_sessao().await?; } Ok::<(), Falha>(()) }.await {
+        if let Err(e) = async { c.carregar().await?; if !c.esta_aberto() { if let Some((id, seg)) = crate::digital::tomar_ponte() { let _ = c.abrir_com_segredo(&id, &seg).await; } } if !c.esta_aberto() { c.restaurar_sessao().await?; } Ok::<(), Falha>(()) }.await {
             if e.status == 401 && modo == Modo::Painel { sessao::limpar(); }
             erro.set(Some(mensagem_de(&e, "Não foi possível carregar o cofre.")));
         }

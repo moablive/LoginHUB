@@ -8,6 +8,7 @@ use crate::{
     webauthn,
 };
 use leptos::{prelude::*, task::spawn_local};
+use std::cell::RefCell;
 use serde_json::{json, Value};
 
 /// "Mac · Chrome", "iPhone · Safari"… a partir do user agent (o nome sugerido para o aparelho).
@@ -114,4 +115,28 @@ pub fn DigitalMaster(token: String, ao_fechar: Callback<()>) -> impl IntoView {
             {move || a_tirar.get().map(|d| view! { <Confirmar titulo="Tirar esta digital?".to_string() mensagem="Este aparelho deixa de entrar no painel com a digital. A Master Key continua valendo.".to_string() destaque=txt(&d, "nome") confirmar="Tirar" ocupado=ocupado ao_confirmar=tirar ao_fechar=Callback::new(move |_| a_tirar.set(None)) /> })}
         </Folha>
     }
+}
+
+thread_local! {
+    /// O segredo PRF que a biometria do login master já entregou: o cofre (próxima tela) abre com ele, sem pedir a digital de novo.
+    static PONTE: RefCell<Option<(String, Vec<u8>)>> = const { RefCell::new(None) };
+}
+
+/// Pega (uma vez) o segredo PRF deixado pelo login master.
+pub fn tomar_ponte() -> Option<(String, Vec<u8>)> {
+    PONTE.with(|p| p.borrow_mut().take())
+}
+
+/// Entrada do master pela digital: devolve o token. Se a passkey também abre o cofre, o segredo vai para a ponte (uma biometria só).
+pub async fn entrar_como_master() -> Result<String, String> {
+    let sem_conexao = |x: String| format!("Sem conexão com o servidor ({x}).");
+    let (s, o) = api::post("/auth/master-passkey/login/opcoes", &json!({}), None).await.map_err(sem_conexao)?;
+    if s != 200 { return Err(api::mensagem(&o, "Não foi possível confirmar a biometria. Tente de novo.")) }
+    let sais = o.get("prfSais").filter(|v| v.as_object().is_some_and(|m| !m.is_empty()));
+    let (resposta, segredo) = webauthn::assinar_prf(o.get("opcoes").unwrap_or(&Value::Null), sais).await.map_err(|e| webauthn::mensagem_da_entrada(&e))?;
+    let (s, v) = api::post("/auth/master-passkey/login/verificar", &json!({ "challengeToken": o.get("challengeToken"), "resposta": resposta }), None).await.map_err(sem_conexao)?;
+    if s != 200 { return Err(api::mensagem(&v, "Não foi possível confirmar a biometria. Tente de novo.")) }
+    let token = v.get("token").and_then(|t| t.as_str()).ok_or("O servidor não devolveu a sessão.")?.to_string();
+    PONTE.with(|p| *p.borrow_mut() = segredo);
+    Ok(token)
 }

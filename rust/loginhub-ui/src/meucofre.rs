@@ -71,7 +71,6 @@ fn EntradaPasskey(volta: Option<String>, master: bool) -> impl IntoView {
     let erro = RwSignal::new(None::<String>);
     let ocupado = RwSignal::new(false);
     let digital_ok = RwSignal::new(!master && webauthn::suportado());
-    let base = if master { "/auth/master-passkey" } else { "/auth/passkey" };
     if master && webauthn::suportado() {
         spawn_local(async move { if let Ok((200, v)) = api::get("/auth/master-passkey/disponivel", None).await { digital_ok.set(v.get("disponivel") == Some(&Value::Bool(true))); } });
     }
@@ -81,15 +80,16 @@ fn EntradaPasskey(volta: Option<String>, master: bool) -> impl IntoView {
         erro.set(None);
         let (d, n) = (destino.clone(), navegar.clone());
         spawn_local(async move {
-            let r: Result<Value, String> = async {
-                let (s, o) = api::post(&format!("{base}/login/opcoes"), &json!({}), None).await.map_err(|x| format!("Sem conexão com o servidor ({x})."))?;
+            let r: Result<String, String> = if master { crate::digital::entrar_como_master().await } else { async {
+                let (s, o) = api::post("/auth/passkey/login/opcoes", &json!({}), None).await.map_err(|x| format!("Sem conexão com o servidor ({x})."))?;
                 if s != 200 { return Err(api::mensagem(&o, "Não foi possível confirmar a biometria. Tente de novo.")) }
                 let resp = webauthn::assinar(o.get("opcoes").unwrap_or(&Value::Null)).await.map_err(|e| webauthn::mensagem_da_entrada(&e))?;
-                let (s, v) = api::post(&format!("{base}/login/verificar"), &json!({ "challengeToken": o.get("challengeToken"), "resposta": resp }), None).await.map_err(|x| format!("Sem conexão com o servidor ({x})."))?;
-                if s == 200 { Ok(v) } else { Err(api::mensagem(&v, "Não foi possível confirmar a biometria. Tente de novo.")) }
-            }.await;
+                let (s, v) = api::post("/auth/passkey/login/verificar", &json!({ "challengeToken": o.get("challengeToken"), "resposta": resp }), None).await.map_err(|x| format!("Sem conexão com o servidor ({x})."))?;
+                if s != 200 { return Err(api::mensagem(&v, "Não foi possível confirmar a biometria. Tente de novo.")) }
+                v.get("token").and_then(|t| t.as_str()).map(String::from).ok_or_else(|| "O servidor não devolveu a sessão.".to_string())
+            }.await };
             match r {
-                Ok(v) => match v.get("token").and_then(|t| t.as_str()) { Some(tk) => { sessao::gravar(tk); n(&d, NavigateOptions::default()); } None => erro.set(Some("O servidor não devolveu a sessão.".into())) },
+                Ok(tk) => { sessao::gravar(&tk); n(&d, NavigateOptions::default()); }
                 Err(m) => erro.set(Some(m)),
             }
             ocupado.set(false);

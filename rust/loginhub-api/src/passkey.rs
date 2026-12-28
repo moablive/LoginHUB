@@ -814,7 +814,13 @@ async fn master_opcoes_de_login(e: &Estado) -> Result<Value, Dom> {
     let permitidas: Vec<String> = existentes.into_iter().map(|d| d.credential_id).collect();
     let (opcoes, desafio) = webauthn::opcoes_de_login(&rp_id, Some(&permitidas));
     let dados = crate::jwt::mapa(vec![("action", json!("master-login")), ("ch", json!(desafio))]);
-    Ok(json!({ "opcoes": opcoes, "challengeToken": passe::emitir(e, dados)? }))
+    // Digital do master que também abre o cofre (a mesma passkey, com PRF): o sal é público (db/015) e deixa a tela pedir o
+    // segredo na MESMA biometria do login, sem uma segunda para abrir o cofre.
+    let sais = sqlx::query("SELECT d.credencial_id, d.prf_sal FROM cofre_digitais d JOIN master_passkeys m ON m.credential_id = d.credencial_id AND m.revogada_em IS NULL WHERE d.revogado_em IS NULL AND d.chave_por_digital IS NOT NULL")
+        .fetch_all(&e.pg)
+        .await?;
+    let prf_sais: Map<String, Value> = sais.iter().map(|r| (r.get::<String, _>("credencial_id"), json!(r.get::<String, _>("prf_sal")))).collect();
+    Ok(json!({ "opcoes": opcoes, "challengeToken": passe::emitir(e, dados)?, "prfSais": prf_sais }))
 }
 
 /// Confere a assinatura. Quem emite a sessão master é o login.

@@ -90,6 +90,8 @@ pub struct Cofre {
     pub ultimo_uso: StoredValue<f64>,
     pub tentou_par: StoredValue<bool>,
     pub geracao_abertura: StoredValue<u32>,
+    /// Painel do master (digital nova também vira digital do master).
+    pub painel: StoredValue<bool>,
 }
 
 impl Cofre {
@@ -107,6 +109,7 @@ impl Cofre {
             ultimo_uso: StoredValue::new(js_sys::Date::now()),
             tentou_par: StoredValue::new(false),
             geracao_abertura: StoredValue::new(0),
+            painel: StoredValue::new(false),
         }
     }
 
@@ -315,7 +318,18 @@ impl Cofre {
         self.carregar().await?;
         if !self.existe() || !self.tem_digital() { return Err(Falha::cod("SEM_DIGITAL")); }
         let (d, seg) = self.segredo_das_digitais().await?;
-        match cofre::abrir_conta_com_prf(&seg, &d, &self.dono()?) {
+        self.abrir_com_par(d, &seg).await
+    }
+
+    /// Abre com o segredo PRF que a biometria do login master já entregou (sem pedir a digital outra vez). `Ok(false)` se não serve.
+    pub async fn abrir_com_segredo(&self, credencial: &str, seg: &[u8]) -> R<bool> {
+        if self.esta_aberto() || !self.existe() { return Ok(false); }
+        let Some(d) = self.digitais_do_estado().into_iter().find(|d| t(d, "credencial_id") == credencial) else { return Ok(false) };
+        self.abrir_com_par(d, seg).await.map(|_| true)
+    }
+
+    async fn abrir_com_par(&self, d: Value, seg: &[u8]) -> R<()> {
+        match cofre::abrir_conta_com_prf(seg, &d, &self.dono()?) {
             Ok(c) => self.conta.set(Some(c)),
             Err(_) => {
                 local::esquecer_digital_local(Some(&t(&d, "credencial_id")));
@@ -340,10 +354,28 @@ impl Cofre {
         self.exige_rede()?;
         self.conta_aberta()?;
         let sal = cripto::aleatorio(32)?;
-        let id = prf::criar_digital(&self.dono()?, nome, &sal).await.map_err(erro_digital)?;
+        // No painel do master a passkey nasce já cadastrada como digital do master: a mesma biometria entra e abre o cofre.
+        let id = if self.painel.get_value() {
+            match self.criar_digital_do_master(nome, &sal).await {
+                Err(e) if e.status == 401 || e.status == 403 => prf::criar_digital(&self.dono()?, nome, &sal).await.map_err(erro_digital)?,
+                outro => outro?,
+            }
+        } else {
+            prf::criar_digital(&self.dono()?, nome, &sal).await.map_err(erro_digital)?
+        };
         let nome: String = nome.trim().chars().take(120).collect();
         self.digital_pendente.set(Some((id, sal, if nome.is_empty() { "Aparelho".into() } else { nome })));
         self.concluir_digital().await
+    }
+
+    /// Cria a passkey pelo registro do master (PRF junto) e a cadastra como digital do master; devolve o id da credencial.
+    async fn criar_digital_do_master(&self, nome: &str, sal: &[u8]) -> R<String> {
+        let o = req("POST", "/admin/master-passkeys/registro/opcoes", &json!({})).await?;
+        let resposta = crate::webauthn::criar_prf(o.get("opcoes").unwrap_or(&Value::Null), Some(sal)).await.map_err(|e| erro_digital(prf::ErroDigital::from(e)))?;
+        let id = resposta.get("id").and_then(|i| i.as_str()).unwrap_or_default().to_string();
+        let nome: String = nome.trim().chars().take(120).collect();
+        req("POST", "/admin/master-passkeys/registro/verificar", &json!({ "challengeToken": o.get("challengeToken"), "resposta": resposta, "nome": if nome.is_empty() { "Aparelho".to_string() } else { nome } })).await?;
+        Ok(id)
     }
 
     pub async fn concluir_digital(&self) -> R<()> {

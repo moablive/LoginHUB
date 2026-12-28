@@ -80,7 +80,21 @@ pub fn Login() -> impl IntoView {
         }
     };
     let entrar_biometria = por_passkey("/auth/passkey");
-    let entrar_digital = por_passkey("/auth/master-passkey");
+    let entrar_digital = {
+        let navegar = navegar.clone();
+        move |_| {
+            ocupado.set(true);
+            erro.set(None);
+            let navegar = navegar.clone();
+            spawn_local(async move {
+                match crate::digital::entrar_como_master().await {
+                    Ok(t) => { sessao::gravar(&t); navegar(&destino(), Default::default()); }
+                    Err(m) => erro.set(Some(m)),
+                }
+                ocupado.set(false);
+            });
+        }
+    };
     let bio_ok = webauthn::suportado();
 
     let enviar = move |ev: SubmitEvent| {
