@@ -19,3 +19,5 @@ docker build -f extensao/Dockerfile --target saida --output type=local,dest=<pas
 
 `~/sh/loginhub-extensao-build.sh` faz isso e leva a pasta ao Mac (`~/LoginHUB-extensao`). No Chrome/Edge/Brave: `chrome://extensions` →
 Modo do desenvolvedor → **Carregar sem compactação** → escolher a pasta.
+
+O manifesto leva a chave pública (`key`), então o ID da extensão é sempre `difclelhknjpakogfgaomohgcdeaafph`, em qualquer pasta ou máquina. Esse ID está em `CORS_EXTRA_ORIGINS` do `.env` do hub (a API só aceita origens conhecidas).

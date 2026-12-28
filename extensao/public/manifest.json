@@ -5,6 +5,7 @@
   "version": "0.1.0",
   "description": "Preenche logins e códigos 2FA do seu cofre do LoginHUB.",
   "minimum_chrome_version": "116",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAolozQ3n5m0rkW8nvUyiaVcVnkIxAZzMPS7qtr3IHjnedKwjsQuKFgOIbnEJVHv9UapgA3eWfvwIUl5lYC6khHELDW7ZRkno47AexVZkdoHvlDHFBR3rxLcyG1zmxkYDzUM2JJ367+AO9/wJZcIGu2JB1pjWAJ3YIqmglbGAHIeVI5JorUf/I30tMbvmAywG8NnwfwSacvKBlLx//e0Aw5UhdCIXt5FenMMhJ260rDUvYw+nH04kATZZOojL6YcrP5udwqcCW4sKNpzq0CK9krf6p+iKdlahekU4eUKrjU2U7FAevqW7SIpallagfSlrZP9KL8bEXgQ/Tee+QsikQAwIDAQAB",
   "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" },
   "action": { "default_title": "LoginHUB", "default_popup": "popup.html", "default_icon": { "16": "icons/16.png", "32": "icons/32.png" } },
   "background": { "service_worker": "background.js", "type": "module" },
