@@ -1,6 +1,6 @@
 //! Tela de entrada: e-mail e senha (ou a chave master) e, quando a conta pede, o código do segundo fator.
 
-use crate::{api, sessao, webauthn};
+use crate::{api, icones::icone, sessao, webauthn};
 use leptos::{ev::SubmitEvent, prelude::*, task::spawn_local};
 use leptos_router::{hooks::use_navigate, NavigateOptions};
 use serde_json::{json, Value};
@@ -101,6 +101,12 @@ pub fn Login() -> impl IntoView {
                 <img class="logo" src="favicon.svg" alt="LoginHUB" />
                 <h1>"LoginHUB"</h1>
                 <p class="sub">{move || if desafio.get().is_some() { "Digite o código do autenticador" } else { "Entre com a sua conta" }}</p>
+                <Show when=move || desafio.get().is_none()>
+                    <div class="abas" role="tablist">
+                        <button type="button" role="tab" id="aba-org" class="chip ativo" aria-selected="true">{icone("apps")}"Organização"</button>
+                        <button type="button" role="tab" id="ir-meu-cofre" class="chip" aria-selected="false" on:click={ let n = use_navigate(); move |_| n("/meu-cofre", NavigateOptions::default()) }>{icone("cofre")}"Cofre"</button>
+                    </div>
+                </Show>
                 <Show
                     when=move || desafio.get().is_none()
                     fallback=move || view! {
@@ -116,9 +122,8 @@ pub fn Login() -> impl IntoView {
                 </Show>
                 <button type="submit" disabled=move || ocupado.get()>{move || if ocupado.get() { "Entrando…" } else { "Entrar" }}</button>
                 <Show when=move || digital_ok.get() && desafio.get().is_none()>
-                    <button type="button" class="sec" id="entrar-digital" disabled=move || ocupado.get() on:click=entrar_digital.clone()>"Entrar com a digital (master)"</button>
+                    <button type="button" class="sec" id="entrar-digital" disabled=move || ocupado.get() on:click=entrar_digital.clone()>{icone("digital")}"Entrar com a digital (master)"</button>
                 </Show>
-                <a id="ir-meu-cofre" class="voltar" href="/meu-cofre" style="display:block;text-align:center;margin-top:12px">"Meu cofre"</a>
                 <Show when=move || erro.get().is_some()>
                     <p class="erro">{move || erro.get().unwrap_or_default()}</p>
                 </Show>

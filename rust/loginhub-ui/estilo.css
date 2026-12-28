@@ -218,8 +218,11 @@ button.nome-btn:hover:not(:disabled) { background: none; }
 .previa-email { width: 100%; height: 420px; border: 1px solid var(--borda); border-radius: var(--raio); background: #fff; }
 .grade-icones { display: flex; flex-wrap: wrap; gap: 6px; }
 .abas { display: flex; gap: 4px; margin: 0 0 14px; padding: 4px; background: var(--sup2); border-radius: var(--raio); }
-.abas .chip { flex: 1; justify-content: center; min-height: 36px; width: auto; }
-.abas .chip.ativo { background: var(--sup); color: var(--texto); box-shadow: var(--sombra); }
+.abas .chip { flex: 1; justify-content: center; gap: 8px; min-height: 40px; width: auto; color: var(--suave); }
+.abas .chip .ic { color: currentColor; }
+.abas .chip:hover:not(.ativo) { color: var(--texto); }
+.abas .chip.ativo { background: var(--sup); color: var(--azul-txt); box-shadow: var(--sombra); }
+.cartao button.sec { display: flex; align-items: center; justify-content: center; gap: 9px; }
 .painel form h2 { margin: 24px 0 4px; font-size: 16px; }
 .grade { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
 .app { background: var(--sup); border: 1px solid var(--borda); border-radius: var(--raio-g); padding: 14px; }

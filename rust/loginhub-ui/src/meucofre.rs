@@ -275,7 +275,7 @@ pub fn MeuCofre() -> impl IntoView {
                     <img class="logo" src="favicon.svg" alt="LoginHUB" />
                     <h1>"LoginHub"</h1>
                     <p class="sub">"Entre com o e-mail e a senha, ou só com o código que enviamos ao seu e-mail."</p>
-                    <div class="abas"><button type="button" id="aba-org" class="chip" on:click=move |_| n("/login", NavigateOptions::default())>"Organização"</button><button type="button" id="aba-cofre" class="chip ativo">"Cofre"</button></div>
+                    <div class="abas"><button type="button" id="aba-org" role="tab" aria-selected="false" class="chip" on:click=move |_| n("/login", NavigateOptions::default())>{crate::icones::icone("apps")}"Organização"</button><button type="button" id="aba-cofre" role="tab" aria-selected="true" class="chip ativo">{crate::icones::icone("cofre")}"Cofre"</button></div>
                     <Show when=move || usar_codigo.get() fallback=move || view! {
                         <form on:submit=move |ev: SubmitEvent| { ev.prevent_default(); entrar(None); }>
                             <label for="mc-email">"E-mail ou CPF"</label><input id="mc-email" autocomplete="username" autocapitalize="none" spellcheck="false" prop:value=move || email.get() on:input=move |ev| email.set(event_target_value(&ev)) />
