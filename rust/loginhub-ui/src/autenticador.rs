@@ -17,6 +17,8 @@ struct Preparo {
     uri: String,
     segredo: String,
     emissor: String,
+    /// Logo do aplicativo da conta (data URL), se ele tiver.
+    logo: String,
     conta: String,
 }
 
@@ -53,7 +55,7 @@ pub fn Autenticador(
         match api::post("/auth/2fa/setup", &json!({}), Some(&t0)).await {
             Ok((200, d)) => {
                 let t = |k: &str| d.get(k).and_then(|v| v.as_str()).unwrap_or_default().to_string();
-                preparo.set(Some(Preparo { uri: t("otpauthUri"), segredo: t("secret"), emissor: t("issuer"), conta: t("label") }));
+                preparo.set(Some(Preparo { uri: t("otpauthUri"), segredo: t("secret"), emissor: t("issuer"), logo: t("appLogo"), conta: t("label") }));
             }
             Ok((_, d)) => erro.set(Some(api::mensagem(&d, "Não foi possível gerar o código."))),
             Err(x) => erro.set(Some(format!("Sem conexão com o servidor ({x})."))),
@@ -118,6 +120,7 @@ pub fn Autenticador(
         <Show when=move || preparo.get().is_some() && codigos.get().is_none()>
             {move || preparo.get().map(|p| view! {
                 <div class="bloco">
+                    {(!p.logo.is_empty()).then(|| view! { <div class="app-2fa"><img class="logo-app" src=p.logo.clone() alt="" /><span>{p.emissor.clone()}</span></div> })}
                     <p class="sub">"Abra o Google Authenticator (ou outro app) e escaneie o QR."</p>
                     <div class="qr" inner_html=qr_svg(&p.uri)></div>
                     <p class="peq">"Conta: "<strong>{p.emissor.clone()}</strong>" · "{p.conta.clone()}</p>

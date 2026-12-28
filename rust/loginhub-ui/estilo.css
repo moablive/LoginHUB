@@ -524,3 +524,6 @@ button.nav-ordenar:focus-visible { outline: 2px solid var(--azul); outline-offse
 .selo-ponto.fora { background: var(--erro); box-shadow: 0 0 0 3px color-mix(in srgb, var(--erro) 25%, transparent); }
 .selo-servidor.compacto { margin-top: 18px; }
 @media (max-width: 760px) { .lateral .selo-servidor { display: none; } }
+
+.app-2fa { display: flex; align-items: center; gap: 12px; justify-content: center; margin: 0 0 12px; font-weight: 650; font-size: 17px; }
+.app-2fa .logo-app { width: 52px; height: 52px; }
