@@ -256,7 +256,7 @@ pub fn MeuCofre() -> impl IntoView {
             Etapa::Login => { let n = n_login.clone(); let v2 = volta.clone(); view! {
                 <div class="centro"><div class="cartao" id="meu-cofre-login">
                     <img class="logo" src="favicon.svg" alt="LoginHUB" />
-                    <h1>"LoginHub"</h1>
+                    <h1>"LoginHUB"</h1>
                     <p class="sub">"Entre com o e-mail e a senha, ou só com o código que enviamos ao seu e-mail."</p>
                     <div class="abas"><button type="button" id="aba-org" role="tab" aria-selected="false" class="chip" on:click=move |_| n("/login", NavigateOptions::default())>{crate::icones::icone("apps")}"Organização"</button><button type="button" id="aba-cofre" role="tab" aria-selected="true" class="chip ativo">{crate::icones::icone("cofre")}"Cofre"</button></div>
                     <Show when=move || usar_codigo.get() fallback=move || view! {
@@ -280,6 +280,7 @@ pub fn MeuCofre() -> impl IntoView {
                     <div class="ou"><span>"ou"</span></div>
                     <EntradaPasskey volta=v2.clone() master=false />
                     <EntradaPasskey volta=v2.clone() master=true />
+                    <crate::casca::SeloServidor compacto=true />
                 </div></div>
             } }.into_any(),
         }}

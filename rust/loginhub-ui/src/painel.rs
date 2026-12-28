@@ -177,7 +177,7 @@ pub fn Painel() -> impl IntoView {
         <div class="painel">
             <div class="topo">
                 <div><h1>"Aplicativos"</h1>
-                    <p class="peq">{move || if quem.get().is_empty() { "LoginHub · gestão centralizada de aplicativos e infraestrutura".to_string() } else { format!("LoginHub · {}", quem.get()) }}</p></div>
+                    <p class="peq">{move || if quem.get().is_empty() { "LoginHUB · gestão centralizada de aplicativos e infraestrutura".to_string() } else { format!("LoginHub · {}", quem.get()) }}</p></div>
                 <div class="acoes">
                     <Show when=move || master.get()><a class="botao pequeno" href="/apps/new" id="novo-app">{icone("mais")}"Novo aplicativo"</a></Show>
                 </div>
