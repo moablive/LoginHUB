@@ -44,6 +44,9 @@ MODO="${1:-sync}"
 # é uma camada fina sobre o `hubAuthClient` e o importa por caminho relativo.
 # Separar os dois quebra a cópia.
 #
+# O Escritórios 3D saiu desta lista em 28/12/2026: o back-end é Rust (confere, em apps/backend-rs/src/sessao.rs);
+# mudou a regra do hubAuthServer.ts, muda lá à mão.
+#
 # A Sul Alimentos saiu desta lista: o sistema dela mora no servidor bonatoeferraz
 # e recebe o auth-kit por lá.
 DESTINOS=$(cat <<'LISTA'
@@ -61,7 +64,6 @@ projects/moabinhoia/apps/api/src/lib/hubAuthServer.ts|server
 projects/moabinhoia/packages/api-client/src/hubAuthClient.ts|client
 projects/Moving/MovingUP/apps/api/src/lib/hubAuthServer.ts|server
 projects/Moving/MovingUP/apps/web/src/lib/hubAuthClient.ts|client
-projects/escritorios3d/apps/backend/src/auth/hubAuthServer.ts|server
 projects/LifeBusinessSuit/LBS_MoneyAPP/apps/bot/src/lib/hubAuthClient.ts|client
 projects/LifeBusinessSuit/LBS_MoneyAPP/apps/bot/src/lib/hubAuthBot.ts|bot
 projects/LifeBusinessSuit/LBS_TodoAPP/apps/bot/src/lib/hubAuthClient.ts|client
