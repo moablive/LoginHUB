@@ -1,6 +1,6 @@
 //! `/meu-cofre` (porte de `MeuCofrePage.vue`): o cofre de senhas de quem é usuário de um app com o cofre liberado. Entra com a MESMA conta
 //! do app (CPF ou e-mail + senha + código; ou só o código enviado ao e-mail); depois o cofre pede a palavra-passe dele, que só ele sabe.
-//! A aba "Cofre" também leva a entrada do master (digital do aparelho ou Master Key).
+//! A aba "Cofre" também leva a entrada do master (só a digital do aparelho).
 
 use crate::cofre::pagina::{CofrePagina, Modo};
 use crate::cofre::estado::req;
@@ -10,7 +10,6 @@ use leptos::{ev::SubmitEvent, prelude::*, task::spawn_local};
 use leptos_router::{hooks::use_navigate, NavigateOptions};
 use serde_json::{json, Value};
 
-const MASTER_EMAIL: &str = "master@infra.local";
 
 fn ls_get(k: &str) -> Option<String> {
     web_sys::window()?.local_storage().ok().flatten()?.get_item(k).ok().flatten().filter(|s| !s.is_empty())
@@ -68,7 +67,6 @@ fn volta_do_master() -> Option<String> {
 #[component]
 fn MasterEntrada(volta: Option<String>) -> impl IntoView {
     let navegar = use_navigate();
-    let chave = RwSignal::new(String::new());
     let erro = RwSignal::new(None::<String>);
     let ocupado = RwSignal::new(false);
     let digital_ok = RwSignal::new(false);
@@ -76,23 +74,7 @@ fn MasterEntrada(volta: Option<String>) -> impl IntoView {
         spawn_local(async move { if let Ok((200, v)) = api::get("/auth/master-passkey/disponivel", None).await { digital_ok.set(v.get("disponivel") == Some(&Value::Bool(true))); } });
     }
     let destino = volta.unwrap_or_else(|| "/dashboard".into());
-    let (d1, d2, n1, n2) = (destino.clone(), destino, navegar.clone(), navegar);
-    let entrar_chave = move |ev: SubmitEvent| {
-        ev.prevent_default();
-        ocupado.set(true);
-        erro.set(None);
-        let (k, d, n) = (chave.get_untracked(), d1.clone(), n1.clone());
-        spawn_local(async move {
-            match api::post("/auth/login", &json!({ "email": MASTER_EMAIL, "password": k }), None).await {
-                Ok((200, v)) if v.get("token").is_some() => { sessao::gravar(v["token"].as_str().unwrap_or_default()); n(&d, NavigateOptions::default()); }
-                Ok((423, v)) => erro.set(Some(api::mensagem(&v, "Acesso bloqueado após muitas tentativas. Peça ao master para liberar."))),
-                Ok((401 | 403, v)) => erro.set(Some(api::mensagem(&v, "Master Key inválida ou acesso negado."))),
-                Ok((_, v)) => erro.set(Some(api::mensagem(&v, "Master Key inválida ou acesso negado."))),
-                Err(x) => erro.set(Some(format!("Sem conexão com o servidor ({x})."))),
-            }
-            ocupado.set(false);
-        });
-    };
+    let (d2, n2) = (destino, navegar);
     let entrar_digital = move |_| {
         ocupado.set(true);
         erro.set(None);
@@ -100,10 +82,10 @@ fn MasterEntrada(volta: Option<String>) -> impl IntoView {
         spawn_local(async move {
             let r: Result<Value, String> = async {
                 let (s, o) = api::post("/auth/master-passkey/login/opcoes", &json!({}), None).await.map_err(|x| format!("Sem conexão com o servidor ({x})."))?;
-                if s != 200 { return Err(api::mensagem(&o, "Não foi possível confirmar a digital. Entre com a Master Key.")) }
+                if s != 200 { return Err(api::mensagem(&o, "Não foi possível confirmar a digital. Tente de novo.")) }
                 let resp = webauthn::assinar(o.get("opcoes").unwrap_or(&Value::Null)).await.map_err(|e| webauthn::mensagem_da_entrada(&e))?;
                 let (s, v) = api::post("/auth/master-passkey/login/verificar", &json!({ "challengeToken": o.get("challengeToken"), "resposta": resp }), None).await.map_err(|x| format!("Sem conexão com o servidor ({x})."))?;
-                if s == 200 { Ok(v) } else { Err(api::mensagem(&v, "Não foi possível confirmar a digital. Entre com a Master Key.")) }
+                if s == 200 { Ok(v) } else { Err(api::mensagem(&v, "Não foi possível confirmar a digital. Tente de novo.")) }
             }.await;
             match r {
                 Ok(v) => match v.get("token").and_then(|t| t.as_str()) { Some(tk) => { sessao::gravar(tk); n(&d, NavigateOptions::default()); } None => erro.set(Some("O servidor não devolveu a sessão.".into())) },
@@ -113,15 +95,12 @@ fn MasterEntrada(volta: Option<String>) -> impl IntoView {
         });
     };
     view! {
-        <form id="master-form" on:submit=entrar_chave>
-            <Show when=move || digital_ok.get()>
-                <button type="button" class="sec" id="entrar-digital" disabled=move || ocupado.get() on:click=entrar_digital.clone()>"Entrar com a digital"</button>
-                <p class="peq" style="text-align:center">"ou com a Master Key"</p>
+        <div id="master-form">
+            <Show when=move || digital_ok.get() fallback=|| view! { <p class="peq" style="text-align:center">"A entrada do master é só pela digital, e este aparelho não tem uma cadastrada."</p> }>
+                <button type="button" id="entrar-digital" disabled=move || ocupado.get() on:click=entrar_digital.clone()>{crate::icones::icone("digital")}{move || if ocupado.get() { "Verificando…" } else { "Entrar com a digital" }}</button>
             </Show>
-            <input id="master-chave" type="password" placeholder="Master Key" autocomplete="current-password" prop:value=move || chave.get() on:input=move |ev| chave.set(event_target_value(&ev)) />
             <Show when=move || erro.get().is_some()><p class="erro" role="alert">{move || erro.get().unwrap_or_default()}</p></Show>
-            <button type="submit" id="master-entrar" disabled=move || ocupado.get() || chave.get().is_empty()>{move || if ocupado.get() { "Verificando…" } else { "Acessar painel" }}</button>
-        </form>
+        </div>
     }
 }
 
@@ -294,7 +273,7 @@ pub fn MeuCofre() -> impl IntoView {
                             <button type="button" class="sec" id="mc-alternar" on:click=alternar_codigo>"Entrar com senha"</button>
                         </form>
                     </Show>
-                    <div class="rodape"><button type="button" class="sec" id="mc-master" on:click=move |_| mostrar_master.update(|m| *m = !*m)>{move || if mostrar_master.get() { "Esconder a entrada do master" } else { "Entrar como master" }}</button>
+                    <div class="rodape"><button type="button" class="sec" id="mc-master" on:click=move |_| mostrar_master.update(|m| *m = !*m)>{move || if mostrar_master.get() { "Esconder a entrada do master" } else { "Entrar como master (digital)" }}</button>
                         <Show when=move || mostrar_master.get()><MasterEntrada volta=v2.clone() /></Show></div>
                 </div></div>
             } }.into_any(),
