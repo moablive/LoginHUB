@@ -268,7 +268,11 @@ pub fn Aparelhos(codigo: String, ao_fechar: Callback<()>) -> impl IntoView {
     let carregar = move || spawn_local(async move { lista.set(req("GET", "/cofre/aparelhos", &Value::Null).await.ok().and_then(|v| v.as_array().cloned()).unwrap_or_default()); });
     carregar();
     let meus_cofres = move || c.aberto.with(|a| a.cofres.iter().map(|x| (x.id.clone(), x.nome.clone())).collect::<Vec<_>>());
-    let buscar = move |_| rodar(ocupado, erro, "Não encontrei esse pedido.", async move { pedido.set(Some(c.buscar_pedido_de_aparelho(&cod.get_untracked()).await?)); Ok(()) });
+    let aprovada = RwSignal::new(None::<String>);
+    let procurar = move || rodar(ocupado, erro, "Não encontrei esse pedido.", async move { aprovada.set(None); pedido.set(Some(c.buscar_pedido_de_aparelho(&cod.get_untracked()).await?)); Ok(()) });
+    // Veio da extensão (ou do hub-pass) com o código no endereço: já procura o pedido, sem precisar clicar em Buscar.
+    if !cod.get_untracked().is_empty() { procurar(); }
+    let buscar = move |_| procurar();
     let seletor = move || view! {
         <label class="marca"><input type="checkbox" id="ap-todos" prop:checked=move || todos.get() on:change=move |ev| todos.set(event_target_checked(&ev)) /><span>"A conta inteira (todos os cofres, inclusive os futuros)"</span></label>
         <Show when=move || !todos.get()>{move || meus_cofres().into_iter().map(|(i, n)| { let (a, b) = (i.clone(), i.clone()); view! { <label class="marca"><input type="checkbox" prop:checked=move || escolhidos.get().contains(&a) on:change=move |ev| { let on = event_target_checked(&ev); let b = b.clone(); escolhidos.update(|l| { l.retain(|x| *x != b); if on { l.push(b); } }); } /><span>{n}</span></label> } }).collect_view()}</Show>
@@ -277,7 +281,7 @@ pub fn Aparelhos(codigo: String, ao_fechar: Callback<()>) -> impl IntoView {
         let Some(p) = pedido.get_untracked() else { return };
         let ids = escolhidos.get_untracked();
         let t_ = todos.get_untracked();
-        rodar(ocupado, erro, "Não foi possível aprovar.", async move { c.aprovar_aparelho(&p, if t_ { None } else { Some(&ids) }).await?; pedido.set(None); cod.set(String::new()); carregar(); Ok(()) });
+        rodar(ocupado, erro, "Não foi possível aprovar.", async move { c.aprovar_aparelho(&p, if t_ { None } else { Some(&ids) }).await?; let nome = t(&p, "nome"); pedido.set(None); cod.set(String::new()); aprovada.set(Some(nome)); carregar(); Ok(()) });
     };
     let salvar_acesso = move |_| {
         let Some(a) = alterando.get_untracked() else { return };
@@ -286,9 +290,10 @@ pub fn Aparelhos(codigo: String, ao_fechar: Callback<()>) -> impl IntoView {
         rodar(ocupado, erro, "Não foi possível alterar o acesso.", async move { c.alterar_acesso_do_aparelho(&a, if t_ { None } else { Some(&ids) }).await?; alterando.set(None); carregar(); Ok(()) });
     };
     view! {
-        <Folha titulo=titulo("Máquinas do hub-pass") ao_fechar=ao_fechar>
-            <p class="sub texto-quebra">"Aprove aqui uma máquina que rodou `hub-pass login`: o cofre é aberto neste navegador e só a chave selada para a máquina sai daqui."</p>
-            <label for="ap-codigo">"Código que a máquina mostrou"</label>
+        <Folha titulo=titulo("Máquinas e extensões") ao_fechar=ao_fechar>
+            <p class="sub texto-quebra">"Aprove aqui a extensão do navegador ou uma máquina que rodou `hub-pass login`: o cofre é aberto neste navegador e só a chave selada para ela sai daqui."</p>
+            {move || aprovada.get().map(|n| view! { <div class="aviso"><p><b>{n}</b>" aprovada. Pode voltar à extensão: ela se conecta sozinha em alguns segundos."</p></div> })}
+            <label for="ap-codigo">"Código que a extensão ou a máquina mostrou"</label>
             <div class="linha-form"><input id="ap-codigo" autocapitalize="characters" prop:value=move || cod.get() on:input=move |ev| cod.set(event_target_value(&ev)) /><button type="button" class="mini" id="ap-buscar" disabled=move || ocupado.get() on:click=buscar>"Buscar"</button></div>
             {move || pedido.get().map(|p| view! {
                 <div class="aviso"><p>"Máquina: "<b>{t(&p, "nome")}</b>{{ let ip = t(&p, "ip"); if ip.is_empty() { String::new() } else { format!(" · {ip}") } }}</p>

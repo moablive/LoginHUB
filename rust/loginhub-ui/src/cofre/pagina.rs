@@ -709,7 +709,7 @@ pub fn CofrePagina(modo: Modo, #[prop(optional)] ao_sair: Option<Callback<()>>) 
                 <Show when=move || mostrar_mais.get()>
                     <div class="mais-menu" role="menu">
                         <button type="button" class="item-botao" id="mais-digitais" on:click=move |_| { mostrar_mais.set(false); mostrar_digitais.set(true); }>"Digitais deste cofre"</button>
-                        <button type="button" class="item-botao" id="mais-aparelhos" on:click=move |_| { mostrar_mais.set(false); mostrar_aparelhos.set(true); }>"Máquinas aprovadas (hub-pass)"</button>
+                        <button type="button" class="item-botao" id="mais-aparelhos" on:click=move |_| { mostrar_mais.set(false); mostrar_aparelhos.set(true); }>"Máquinas e extensões (hub-pass)"</button>
                         <button type="button" class="item-botao" id="mais-senha" on:click=move |_| { mostrar_mais.set(false); mostrar_senha_nova.set(true); }>"Trocar a palavra-passe"</button>
                         <label>"Trancar sozinho depois de"</label>
                         <select id="tranca-min" on:change=move |ev| { let n = event_target_value(&ev).parse().unwrap_or(5); c.tranca_min.set(n); local::gravar_tempo_tranca(n); }>

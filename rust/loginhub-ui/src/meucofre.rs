@@ -61,7 +61,7 @@ fn volta_do_master() -> Option<String> {
     let q = web_sys::window()?.location().search().ok()?;
     let v = q.trim_start_matches('?').split('&').find_map(|p| p.strip_prefix("volta=").map(String::from))?;
     let dec = js_sys::decode_uri_component(&v).ok()?.as_string()?;
-    dec.starts_with("/cofre/entrada?").then_some(dec)
+    (dec.starts_with("/cofre/entrada?") || dec.starts_with("/cofre?aprovar=")).then_some(dec)
 }
 
 /// Entrada por passkey: `master` usa a digital do master (cartão de destaque); senão, a biometria da própria conta.

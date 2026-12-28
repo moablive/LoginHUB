@@ -9,7 +9,10 @@ use leptos_router::{hooks::use_navigate, NavigateOptions};
 pub fn CofreMaster() -> impl IntoView {
     let navegar = use_navigate();
     if sessao::ler().is_none() {
-        navegar("/login", NavigateOptions::default());
+        // Guarda o endereço (com o ?aprovar= da extensão) para voltar a ele depois de entrar.
+        let atual = web_sys::window().map(|w| { let l = w.location(); format!("{}{}", l.pathname().unwrap_or_default(), l.search().unwrap_or_default()) }).unwrap_or_default();
+        let volta = js_sys::encode_uri_component(&atual).as_string().unwrap_or_default();
+        navegar(&format!("/login?volta={volta}"), NavigateOptions::default());
         return ().into_any();
     }
     view! { <CofrePagina modo=Modo::Painel /> }.into_any()
