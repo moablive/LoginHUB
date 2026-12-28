@@ -78,7 +78,8 @@ struct Estado {
     itens: Vec<RegItem>,
 }
 
-#[derive(Deserialize)]
+/// Os dados cifrados de um cofre. Só `nome` e `chave` são obrigatórios; o resto é lido sem reclamar de tipo
+/// (um campo de enfeite fora do formato não pode impedir a extensão de abrir o cofre).
 struct DadosCofre {
     nome: String,
     chave: String,
@@ -86,6 +87,13 @@ struct DadosCofre {
     cor: Option<String>,
     pai: Option<String>,
     ordem: Option<f64>,
+}
+
+impl DadosCofre {
+    fn de(m: &Map<String, Value>) -> Option<DadosCofre> {
+        let texto = |k: &str| m.get(k).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
+        Some(DadosCofre { nome: texto("nome")?, chave: texto("chave")?, icone: texto("icone"), cor: texto("cor"), pai: texto("pai"), ordem: m.get("ordem").and_then(Value::as_f64) })
+    }
 }
 
 /// O que a extensão mostra de cada cofre (a chave fica só aqui dentro).
@@ -118,7 +126,7 @@ pub fn abrir_estado(estado: &str, sessao: &str) -> Result<String, JsError> {
         Conteudo::Conta { chave } => {
             let conta = de_b64(&chave).map_err(falha)?;
             for r in &estado.cofres {
-                if let Ok(d) = decifrar_json::<DadosCofre>(&conta, &r.dados, &ad_cofre(&estado.dono, &r.id)) {
+                if let Some(d) = decifrar_json::<Map<String, Value>>(&conta, &r.dados, &ad_cofre(&estado.dono, &r.id)).ok().as_ref().and_then(DadosCofre::de) {
                     cofres.push(CofreInfo { id: r.id.clone(), nome: d.nome, chave: de_b64(&d.chave).map_err(falha)?, icone: d.icone, cor: d.cor, pai: d.pai, ordem: d.ordem });
                 }
             }
@@ -155,5 +163,51 @@ pub fn codigo_2fa(entrada: &str, agora_ms: f64) -> String {
     match codigo_totp(&t, agora) {
         Ok(c) => json!({ "codigo": c, "restante": segundos_restantes(&t, agora), "periodo": t.periodo }).to_string(),
         Err(_) => String::new(),
+    }
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+    use loginhub_core::{
+        cripto::{ad_cofre, ad_item, aleatorio, b64, cifrar},
+        pareamento::{novo_par, selar, Conteudo},
+    };
+
+    fn estado_de_teste(dados_do_cofre: Value) -> (String, String) {
+        let par = novo_par().unwrap();
+        let (dono, aparelho) = ("dono-teste", "aparelho-teste");
+        let conta = aleatorio(32).unwrap();
+        let chave_cofre = aleatorio(32).unwrap();
+        let mut d = dados_do_cofre;
+        d["chave"] = json!(b64(&chave_cofre));
+        let cofre = cifrar(&conta, d.to_string().as_bytes(), &ad_cofre(dono, "c1")).unwrap();
+        let item = json!({ "titulo": "Google", "usuario": "ana@x.com", "senha": "s3nha", "url": "https://accounts.google.com", "totp": "JBSWY3DPEHPK3PXP", "tipo": "login" });
+        let nota = json!({ "titulo": "Nota", "tipo": "nota" });
+        let i1 = cifrar(&chave_cofre, item.to_string().as_bytes(), &ad_item("c1", "i1")).unwrap();
+        let i2 = cifrar(&chave_cofre, nota.to_string().as_bytes(), &ad_item("c1", "i2")).unwrap();
+        let selo = selar(&par.publica, &Conteudo::Conta { chave: b64(&conta) }, &ad_selo(dono, aparelho)).unwrap();
+        let estado = json!({ "dono": dono, "aparelho": { "selo": selo }, "cofres": [{ "id": "c1", "dados": cofre }], "itens": [{ "id": "i1", "cofre_id": "c1", "dados": i1 }, { "id": "i2", "cofre_id": "c1", "dados": i2 }] });
+        let sessao = json!({ "aparelho_id": aparelho, "publica": par.publica, "privada": par.privada });
+        (estado.to_string(), sessao.to_string())
+    }
+
+    #[test]
+    fn abre_cofre_com_enfeites_em_tipos_estranhos() {
+        // icone numérico, cor ausente, ordem em texto: nada disso pode derrubar a abertura
+        let (estado, sessao) = estado_de_teste(json!({ "nome": "Pessoal", "icone": 7, "ordem": "3", "pai": null }));
+        let r: Value = serde_json::from_str(&abrir_estado(&estado, &sessao).map_err(|_| "falhou").unwrap()).unwrap();
+        assert_eq!(r["cofres"][0]["nome"], "Pessoal");
+        assert_eq!(r["itens"].as_array().unwrap().len(), 1, "a nota não entra");
+        assert_eq!(r["itens"][0]["totp"], "JBSWY3DPEHPK3PXP");
+    }
+
+    #[test]
+    fn abre_cofre_normal_com_sub_cofre_e_cor() {
+        let (estado, sessao) = estado_de_teste(json!({ "nome": "Sul", "icone": "pasta", "cor": "#ff8800", "ordem": 2, "pai": "outro" }));
+        let r: Value = serde_json::from_str(&abrir_estado(&estado, &sessao).map_err(|_| "falhou").unwrap()).unwrap();
+        assert_eq!(r["cofres"][0]["cor"], "#ff8800");
+        assert_eq!(r["cofres"][0]["pai"], "outro");
+        assert_eq!(r["cofres"][0]["ordem"], 2.0);
     }
 }

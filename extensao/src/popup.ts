@@ -29,7 +29,8 @@ async function desenhar(e: Estado): Promise<void> {
   clearInterval(verificacao);
   if (e.situacao === "pronta") {
     mostrar("ok");
-    await desenharCofres();
+    // Um erro ao abrir o cofre aparece aqui mesmo: a máquina continua conectada, não volta para "Conectar".
+    await desenharCofres().catch((x: Error) => { $("erro-ok").textContent = `Não consegui abrir o cofre: ${x.message}`; });
   } else if (e.situacao === "aguardando") {
     mostrar("esp");
     $("codigo").textContent = e.codigo ?? "";
