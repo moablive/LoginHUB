@@ -29,11 +29,19 @@
     <p id="erro-esp" class="erro"></p>
   </section>
   <section id="v-ok" hidden>
-    <input id="busca" type="search" placeholder="Buscar no cofre" autocomplete="off">
-    <p id="site" class="mut"></p>
-    <ul id="lista"></ul>
-    <p id="vazio" class="mut" hidden>Nada encontrado.</p>
-    <p id="erro-ok" class="erro"></p>
+    <div class="duas">
+      <aside class="col-cofres">
+        <h2>Cofres</h2>
+        <ul id="cofres"></ul>
+      </aside>
+      <div class="col-itens">
+        <input id="busca" type="search" placeholder="Buscar neste cofre" autocomplete="off">
+        <h2 id="titulo-lista">Todos os itens</h2>
+        <ul id="lista"></ul>
+        <p id="vazio" class="mut" hidden>Nada encontrado.</p>
+        <p id="erro-ok" class="erro"></p>
+      </div>
+    </div>
   </section>
 </main>
 <script src="popup.js"></script>

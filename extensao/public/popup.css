@@ -23,3 +23,21 @@ li:hover{background:var(--card)}
 .acoes button{height:28px;padding:0 8px;border-radius:8px;border:1px solid var(--borda);background:var(--bg);color:var(--fg);font-size:12px;cursor:pointer}
 .acoes button:hover{background:var(--acc);color:var(--accfg)}
 .agora{font-size:11px;color:var(--acc);font-weight:600}
+
+body.larga{width:640px}
+.duas{display:grid;grid-template-columns:210px 1fr;gap:14px;height:410px}
+.col-cofres,.col-itens{min-height:0;display:flex;flex-direction:column}
+.col-cofres{border-right:1px solid var(--borda);padding-right:10px}
+h2{margin:2px 4px 8px;font-size:12px;font-weight:650;letter-spacing:.04em;text-transform:uppercase;color:var(--mut)}
+#cofres,#lista{flex:1;overflow:auto;margin:0}
+#cofres li{padding:0}
+.cofre{display:flex;align-items:center;gap:9px;width:100%;padding:7px 8px;border:0;border-radius:10px;background:transparent;color:var(--fg);font:inherit;text-align:left;cursor:pointer}
+.cofre:hover{background:var(--card)}
+.cofre.ativo{background:var(--acc);color:var(--accfg)}
+.cofre .bola{flex:none;width:24px;height:24px;border-radius:8px;display:grid;place-items:center;font-size:12px;font-weight:700;background:var(--card);color:var(--acc);border:1px solid var(--borda)}
+.cofre.ativo .bola{background:rgba(255,255,255,.2);color:#fff;border-color:transparent}
+.cofre .nome{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cofre .n{font-size:12px;opacity:.7}
+.cofre.sub{padding-left:26px}
+.col-itens input[type=search]{margin-bottom:8px}
+.col-itens ul{max-height:none}

@@ -17,8 +17,20 @@ export interface ItemPublico {
   titulo: string;
   usuario: string;
   tem2fa: boolean;
+  cofre: string;
   /** Quanto o item combina com o site (3 = endereço igual, 2 = mesmo domínio, 1 = só pelo nome). */
   pontos: number;
+}
+
+/** Um cofre (ou sub-cofre, quando tem `pai`) com quantos logins ele tem. */
+export interface Cofre {
+  id: string;
+  nome: string;
+  icone: string | null;
+  cor: string | null;
+  pai: string | null;
+  ordem: number | null;
+  total: number;
 }
 
 export interface Codigo2fa {
@@ -49,7 +61,8 @@ export type Pedido =
   | { tipo: "sair" }
   | { tipo: "sincronizar" }
   | { tipo: "buscar"; host: string }
-  | { tipo: "listar"; consulta: string; host: string }
+  | { tipo: "listar"; consulta: string; host: string; cofre: string }
+  | { tipo: "cofres" }
   | { tipo: "preencher"; id: string }
   | { tipo: "codigo"; id: string }
   | { tipo: "copiar"; id: string; campo: "senha" | "usuario" };

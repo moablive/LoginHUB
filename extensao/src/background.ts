@@ -2,7 +2,7 @@
 // e entrega à página apenas o que ela precisa, apenas para o site certo.
 
 import init, { abrir_estado, codigo_2fa, codigo_do_pedido, formatar_codigo, novo_id, novo_par } from "./wasm/loginhub_ext.js";
-import type { Codigo2fa, Estado, Item, ItemPublico, Pedido, Resposta } from "./comum";
+import type { Codigo2fa, Cofre, Estado, Item, ItemPublico, Pedido, Resposta } from "./comum";
 import { hostDe, pontos } from "./dominio";
 
 const API_PADRAO = "https://loginhub.astralwavelabel.com/api";
@@ -23,9 +23,12 @@ interface Pendente extends Maquina {
   expira: number;
 }
 
+type CofreBruto = Omit<Cofre, "total">;
+
 interface Cache {
   em: number;
   itens: Item[];
+  cofres: CofreBruto[];
 }
 
 let wasmPronto: Promise<unknown> | null = null;
@@ -95,29 +98,33 @@ async function lerPendente(): Promise<Pendente | null> {
   return ((await local.get("pendente")).pendente as Pendente | undefined) ?? null;
 }
 
-function abrir(m: Maquina, estado: unknown): Item[] {
-  const aberto = JSON.parse(abrir_estado(JSON.stringify(estado), JSON.stringify({ aparelho_id: m.id, publica: m.publica, privada: m.privada }))) as { itens: Item[] };
-  return aberto.itens;
+function abrir(m: Maquina, estado: unknown): { itens: Item[]; cofres: CofreBruto[] } {
+  const aberto = JSON.parse(abrir_estado(JSON.stringify(estado), JSON.stringify({ aparelho_id: m.id, publica: m.publica, privada: m.privada }))) as { itens: Item[]; cofres: CofreBruto[] };
+  return { itens: aberto.itens, cofres: aberto.cofres };
 }
 
 /** Baixa o cofre e abre com a chave desta máquina. 401 = a máquina foi revogada: esquece tudo. */
 async function sincronizar(forcar = false): Promise<Item[]> {
+  return (await cache(forcar)).itens;
+}
+
+async function cache(forcar = false): Promise<Cache> {
   await wasm();
   const m = await lerMaquina();
-  if (!m) return [];
+  if (!m) return { em: 0, itens: [], cofres: [] };
   if (!memoria) memoria = ((await sessao.get("cache")).cache as Cache | undefined) ?? null;
-  if (!forcar && memoria && Date.now() - memoria.em < VALIDADE_CACHE_MS) return memoria.itens;
+  if (!forcar && memoria && Date.now() - memoria.em < VALIDADE_CACHE_MS && memoria.cofres) return memoria;
   try {
     const estado = await chamar(m.api, "GET", "/cofre", undefined, credencial(m));
-    memoria = { em: Date.now(), itens: abrir(m, estado) };
+    memoria = { em: Date.now(), ...abrir(m, estado) };
     await sessao.set({ cache: memoria });
-    return memoria.itens;
+    return memoria;
   } catch (e) {
     if (e instanceof FalhaHttp && e.status === 401) {
       await esquecer();
       throw new Error("Esta máquina não está mais aprovada. Conecte de novo.");
     }
-    if (memoria) return memoria.itens; // sem rede: segue com o que já abriu
+    if (memoria) return memoria; // sem rede: segue com o que já abriu
     throw e;
   }
 }
@@ -161,8 +168,7 @@ async function verificar(): Promise<Estado> {
   try {
     const estadoCofre = await chamar(p.api, "GET", "/cofre", undefined, credencial(p));
     const { codigo: _c, expira: _e, ...maquina } = p;
-    const itens = abrir(maquina, estadoCofre);
-    memoria = { em: Date.now(), itens };
+    memoria = { em: Date.now(), ...abrir(maquina, estadoCofre) };
     await Promise.all([local.set({ maquina }), local.remove("pendente"), sessao.set({ cache: memoria })]);
   } catch (e) {
     if (e instanceof FalhaHttp && (e.status === 401 || e.status === 0)) return estadoDoPendente(p); // ainda não aprovado
@@ -192,7 +198,7 @@ async function sair(): Promise<Estado> {
 // ------------------------------------------------------------------ o que a página e o popup pedem
 
 function publico(i: Item, p: number): ItemPublico {
-  return { id: i.id, titulo: i.titulo, usuario: i.usuario, tem2fa: i.totp.trim() !== "", pontos: p };
+  return { id: i.id, titulo: i.titulo, usuario: i.usuario, tem2fa: i.totp.trim() !== "", cofre: i.cofre, pontos: p };
 }
 
 async function buscar(host: string): Promise<ItemPublico[]> {
@@ -203,10 +209,20 @@ async function buscar(host: string): Promise<ItemPublico[]> {
     .sort((a, b) => b.pontos - a.pontos || a.titulo.localeCompare(b.titulo, "pt-BR"));
 }
 
-async function listar(consulta: string, host: string): Promise<ItemPublico[]> {
+async function cofres(): Promise<Cofre[]> {
+  const c = await cache();
+  const total = new Map<string, number>();
+  for (const i of c.itens) total.set(i.cofre, (total.get(i.cofre) ?? 0) + 1);
+  return c.cofres
+    .map((x) => ({ ...x, total: total.get(x.id) ?? 0 }))
+    .sort((a, b) => (a.ordem ?? 1e9) - (b.ordem ?? 1e9) || a.nome.localeCompare(b.nome, "pt-BR"));
+}
+
+async function listar(consulta: string, host: string, cofre: string): Promise<ItemPublico[]> {
   const itens = await sincronizar();
   const q = consulta.trim().toLowerCase();
   return itens
+    .filter((i) => !cofre || i.cofre === cofre)
     .filter((i) => !q || `${i.titulo} ${i.usuario} ${i.url}`.toLowerCase().includes(q))
     .map((i) => publico(i, pontos(i, host)))
     .sort((a, b) => b.pontos - a.pontos || a.titulo.localeCompare(b.titulo, "pt-BR"));
@@ -235,7 +251,8 @@ async function tratar(p: Pedido, remetente: chrome.runtime.MessageSender): Promi
     case "sair": return sair();
     case "sincronizar": return (await sincronizar(true)).length;
     case "buscar": return buscar(p.host);
-    case "listar": return listar(p.consulta, p.host);
+    case "listar": return listar(p.consulta, p.host, p.cofre);
+    case "cofres": return cofres();
     case "preencher": { const i = await itemPara(p.id, remetente); return { usuario: i.usuario, senha: i.senha }; }
     case "codigo": return codigoDe(await itemPara(p.id, remetente));
     case "copiar": { const i = await itemPara(p.id, remetente); return p.campo === "senha" ? i.senha : i.usuario; }

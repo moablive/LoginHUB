@@ -82,6 +82,21 @@ struct Estado {
 struct DadosCofre {
     nome: String,
     chave: String,
+    icone: Option<String>,
+    cor: Option<String>,
+    pai: Option<String>,
+    ordem: Option<f64>,
+}
+
+/// O que a extensão mostra de cada cofre (a chave fica só aqui dentro).
+struct CofreInfo {
+    id: String,
+    nome: String,
+    chave: Vec<u8>,
+    icone: Option<String>,
+    cor: Option<String>,
+    pai: Option<String>,
+    ordem: Option<f64>,
 }
 
 fn texto(d: &Map<String, Value>, k: &str) -> String {
@@ -98,26 +113,26 @@ pub fn abrir_estado(estado: &str, sessao: &str) -> Result<String, JsError> {
     let par = Par { publica: s.publica, privada: s.privada };
     let conteudo = abrir_selo(&par, &selo, &ad_selo(&estado.dono, &s.aparelho_id)).map_err(|_| falha("CHAVE_NAO_ABRE"))?;
     // (id, nome, chave do cofre)
-    let mut cofres: Vec<(String, String, Vec<u8>)> = Vec::new();
+    let mut cofres: Vec<CofreInfo> = Vec::new();
     match conteudo {
         Conteudo::Conta { chave } => {
             let conta = de_b64(&chave).map_err(falha)?;
             for r in &estado.cofres {
                 if let Ok(d) = decifrar_json::<DadosCofre>(&conta, &r.dados, &ad_cofre(&estado.dono, &r.id)) {
-                    cofres.push((r.id.clone(), d.nome, de_b64(&d.chave).map_err(falha)?));
+                    cofres.push(CofreInfo { id: r.id.clone(), nome: d.nome, chave: de_b64(&d.chave).map_err(falha)?, icone: d.icone, cor: d.cor, pai: d.pai, ordem: d.ordem });
                 }
             }
         }
         Conteudo::Cofres { cofres: lista } => {
             for c in lista.into_iter().filter(|c| estado.cofres.iter().any(|x| x.id == c.id)) {
-                cofres.push((c.id, c.nome, de_b64(&c.chave).map_err(falha)?));
+                cofres.push(CofreInfo { id: c.id, nome: c.nome, chave: de_b64(&c.chave).map_err(falha)?, icone: None, cor: None, pai: None, ordem: None });
             }
         }
     }
     let mut itens = Vec::new();
     for i in &estado.itens {
-        let Some((_, _, chave)) = cofres.iter().find(|c| c.0 == i.cofre_id) else { continue };
-        let Ok(d) = decifrar_json::<Map<String, Value>>(chave, &i.dados, &ad_item(&i.cofre_id, &i.id)) else { continue };
+        let Some(chave) = cofres.iter().find(|c| c.id == i.cofre_id).map(|c| &c.chave) else { continue };
+        let Ok(d) = decifrar_json::<Map<String, Value>>(chave.as_slice(), &i.dados, &ad_item(&i.cofre_id, &i.id)) else { continue };
         let tipo = texto(&d, "tipo");
         // Só o que serve para preencher: logins (o tipo antigo não tinha o campo).
         if !(tipo.is_empty() || tipo == "login") {
@@ -128,7 +143,7 @@ pub fn abrir_estado(estado: &str, sessao: &str) -> Result<String, JsError> {
             "senha": texto(&d, "senha"), "url": texto(&d, "url"), "totp": texto(&d, "totp"),
         }));
     }
-    let cofres: Vec<Value> = cofres.iter().map(|(id, nome, _)| json!({ "id": id, "nome": nome })).collect();
+    let cofres: Vec<Value> = cofres.iter().map(|c| json!({ "id": c.id, "nome": c.nome, "icone": c.icone, "cor": c.cor, "pai": c.pai, "ordem": c.ordem })).collect();
     Ok(json!({ "dono": estado.dono, "cofres": cofres, "itens": itens }).to_string())
 }
 
