@@ -37,6 +37,7 @@ fn caminho(nome: &str) -> &'static str {
         "usuarios" => "M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21c0-4 3-7 7-7s7 3 7 7M17 3.500a4 4 0 0 1 0 7.500M22 21c0-3-1.500-5.500-4-6.500",
         "vendas" => "M4 20V10M10 20V4M16 20v-7M22 20H2",
         "novo" => "M12 3v18M3 12h18",
+        "servidor" => "M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01",
         "pasta" => "M3 6h6l2 2h10v11H3z",
         _ => "M12 12m-8 0a8 8 0 1 0 16 0a8 8 0 1 0-16 0",
     }

@@ -513,3 +513,14 @@ button.nav-ordenar:focus-visible { outline: 2px solid var(--azul); outline-offse
 .master-txt b { font-size: 15px; }
 .master-txt small { color: var(--suave); font-size: 12.5px; font-weight: 500; }
 .master-seta { flex: none; color: var(--suave); }
+
+/* Selo "Rodando no <servidor>": rodapé da barra lateral e da tela de entrada */
+.selo-servidor { display: flex; align-items: center; gap: 10px; margin-top: auto; padding: 10px 12px; border: 1px solid var(--borda); border-radius: var(--raio); background: var(--sup2); }
+.selo-servidor .selo-ic { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; background: var(--azul-sub); color: var(--azul-txt); }
+.selo-servidor .selo-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
+.selo-servidor b { font-size: 13px; font-weight: 650; }
+.selo-servidor small { color: var(--suave); font-size: 11.5px; }
+.selo-ponto { flex: none; width: 9px; height: 9px; border-radius: 50%; background: #2fbf71; box-shadow: 0 0 0 3px color-mix(in srgb, #2fbf71 25%, transparent); }
+.selo-ponto.fora { background: var(--erro); box-shadow: 0 0 0 3px color-mix(in srgb, var(--erro) 25%, transparent); }
+.selo-servidor.compacto { margin-top: 18px; }
+@media (max-width: 760px) { .lateral .selo-servidor { display: none; } }

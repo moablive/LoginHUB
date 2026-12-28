@@ -117,6 +117,8 @@ async fn saude(State(e): State<Estado>) -> Json<Value> {
     Json(json!({
         "status": if db_ok { "online" } else { "banco fora do ar" },
         "service": "AWLSRV LoginHub",
+        // Em que servidor o hub roda (a tela mostra o selo "Rodando no awlsrv").
+        "servidor": var("SERVER_NAME", ""),
         "version": e.versao,
         "buildDate": if e.build.is_empty() { Value::Null } else { json!(e.build) },
         "environment": if em_docker { "🐳 Docker (Rede Cloudflare)" } else { "🍎 Mac / Local" },

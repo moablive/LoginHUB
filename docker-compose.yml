@@ -63,6 +63,7 @@ services:
       - HUB_TELEGRAM_KEY=${HUB_TELEGRAM_KEY:-}
       # Origens extras do CORS (fora de astralwavelabel.com) e o app que guarda as fotos das contas.
       - CORS_EXTRA_ORIGINS=${CORS_EXTRA_ORIGINS:-}
+      - SERVER_NAME=${SERVER_NAME:-awlsrv}
       - LOGIN_FOTOS_URLS=${LOGIN_FOTOS_URLS:-}
       # Venda por assinatura (Mercado Pago) e os módulos que o hub libera no app vendido (ENTITLEMENT_URL_<id>/KEY_<id>).
       # A conferência de 30 minutos roda aqui (VENDA_CONFERENCIA=0 desliga).

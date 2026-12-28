@@ -1,6 +1,6 @@
 //! Tela de entrada: e-mail e senha (ou a chave master) e, quando a conta pede, o código do segundo fator.
 
-use crate::{api, icones::icone, sessao, webauthn};
+use crate::{api, casca::SeloServidor, icones::icone, sessao, webauthn};
 use leptos::{ev::SubmitEvent, prelude::*, task::spawn_local};
 use leptos_router::{hooks::use_navigate, NavigateOptions};
 use serde_json::{json, Value};
@@ -156,6 +156,7 @@ pub fn Login() -> impl IntoView {
                 <Show when=move || erro.get().is_some()>
                     <p class="erro">{move || erro.get().unwrap_or_default()}</p>
                 </Show>
+                <SeloServidor compacto=true />
             </form>
         </div>
     }
