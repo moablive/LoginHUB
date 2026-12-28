@@ -34,6 +34,7 @@ pub fn AdminsOrganizacao(token: String, organizacoes: Vec<(i64, String)>, inicia
     let erro = RwSignal::new(None::<String>);
     let aviso = RwSignal::new(None::<String>);
     let link = RwSignal::new(None::<String>);
+    let copiado = RwSignal::new(false);
     let a_remover = RwSignal::new(None::<Value>);
     let a_resetar = RwSignal::new(None::<Value>);
 
@@ -73,7 +74,8 @@ pub fn AdminsOrganizacao(token: String, organizacoes: Vec<(i64, String)>, inicia
                 if !flag(&v, "contaNova") {
                     aviso.set(Some(format!("{} já tinha conta no painel e agora também cuida de {org_nome}.", txt(&a, "nome"))));
                 } else if flag(&v, "emailSent") {
-                    aviso.set(Some(format!("Convite enviado para {}.", txt(&a, "email"))));
+                    aviso.set(Some(format!("Convite enviado para {}. Se preferir, copie o link:", txt(&a, "email"))));
+                    if let Some(t) = opt(&v, "magicLinkToken") { link.set(Some(link_de(&t))) }
                 } else {
                     aviso.set(Some("A conta foi criada, mas o e-mail não saiu. Entregue este link à pessoa:".into()));
                     if let Some(t) = opt(&v, "magicLinkToken") { link.set(Some(link_de(&t))) }
@@ -107,7 +109,8 @@ pub fn AdminsOrganizacao(token: String, organizacoes: Vec<(i64, String)>, inicia
         chamar(token, "POST", format!("/admin/organizacoes/{id}/admins/{}/reset-senha", num(&a, "usuario_id")), json!({}), move |s, v| {
             if ok(s) {
                 if flag(&v, "emailSent") {
-                    aviso.set(Some(format!("Link para a senha nova enviado para {}.", txt(&a, "email"))));
+                    aviso.set(Some(format!("Link para a senha nova enviado para {}. Se preferir, copie o link:", txt(&a, "email"))));
+                    if let Some(t) = opt(&v, "magicLinkToken") { link.set(Some(link_de(&t))) }
                 } else {
                     aviso.set(Some("A senha foi zerada, mas o e-mail não saiu. Entregue este link à pessoa:".into()));
                     if let Some(t) = opt(&v, "magicLinkToken") { link.set(Some(link_de(&t))) }
@@ -158,7 +161,8 @@ pub fn AdminsOrganizacao(token: String, organizacoes: Vec<(i64, String)>, inicia
             <Show when=move || erro.get().is_some()><p class="erro esq" id="admins-erro">{move || erro.get().unwrap_or_default()}</p></Show>
             <Show when=move || aviso.get().is_some()>
                 <div class="aviso" id="admins-aviso">{move || aviso.get().unwrap_or_default()}
-                    {move || link.get().map(|l| view! { <p class="mono peq" id="admins-link">{l}</p> })}
+                    {move || link.get().map(|l| { let c = l.clone(); view! { <p class="mono peq" id="admins-link">{l}</p>
+                        <button type="button" class="mini" id="admins-copiar" on:click=move |_| copiar(c.clone(), move || { copiado.set(true); set_timeout(move || copiado.set(false), std::time::Duration::from_millis(2500)) })>{move || if copiado.get() { "Link copiado" } else { "Copiar link" }}</button> } })}
                 </div>
             </Show>
             {move || nome_da_org().map(|n| view! {

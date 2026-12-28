@@ -168,7 +168,7 @@ pub async fn adicionar_usuario(e: &Estado, d: &Value) -> Result<Convidado, Dom> 
         }
         link = Some(t);
     }
-    Ok(Convidado { link: if enviado { None } else { link }, email_enviado: enviado, usuario })
+    Ok(Convidado { link, email_enviado: enviado, usuario })
 }
 
 /// POST /admin/users `{ app_id, nome, email, password?, telefone?, role?, emailHtml? }`
@@ -255,7 +255,7 @@ pub async fn redefinir_senha(e: &Estado, id: &str, n: i32, html_do_corpo: Option
         let final_html = normalizar_barra_dupla(&h.replace("__MAGIC_LINK__", &token));
         enviado = email::enviar(&email_conta, &format!("Sua senha do {app_nome} foi redefinida!"), &final_html, email::Remetente { app_id, app_nome: Some(app_nome.clone()) }).await;
     }
-    Ok((if enviado { None } else { Some(token) }, enviado))
+    Ok((Some(token), enviado))
 }
 
 /// POST /admin/users/:id/reset-password `{ emailHtml? }`

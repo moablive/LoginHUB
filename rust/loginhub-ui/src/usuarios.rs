@@ -69,6 +69,14 @@ fn selo_papel(u: &Value, padrao: &'static str) -> (String, &'static str) {
     }
 }
 
+/// O link de acesso (convite ou redefinição) para copiar, mostrado também quando o e-mail saiu.
+#[derive(Clone, PartialEq)]
+struct LinkManual {
+    titulo: String,
+    nota: String,
+    url: String,
+}
+
 #[derive(Clone, PartialEq)]
 struct Alerta {
     titulo: String,
@@ -109,7 +117,7 @@ pub fn Usuarios() -> impl IntoView {
     let acesso = RwSignal::new(None::<Value>);
     let ocupado = RwSignal::new(false);
     let alerta = RwSignal::new(None::<Alerta>);
-    let link_manual = RwSignal::new(None::<Alerta>);
+    let link_manual = RwSignal::new(None::<LinkManual>);
     let copiado = RwSignal::new(false);
     let criado_ok = RwSignal::new(false);
 
@@ -256,13 +264,13 @@ pub fn Usuarios() -> impl IntoView {
         });
     });
     let origem = || web_sys::window().and_then(|w| w.location().origin().ok()).unwrap_or_default();
-    fn mostrar_link_em(link: RwSignal<Option<Alerta>>, copiado: RwSignal<bool>, base: String, titulo: &str, token: &str) {
+    fn mostrar_link_em(link: RwSignal<Option<LinkManual>>, copiado: RwSignal<bool>, base: String, titulo: &str, nota: &str, token: &str) {
         copiado.set(false);
-        link.set(Some(Alerta { titulo: titulo.into(), mensagem: format!("O e-mail não pôde ser enviado. Repasse o link manualmente:\n\nLink: {}/setup-password?token={token}", base.trim_end_matches('/')) }));
+        link.set(Some(LinkManual { titulo: titulo.into(), nota: nota.into(), url: format!("{}/setup-password?token={token}", base.trim_end_matches('/')) }));
     }
-    let mostrar_link = move |titulo: &str, t: &str| {
+    let mostrar_link = move |titulo: &str, nota: &str, t: &str| {
         let base = app.get_untracked().and_then(|a| opt(&a, "platform_url")).unwrap_or_else(origem);
-        mostrar_link_em(link_manual, copiado, base, titulo, t);
+        mostrar_link_em(link_manual, copiado, base, titulo, nota, t);
     };
     let resetar_senha = Callback::new(move |_: ()| {
         let Some(u) = a_resetar.get_untracked() else { return };
@@ -275,9 +283,12 @@ pub fn Usuarios() -> impl IntoView {
             a_resetar.set(None);
             if !ok(s) { return avisar("Erro", "Não foi possível resetar a senha deste usuário.") }
             if flag(&v, "emailSent") {
-                avisar("Acesso redefinido", &format!("Um link para definição de senha foi enviado por e-mail para {}.", txt(&u, "email")));
+                match opt(&v, "magicLinkToken") {
+                    Some(t) => mostrar_link("Acesso redefinido", &format!("Um link para definição de senha foi enviado por e-mail para {}. Se preferir, copie o link abaixo e entregue por outro meio.", txt(&u, "email")), &t),
+                    None => avisar("Acesso redefinido", &format!("Um link para definição de senha foi enviado por e-mail para {}.", txt(&u, "email"))),
+                }
             } else if let Some(t) = opt(&v, "magicLinkToken") {
-                mostrar_link("Acesso redefinido (envio falhou)", &t);
+                mostrar_link("Acesso redefinido (envio falhou)", "O e-mail não pôde ser enviado. Repasse o link manualmente:", &t);
             } else {
                 avisar("Acesso redefinido", "Link de redefinição gerado com sucesso.");
             }
@@ -287,8 +298,13 @@ pub fn Usuarios() -> impl IntoView {
         carregar.run(());
         novo.set(false);
         if let Some(a) = r.aviso { avisar("Operador criado", &a) }
-        else if r.enviado { avisar("Convite enviado", &format!("O convite foi enviado por e-mail para {}.", r.email)) }
-        else if let Some(t) = r.link { mostrar_link("Convite gerado (envio falhou)", &t) }
+        else if r.enviado {
+            match r.link {
+                Some(t) => mostrar_link("Convite enviado", &format!("O convite foi enviado por e-mail para {}. Se preferir, copie o link abaixo e entregue por outro meio.", r.email), &t),
+                None => avisar("Convite enviado", &format!("O convite foi enviado por e-mail para {}.", r.email)),
+            }
+        }
+        else if let Some(t) = r.link { mostrar_link("Convite gerado (envio falhou)", "O e-mail não pôde ser enviado. Repasse o link manualmente:", &t) }
         else { criado_ok.set(true) }
     });
     let trocar_foto = move |u: Value, foto: Option<String>| {
@@ -481,12 +497,13 @@ pub fn Usuarios() -> impl IntoView {
             {move || alerta.get().map(|a| view! { <Confirmar titulo=a.titulo mensagem=a.mensagem confirmar="Entendi" perigo=false cancelar=false
                 ao_confirmar=Callback::new(move |_| alerta.set(None)) ao_fechar=Callback::new(move |_| alerta.set(None)) /> })}
             {move || link_manual.get().map(|a| {
-                let texto = a.mensagem.clone();
+                let url = a.url.clone();
                 view! { <Folha titulo=a.titulo ao_fechar=Callback::new(move |_| link_manual.set(None))>
-                    <textarea id="link-manual" readonly rows="7" aria-label="Link de acesso" prop:value=a.mensagem></textarea>
-                    <p class="aviso">"Guarde este link e repasse só para a pessoa: ele dá acesso à conta e vale uma vez só."</p>
-                    <button type="button" class="sec" id="copiar-link-manual" on:click=move |_| copiar(texto.clone(), move || { copiado.set(true); set_timeout(move || copiado.set(false), std::time::Duration::from_millis(2500)) })>{move || if copiado.get() { "Copiado" } else { "Copiar" }}</button>
-                    <button type="button" id="link-manual-ok" on:click=move |_| link_manual.set(None)>"Entendi"</button>
+                    <p class="sub texto-quebra">{a.nota}</p>
+                    <textarea id="link-manual" readonly rows="4" aria-label="Link de acesso" prop:value=a.url></textarea>
+                    <p class="aviso">"Entregue este link só para a pessoa: ele dá acesso à conta e vale uma vez só."</p>
+                    <button type="button" id="copiar-link-manual" on:click=move |_| copiar(url.clone(), move || { copiado.set(true); set_timeout(move || copiado.set(false), std::time::Duration::from_millis(2500)) })>{move || if copiado.get() { "Link copiado" } else { "Copiar link" }}</button>
+                    <button type="button" class="sec" id="link-manual-ok" on:click=move |_| link_manual.set(None)>"Fechar"</button>
                 </Folha> }
             })}
         </div>

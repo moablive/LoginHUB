@@ -36,6 +36,8 @@ pub fn CriarApp() -> impl IntoView {
     let erro = RwSignal::new(None::<String>);
     let ocupado = RwSignal::new(false);
     let sucesso = RwSignal::new(false);
+    let app_criado = RwSignal::new(None::<i64>);
+    let copiado = RwSignal::new(false);
 
     {
         let token = token.clone();
@@ -72,7 +74,7 @@ pub fn CriarApp() -> impl IntoView {
         let token = token.clone();
         spawn_local(async move {
             match api::post("/admin/apps", &corpo, Some(&token)).await {
-                Ok((200 | 201, _)) => sucesso.set(true),
+                Ok((200 | 201, v)) => { app_criado.set(v.get("appId").and_then(|i| i.as_i64())); sucesso.set(true) }
                 Ok((_, d)) => erro.set(Some(api::mensagem(&d, "Falha ao criar aplicativo"))),
                 Err(x) => erro.set(Some(format!("Sem conexão com o servidor ({x})."))),
             }
@@ -96,8 +98,13 @@ pub fn CriarApp() -> impl IntoView {
             <Show when=move || !sucesso.get() fallback={
                 let nav2 = nav2.clone();
                 move || view! {
-                    <div class="cartao-lista"><h2>"Tenant provisionado!"</h2><p class="sub">"O aplicativo e o usuário administrador foram criados com sucesso."</p>
-                    <button type="button" id="voltar-lista" on:click={let nav2 = nav2.clone(); move |_| nav2("/dashboard", NavigateOptions::default())}>"Voltar para a lista"</button></div>
+                    <div class="cartao-lista"><h2>"Aplicativo criado!"</h2><p class="sub">"Convide o primeiro usuário para ele receber o link de acesso por e-mail. Você também pode copiar o link na hora, na tela de convite."</p>
+                    {move || { let u = url_plataforma.get_untracked(); (!u.is_empty()).then(|| { let c = u.clone(); view! {
+                        <label for="link-app">"Link do aplicativo"</label>
+                        <input id="link-app" readonly prop:value=u on:focus=move |ev| { let i: web_sys::HtmlInputElement = event_target(&ev); i.select(); } />
+                        <button type="button" class="sec" id="copiar-link-app" on:click=move |_| crate::uteis::copiar(c.clone(), move || { copiado.set(true); set_timeout(move || copiado.set(false), std::time::Duration::from_millis(2500)) })>{move || if copiado.get() { "Link copiado" } else { "Copiar link do aplicativo" }}</button> } }) }}
+                    {let nav3 = nav2.clone(); move || { let nav3 = nav3.clone(); app_criado.get().map(move |id| { let n = nav3.clone(); view! { <button type="button" id="convidar-primeiro" on:click=move |_| n(&format!("/apps/{id}/users"), NavigateOptions::default())>"Convidar o primeiro usuário"</button> } }) }}
+                    <button type="button" class="sec" id="voltar-lista" on:click={let nav2 = nav2.clone(); move |_| nav2("/dashboard", NavigateOptions::default())}>"Voltar para a lista"</button></div>
                 }
             }>
                 <form on:submit=move |ev| enviar.run(ev)>
