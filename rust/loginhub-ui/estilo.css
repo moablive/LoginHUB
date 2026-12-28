@@ -501,3 +501,15 @@ button.nav-ordenar:focus-visible { outline: 2px solid var(--azul); outline-offse
 .cofre-app.arrastando { cursor: col-resize; user-select: none; -webkit-user-select: none; }
 .cofre-app.arrastando * { cursor: col-resize !important; }
 @media (max-width: 1099px) { .alca-lista { left: min(var(--w-lista, 380px), calc(100vw - 360px)); } }
+
+/* Login: separador "ou" e o botão do acesso master (cartão de destaque, não um botão comum) */
+.ou { display: flex; align-items: center; gap: 12px; margin: 16px 0 0; color: var(--suave); font-size: 13px; }
+.ou::before, .ou::after { content: ""; flex: 1; height: 1px; background: var(--borda); }
+.cartao button.master { justify-content: flex-start; gap: 12px; margin-top: 18px; padding: 12px 14px; min-height: 64px; text-align: left; color: var(--texto); border: 1px solid color-mix(in srgb, var(--azul) 40%, var(--borda)); background: linear-gradient(135deg, var(--azul-sub), var(--sup)); }
+.cartao button.master:hover:not(:disabled) { background: linear-gradient(135deg, var(--azul-sub), var(--sup2)); border-color: var(--azul); }
+.master-ic { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 10px; background: var(--azul); color: #fff; }
+.master-ic .ic { width: 20px; height: 20px; }
+.master-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.master-txt b { font-size: 15px; }
+.master-txt small { color: var(--suave); font-size: 12.5px; font-weight: 500; }
+.master-seta { flex: none; color: var(--suave); }

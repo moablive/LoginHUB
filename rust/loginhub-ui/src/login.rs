@@ -49,32 +49,39 @@ pub fn Login() -> impl IntoView {
             }
         });
     }
-    let entrar_digital = {
+    // Biometria (passkey) da conta e entrada do master: o mesmo fluxo, mudam só as rotas.
+    let por_passkey = {
         let navegar = navegar.clone();
-        move |_| {
-            ocupado.set(true);
-            erro.set(None);
+        move |base: &'static str| {
             let navegar = navegar.clone();
-            spawn_local(async move {
-                let r: Result<Value, String> = async {
-                    let (s, o) = api::post("/auth/master-passkey/login/opcoes", &json!({}), None).await.map_err(|x| format!("Sem conexão com o servidor ({x})."))?;
-                    if s != 200 { return Err(api::mensagem(&o, "Não foi possível confirmar a digital. Entre com a Master Key.")) }
-                    let resposta = webauthn::assinar(o.get("opcoes").unwrap_or(&Value::Null)).await.map_err(|e| webauthn::mensagem_da_entrada(&e))?;
-                    let (s, v) = api::post("/auth/master-passkey/login/verificar", &json!({ "challengeToken": o.get("challengeToken"), "resposta": resposta }), None).await.map_err(|x| format!("Sem conexão com o servidor ({x})."))?;
-                    if s == 200 { Ok(v) } else { Err(api::mensagem(&v, "Não foi possível confirmar a digital. Entre com a Master Key.")) }
-                }
-                .await;
-                match r {
-                    Ok(v) => match v.get("token").and_then(|t| t.as_str()) {
-                        Some(t) => { sessao::gravar(t); navegar(&destino(), Default::default()); }
-                        None => erro.set(Some("O servidor não devolveu a sessão.".into())),
-                    },
-                    Err(m) => erro.set(Some(m)),
-                }
-                ocupado.set(false);
-            });
+            move |_| {
+                ocupado.set(true);
+                erro.set(None);
+                let navegar = navegar.clone();
+                spawn_local(async move {
+                    let r: Result<Value, String> = async {
+                        let (s, o) = api::post(&format!("{base}/login/opcoes"), &json!({}), None).await.map_err(|x| format!("Sem conexão com o servidor ({x})."))?;
+                        if s != 200 { return Err(api::mensagem(&o, "Não foi possível confirmar a biometria. Tente de novo.")) }
+                        let resposta = webauthn::assinar(o.get("opcoes").unwrap_or(&Value::Null)).await.map_err(|e| webauthn::mensagem_da_entrada(&e))?;
+                        let (s, v) = api::post(&format!("{base}/login/verificar"), &json!({ "challengeToken": o.get("challengeToken"), "resposta": resposta }), None).await.map_err(|x| format!("Sem conexão com o servidor ({x})."))?;
+                        if s == 200 { Ok(v) } else { Err(api::mensagem(&v, "Não foi possível confirmar a biometria. Tente de novo.")) }
+                    }
+                    .await;
+                    match r {
+                        Ok(v) => match v.get("token").and_then(|t| t.as_str()) {
+                            Some(t) => { sessao::gravar(t); navegar(&destino(), Default::default()); }
+                            None => erro.set(Some("O servidor não devolveu a sessão.".into())),
+                        },
+                        Err(m) => erro.set(Some(m)),
+                    }
+                    ocupado.set(false);
+                });
+            }
         }
     };
+    let entrar_biometria = por_passkey("/auth/passkey");
+    let entrar_digital = por_passkey("/auth/master-passkey");
+    let bio_ok = webauthn::suportado();
 
     let enviar = move |ev: SubmitEvent| {
         ev.prevent_default();
@@ -121,8 +128,16 @@ pub fn Login() -> impl IntoView {
                     <input id="senha" type="password" autocomplete="current-password" prop:value=move || senha.get() on:input=move |ev| senha.set(event_target_value(&ev)) />
                 </Show>
                 <button type="submit" disabled=move || ocupado.get()>{move || if ocupado.get() { "Entrando…" } else { "Entrar" }}</button>
+                <Show when=move || desafio.get().is_none()>
+                    <div class="ou"><span>"ou"</span></div>
+                    <button type="button" class="sec" id="entrar-biometria" disabled=move || ocupado.get() || !bio_ok on:click=entrar_biometria.clone()>{icone("digital")}"Entrar com biometria"</button>
+                </Show>
                 <Show when=move || digital_ok.get() && desafio.get().is_none()>
-                    <button type="button" class="sec" id="entrar-digital" disabled=move || ocupado.get() on:click=entrar_digital.clone()>{icone("digital")}"Entrar com a digital (master)"</button>
+                    <button type="button" class="master" id="entrar-digital" disabled=move || ocupado.get() on:click=entrar_digital.clone()>
+                        <span class="master-ic">{icone("seguranca")}</span>
+                        <span class="master-txt"><b>"Acesso master"</b><small>"Confirme com a digital do aparelho"</small></span>
+                        <span class="master-seta">{icone("seta")}</span>
+                    </button>
                 </Show>
                 <Show when=move || erro.get().is_some()>
                     <p class="erro">{move || erro.get().unwrap_or_default()}</p>
