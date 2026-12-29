@@ -158,7 +158,7 @@ impl Cofre {
                 Ok(())
             }
             Err(e) => {
-                let copia = if e.status == 0 { match local::ultimo_dono() { Some(d) => local::ler_copia(&d).await, None => None } } else { None };
+                let copia = if local::sem_servidor(e.status) { match local::ultimo_dono() { Some(d) => local::ler_copia(&d).await, None => None } } else { None };
                 let Some((estado, em)) = copia else { return Err(e) };
                 self.bruto.set(Some(estado));
                 self.offline.set(true);

@@ -36,7 +36,8 @@ mod toque;
 
 use leptos::prelude::*;
 use so_admin::SoAdmin;
-use leptos_router::{components::{Redirect, Route, Router, Routes}, path};
+use leptos::task::spawn_local;
+use leptos_router::{components::{Route, Router, Routes}, hooks::use_navigate, path, NavigateOptions};
 
 #[component]
 fn App() -> impl IntoView {
@@ -45,7 +46,7 @@ fn App() -> impl IntoView {
             <Routes fallback=|| view! { <login::Login /> }>
                 <Route path=path!("/dashboard") view=|| view! { <SoAdmin><painel::Painel /></SoAdmin> } />
                 // O `/` do domínio é a página de venda (nginx); quem chega aqui por dentro do app vai ao painel.
-                <Route path=path!("/") view=|| view! { <Redirect path="/dashboard" /> } />
+                <Route path=path!("/") view=Inicio />
                 <Route path=path!("/login") view=login::Login />
                 <Route path=path!("/enrolar-2fa") view=enrolar::Enrolar />
                 <Route path=path!("/e/:id") view=envio::Envio />
@@ -60,6 +61,21 @@ fn App() -> impl IntoView {
             </Routes>
         </Router>
     }
+}
+
+/// O `/` de dentro do app (o PWA instalado abre aqui, e sem servidor o service worker entrega o app neste endereço): com o servidor
+/// no ar vai ao painel; fora do ar, ao cofre onde a pessoa estava, que abre pela cópia do aparelho.
+#[component]
+fn Inicio() -> impl IntoView {
+    let navegar = use_navigate();
+    spawn_local(async move {
+        let fora = match sessao::ler() {
+            Some(token) => match api::get("/admin/eu", Some(&token)).await { Ok((status, _)) => cofre::local::sem_servidor(status), Err(_) => true },
+            None => false,
+        };
+        navegar(if fora { cofre::local::ultima_rota() } else { "/dashboard" }, NavigateOptions { replace: true, ..Default::default() });
+    });
+    view! { <div class="centro"><p class="sub">"Carregando…"</p></div> }
 }
 
 fn main() {

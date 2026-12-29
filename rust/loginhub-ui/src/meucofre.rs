@@ -159,9 +159,12 @@ pub fn MeuCofre() -> impl IntoView {
     let conferir = move || async move {
         match req("GET", "/cofre", &Value::Null).await {
             Ok(_) => true,
+            // Servidor fora do ar: com a sessão e a cópia do cofre no aparelho abre offline (a página mostra "Sem internet").
+            Err(e) if crate::cofre::local::sem_servidor(e.status) => crate::cofre::local::ultimo_dono().is_some(),
             Err(e) => { if e.status == 403 { erro.set(Some(if e.mensagem.is_empty() { "O cofre não está liberado para o seu aplicativo.".into() } else { e.mensagem })); } false }
         }
     };
+    if sessao::ler().is_some() { crate::cofre::local::lembrar_rota("/meu-cofre"); }
     spawn_local(async move { etapa.set(if sessao::ler().is_some() && conferir().await { Etapa::Cofre } else { Etapa::Login }); });
     let apos_login = move || spawn_local(async move {
         desafio.set(None);

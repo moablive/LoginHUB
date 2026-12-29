@@ -79,6 +79,22 @@ const ULTIMO_DONO: &str = "loginhub.cofre.ultimo-dono";
 const DONO_FIXO: &str = "loginhub.cofre.dono-fixo:";
 const TEMPO_TRANCA: &str = "loginhub.cofre.tranca-min";
 const DIGITAL_LOCAL: &str = "cofre_digital_local";
+const ULTIMA_ROTA: &str = "loginhub.cofre.ultima-rota";
+
+/// O servidor não respondeu: erro de rede (status 0) ou 5xx. Com o awlsrv desligado a Cloudflare não dá erro de rede, devolve
+/// 530/502 (túnel fora do ar), e é isso que tem de abrir a cópia do aparelho em vez de mostrar erro.
+pub fn sem_servidor(status: u16) -> bool {
+    status == 0 || status >= 500
+}
+
+/// Onde o cofre foi aberto por último (`/cofre` ou `/meu-cofre`): o `/` do PWA, sem servidor, volta para lá.
+pub fn lembrar_rota(rota: &str) {
+    gravar_ls(ULTIMA_ROTA, rota);
+}
+
+pub fn ultima_rota() -> &'static str {
+    if ler_ls(ULTIMA_ROTA).as_deref() == Some("/cofre") { "/cofre" } else { "/meu-cofre" }
+}
 
 fn ls() -> Option<web_sys::Storage> {
     web_sys::window()?.local_storage().ok().flatten()

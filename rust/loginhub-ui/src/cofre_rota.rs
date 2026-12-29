@@ -15,5 +15,6 @@ pub fn CofreMaster() -> impl IntoView {
         navegar(&format!("/login?volta={volta}"), NavigateOptions::default());
         return ().into_any();
     }
+    crate::cofre::local::lembrar_rota("/cofre");
     view! { <CofrePagina modo=Modo::Painel /> }.into_any()
 }

@@ -16,6 +16,13 @@
     <link data-trunk rel="copy-file" href="public/pwa-512x512.png" />
     <link data-trunk rel="copy-file" href="public/pwa-512x512-maskable.png" />
     <link data-trunk rel="copy-file" href="favicon.svg" />
+    <!-- Service worker: guarda a casca do app para abrir com o servidor fora do ar (loginhub-sw.js, na raiz para valer para o site todo). -->
+    <link data-trunk rel="copy-file" href="public/loginhub-sw.js" />
+    <script>
+      if ('serviceWorker' in navigator) {
+        addEventListener('load', function () { navigator.serviceWorker.register('/loginhub-sw.js').catch(function () {}); });
+      }
+    </script>
     <link data-trunk rel="css" href="estilo.css" />
     <link data-trunk rel="rust" data-wasm-opt="z" />
   </head>

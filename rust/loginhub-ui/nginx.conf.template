@@ -11,6 +11,19 @@ server {
   gzip on;
   gzip_types text/plain text/css application/json application/javascript application/wasm;
 
+  # O service worker e o index nunca ficam em cache de navegador nem de CDN: é por eles que a versão nova chega ao aparelho.
+  # Sem o location próprio o `try_files` abaixo entregaria o index no lugar de um sw.js que faltasse.
+  # O nome é loginhub-sw.js (e não sw.js) porque a Cloudflare guardou por um ano o /sw.js da tela Vue antiga; `no-store` impede que ela
+  # guarde este também. O aparelho que ainda tem o SW velho troca para este ao abrir (mesmo escopo, outro endereço).
+  location = /loginhub-sw.js {
+    add_header Cache-Control "no-store";
+    try_files $uri =404;
+  }
+
+  location = /index.html {
+    add_header Cache-Control "no-cache, must-revalidate";
+  }
+
   # A API do hub no mesmo endereço da tela; o prefixo /api é preservado.
   location ^~ /api {
     resolver 127.0.0.11 valid=30s;
