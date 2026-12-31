@@ -136,7 +136,7 @@ pub fn BotaoBaixar(#[prop(default = false)] menu: bool) -> impl IntoView {
     view! {
         <button type="button" class=classe id="abrir-baixar" title="Baixar o aplicativo para o seu aparelho"
             on:click=move |_| aberto.set(true)>
-            {icone("documento")}<span>"Baixar o app"</span>
+            <span class="baixar-ic" inner_html=SVG_BAIXAR></span><span>"Baixar o app"</span>
         </button>
         <Show when=move || aberto.get()>
             <FolhaBaixar ao_fechar=Callback::new(move |_| aberto.set(false)) />
