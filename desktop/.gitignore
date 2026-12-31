@@ -1,3 +1,5 @@
 src-tauri/target/
 src-tauri/gen/
 instaladores/
+# Pasta servida em /baixar/ pelo nginx do front (gerada por ~/sh/awl-baixar-app.sh).
+baixar/

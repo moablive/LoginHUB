@@ -71,6 +71,8 @@ pub fn Casca(
                     <Show when=move || !eh_master()><a class=classe("seguranca") href="/seguranca" aria-current=atual("seguranca")>{icone("seguranca")}<span>"Segurança"</span></a></Show>
                     {ao_categorias.map(|cb| view! { <Show when=eh_master><button type="button" class="nav-item" id="abrir-categorias" on:click=move |_| cb.run(())>{icone("categorias")}<span>"Categorias"</span></button></Show> })}
                     {ao_digital.map(|cb| view! { <Show when=eh_master><button type="button" class="nav-item" id="abrir-digital" title="Entrar no painel com a digital (Touch ID, Face ID)" on:click=move |_| cb.run(())>{icone("digital")}<span>"Digital do master"</span></button></Show> })}
+                    // Baixar o app: o par do botão da tela de entrada, para quem já está dentro e quer instalar em outro aparelho.
+                    <crate::baixar::BotaoBaixar menu=true />
                     <button type="button" class="nav-item nav-sair" on:click=sair>{icone("sair")}<span>"Sair"</span></button>
                 </nav>
                 <SeloServidor />

@@ -65,6 +65,53 @@ server {
     proxy_set_header X-Forwarded-Proto $scheme;
   }
 
+  # ------------------------------------------------------------------------------------------------
+  # Instaladores do app (botão "Baixar o app" da tela de entrada e do menu), 31/12/2026.
+  #
+  # PÚBLICO DE PROPÓSITO: instalador não tem segredo (conferido por grep de chave/token no .dmg e no
+  # .apk antes de publicar) e quem ainda não entrou precisa do app justamente para entrar.
+  #
+  # A pasta montada é desktop/baixar (docker-compose.yml, :ro), reconstruída por ~/sh/awl-baixar-app.sh
+  # com UM arquivo por plataforma — nunca instaladores/, que guarda o histórico de versões com bug.
+  #
+  # `root` e não `alias`: com location por EXPRESSÃO o alias exige reconstruir o caminho pela captura,
+  # e errar nisso é o caminho clássico de path traversal. O nome do arquivo é fechado na própria
+  # expressão (só letras, números, ponto, hífen e sublinhado) e só estas quatro extensões saem daqui:
+  # nada de listagem de diretório e nada de servir outro arquivo que venha a cair na pasta.
+  location ~ "^/baixar/[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.(?:dmg|exe|apk|AppImage)$" {
+    root /srv/downloads;
+    autoindex off;
+    # O mime.types do nginx não conhece nenhuma das quatro; sem isto tudo sairia como
+    # application/octet-stream e o Safari renomearia o .dmg para .dmg.txt.
+    types {
+      application/x-apple-diskimage                  dmg;
+      application/vnd.microsoft.portable-executable  exe;
+      application/vnd.android.package-archive        apk;
+      application/octet-stream                       appimage;
+    }
+    default_type application/octet-stream;
+    # attachment: baixa em vez de tentar abrir na aba (o nome vem do próprio caminho).
+    add_header Content-Disposition "attachment" always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy no-referrer always;
+    # 5 min: tempo de a Cloudflare não repetir o arquivo inteiro a cada clique, e curto o
+    # bastante para um build novo (nome de arquivo novo, aliás) aparecer na hora.
+    add_header Cache-Control "public, max-age=300" always;
+    try_files $uri =404;
+  }
+
+  # O manifesto que a tela lê (plataforma, versão, tamanho, sha256). `=` exato: tem prioridade sobre a
+  # expressão acima, então ele sai como JSON e SEM Content-Disposition — é leitura da página, não download.
+  location = /baixar/manifesto.json {
+    root /srv/downloads;
+    default_type application/json;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy no-referrer always;
+    # no-store: a lista precisa acompanhar o build do mesmo dia.
+    add_header Cache-Control "no-store" always;
+    try_files $uri =404;
+  }
+
   # Aplicação de uma página só: qualquer outro caminho cai no index.html.
   location / {
     try_files $uri $uri/ /index.html;

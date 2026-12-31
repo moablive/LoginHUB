@@ -39,6 +39,9 @@ pub fn Login() -> impl IntoView {
     let desafio = RwSignal::new(None::<String>);
     let erro = RwSignal::new(None::<String>);
     let ocupado = RwSignal::new(false);
+    // Entrada do master pela Master Key: o mesmo /auth/login com o e-mail reservado do master
+    // (o servidor compara com a MASTER_API_KEY). Fica sempre disponível, com ou sem digital cadastrada.
+    let modo_chave = RwSignal::new(false);
     let navegar = use_navigate();
     // Entrada do master pela digital (passkey do aparelho): o botão só aparece se o hub tem digital cadastrada e o navegador sabe usá-la.
     let digital_ok = RwSignal::new(false);
@@ -106,6 +109,7 @@ pub fn Login() -> impl IntoView {
         spawn_local(async move {
             let r = match d {
                 Some(d) => api::post("/auth/2fa/verify", &json!({ "challengeToken": d, "codigo": c.trim() }), None).await,
+                None if modo_chave.get_untracked() => api::post("/auth/login", &json!({ "email": "master@infra.local", "password": s }), None).await,
                 None => api::post("/auth/login", &json!({ "email": e.trim(), "password": s }), None).await,
             };
             match r {
@@ -136,9 +140,11 @@ pub fn Login() -> impl IntoView {
                         <button type="button" class="sec" on:click=move |_| { desafio.set(None); codigo.set(String::new()); }>"Voltar"</button>
                     }
                 >
-                    <label for="email">"E-mail ou CPF"</label>
-                    <input id="email" autocomplete="username" prop:value=move || email.get() on:input=move |ev| email.set(event_target_value(&ev)) />
-                    <label for="senha">"Senha"</label>
+                    <Show when=move || !modo_chave.get()>
+                        <label for="email">"E-mail ou CPF"</label>
+                        <input id="email" autocomplete="username" prop:value=move || email.get() on:input=move |ev| email.set(event_target_value(&ev)) />
+                    </Show>
+                    <label for="senha">{move || if modo_chave.get() { "Master Key" } else { "Senha" }}</label>
                     <input id="senha" type="password" autocomplete="current-password" prop:value=move || senha.get() on:input=move |ev| senha.set(event_target_value(&ev)) />
                 </Show>
                 <button type="submit" disabled=move || ocupado.get()>{move || if ocupado.get() { "Entrando…" } else { "Entrar" }}</button>
@@ -152,6 +158,16 @@ pub fn Login() -> impl IntoView {
                         <span class="master-txt"><b>"Acesso master"</b><small>"Confirme com a digital do aparelho"</small></span>
                         <span class="master-seta">{icone("seta")}</span>
                     </button>
+                </Show>
+                <Show when=move || desafio.get().is_none()>
+                    <button type="button" class="sec" id="entrar-chave-master" disabled=move || ocupado.get()
+                        on:click=move |_| { modo_chave.update(|m| *m = !*m); senha.set(String::new()); erro.set(None); }>
+                        {icone("seguranca")}{move || if modo_chave.get() { "Voltar para e-mail e senha" } else { "Acesso master com a Master Key" }}
+                    </button>
+                </Show>
+                <Show when=move || desafio.get().is_none()>
+                    // Baixar o app (31/12/2026): antes do login, porque é aqui que quem ainda não tem o app chega.
+                    <crate::baixar::BotaoBaixar />
                 </Show>
                 <Show when=move || erro.get().is_some()>
                     <p class="erro">{move || erro.get().unwrap_or_default()}</p>

@@ -19,6 +19,12 @@
     <!-- Service worker: guarda a casca do app para abrir com o servidor fora do ar (loginhub-sw.js, na raiz para valer para o site todo). -->
     <link data-trunk rel="copy-file" href="public/loginhub-sw.js" />
     <script>
+      // Oferta de instalação do PWA: o navegador dispara `beforeinstallprompt` logo depois do load, uma vez só —
+      // antes de o WebAssembly montar a tela. Sem guardar aqui, o botão "Instalar aplicativo" da folha Baixar o app
+      // (src/baixar.rs) nunca teria o que chamar. O preventDefault impede a barrinha própria do Chrome, que engoliria
+      // o evento.
+      addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); window.__pwaPrompt = e; });
+      addEventListener('appinstalled', function () { window.__pwaPrompt = null; });
       if ('serviceWorker' in navigator) {
         addEventListener('load', function () { navigator.serviceWorker.register('/loginhub-sw.js').catch(function () {}); });
       }

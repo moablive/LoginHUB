@@ -527,3 +527,38 @@ button.nav-ordenar:focus-visible { outline: 2px solid var(--azul); outline-offse
 
 .app-2fa { display: flex; align-items: center; gap: 12px; justify-content: center; margin: 0 0 12px; font-weight: 650; font-size: 17px; }
 .app-2fa .logo-app { width: 52px; height: 52px; }
+
+/* ============================================================ Baixar o app (src/baixar.rs)
+   Lista por plataforma na folha aberta pelo botão "Baixar o app" da tela de entrada e da barra lateral.
+   Grade de 8 (HIG), alvo de toque de 44 px no que é clicável e hierarquia por TAMANHO E PESO, não por cor:
+   o nome da plataforma é 17/600 (Headline) e o detalhe 13 (Footnote), como manda a escala do iOS.
+   O selo "Seu aparelho" nunca é o único sinal do destaque: a linha também vem primeiro e com borda azul —
+   quem não distingue cor continua enxergando qual é a dele. */
+.baixar-lista { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+.baixar-item { border: 1px solid var(--borda); border-radius: var(--raio-g); padding: 16px; background: var(--sup); display: grid; gap: 8px; }
+.baixar-item.baixar-aqui { border-color: var(--azul); box-shadow: 0 0 0 3px color-mix(in srgb, var(--azul) 14%, transparent); }
+.baixar-topo { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.baixar-nome { display: grid; min-width: 0; }
+.baixar-nome b { font-size: 17px; font-weight: 600; line-height: 1.3; }
+.baixar-nome small { font-size: 13px; color: var(--suave); line-height: 1.4; }
+/* Botão de baixar: é <a download>, então não herda o `button` da base. */
+a.baixar-botao, button.baixar-botao { width: 100%; margin: 0; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  padding: 10px 16px; border: 1px solid transparent; border-radius: var(--raio-p); background: var(--azul); color: #fff;
+  font: inherit; font-weight: 600; font-size: 15px; text-decoration: none; cursor: pointer; transition: background var(--t); }
+a.baixar-botao:hover, button.baixar-botao:hover:not(:disabled) { background: var(--azul-h); }
+/* "conferir": link dentro de um parágrafo, não botão de bloco — por isso reseta a base. */
+button.baixar-conferir { width: auto; margin: 0; min-height: 0; padding: 0; border: 0; background: none; color: var(--azul-txt);
+  font: inherit; font-size: 12.5px; font-weight: 600; text-decoration: underline; cursor: pointer; }
+.baixar-sha { display: grid; gap: 4px; background: var(--sup2); border-radius: var(--raio-p); padding: 8px 10px; }
+.baixar-sha small { font-size: 12px; color: var(--suave); }
+.baixar-hash { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12px; word-break: break-all; user-select: all; }
+.baixar-passos { margin: 0; padding-left: 20px; font-size: 14px; line-height: 1.6; }
+.baixar-aviso { font-size: 12.5px; line-height: 1.45; color: var(--alerta); background: var(--alerta-sub); border-radius: var(--raio-p); padding: 8px 10px; }
+/* Na barra lateral o botão tem de parecer exatamente os outros itens de navegação. */
+.lateral .baixar-lista, .lateral .baixar-item { background: none; }
+
+/* Ícone de cada plataforma, num quadrado de 40 px (alvo e ritmo de 8). */
+.baixar-topo { align-items: center; }
+.baixar-icone { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: var(--azul-sub); color: var(--azul-txt); }
+.baixar-nome { flex: 1; }
+.baixar-item.baixar-aqui .baixar-icone { background: var(--azul); color: #fff; }

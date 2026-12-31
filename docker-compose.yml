@@ -117,6 +117,12 @@ services:
       - "3006:80"
     environment:
       - TZ=America/Sao_Paulo
+    volumes:
+      # Instaladores servidos em /baixar/ pelo próprio domínio (botão "Baixar o app"), 31/12/2026.
+      # SÓ LEITURA e pasta à parte: desktop/instaladores guarda o histórico de versões, desktop/baixar
+      # tem um arquivo por plataforma, reconstruído por ~/sh/awl-baixar-app.sh a cada build novo.
+      # Publicar pelo GitHub exigiria `git push` + `gh release`, que o dono não autorizou.
+      - ./desktop/baixar:/srv/downloads/baixar:ro
     networks:
       - awl_network
     # `127.0.0.1` e não `localhost`: o nginx escuta só em IPv4. /login é o index da tela (a `/` é da página de venda).
