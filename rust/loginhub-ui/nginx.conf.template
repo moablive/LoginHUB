@@ -81,6 +81,15 @@ server {
   location ~ "^/baixar/[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.(?:dmg|exe|apk|AppImage)$" {
     root /srv/downloads;
     autoindex off;
+    # 🛡️ SEC 31/12/2026: a expressão fecha o NOME na URL, não o ALVO de um link simbólico que um dia
+    # apareça na pasta — sem isto, um link para /etc/ dentro de baixar/ sairia pelo mesmo location.
+    disable_symlinks if_not_owner from=$document_root;
+    # Teto de banda POR CONEXÃO (não precisa saber o IP real): segura quem tentar usar o domínio como CDN
+    # dos 8-27 MB. Não uso limit_req/limit_conn por IP porque atrás do túnel da Cloudflare, sem
+    # `set_real_ip_from` com as faixas da CF, $binary_remote_addr é o IP do cloudflared — o limite viraria
+    # um teto coletivo e derrubaria gente inocente (ressalva do próprio 🛡️ SEC).
+    limit_rate_after 2m;
+    limit_rate 3m;
     # O mime.types do nginx não conhece nenhuma das quatro; sem isto tudo sairia como
     # application/octet-stream e o Safari renomearia o .dmg para .dmg.txt.
     types {

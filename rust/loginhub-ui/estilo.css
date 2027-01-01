@@ -82,8 +82,10 @@ button.perigo { background: var(--erro); color: #fff; }
 button.perigo:hover:not(:disabled) { background: color-mix(in srgb, var(--erro) 86%, black); }
 button.mini { width: auto; margin: 0; min-height: 32px; padding: 5px 12px; font-size: 13px; font-weight: 600; background: var(--sup); color: var(--azul-txt); border-color: var(--borda-forte); }
 button.mini:hover:not(:disabled) { background: var(--sup2); }
-button.mini.perigo { background: transparent; color: var(--erro); border-color: color-mix(in srgb, var(--erro) 45%, var(--borda)); }
-button.mini.perigo:hover:not(:disabled) { background: var(--erro-sub); }
+/* Excluir pequeno: botão vermelho cheio. O texto escuro do tema escuro (regras de button.perigo acima) vale aqui também;
+   antes ele caía sobre fundo transparente e o "Excluir" ficava ilegível. */
+button.mini.perigo { background: var(--erro); color: #fff; border-color: var(--erro); }
+button.mini.perigo:hover:not(:disabled) { background: color-mix(in srgb, var(--erro) 86%, black); }
 button.mini.ok-bt { color: var(--ok); }
 a.botao { display: inline-flex; align-items: center; justify-content: center; gap: 8px; text-align: center; text-decoration: none; background: var(--azul); color: #fff; padding: 11px 16px; border-radius: var(--raio-p); font-weight: 600; margin-top: 12px; min-height: 44px; transition: background var(--t); }
 a.botao:hover { background: var(--azul-h); }
@@ -546,7 +548,13 @@ button.nav-ordenar:focus-visible { outline: 2px solid var(--azul); outline-offse
    o nome da plataforma é 17/600 (Headline) e o detalhe 13 (Footnote), como manda a escala do iOS.
    O selo "Seu aparelho" nunca é o único sinal do destaque: a linha também vem primeiro e com borda azul —
    quem não distingue cor continua enxergando qual é a dele. */
-.baixar-lista { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+/* `minmax(0, 1fr)` e os `min-width: 0`: item de grid nasce com `min-width: auto` e SE RECUSA a encolher
+   abaixo do próprio conteúdo — no 390 px a lista ficava com 629 px e o botão "Baixar para macOS" saía
+   pela direita da folha. Esta é a correção canônica; sem ela só o `word-break: break-all` escondia o
+   estouro, picotando palavra no meio. */
+.baixar-lista { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
+.baixar-item, .baixar-topo, .baixar-nome, .baixar-nome b, .baixar-nome small, .baixar-passos, .baixar-aviso { min-width: 0; }
+.baixar-nome b, .baixar-nome small { overflow-wrap: anywhere; }
 .baixar-item { border: 1px solid var(--borda); border-radius: var(--raio-g); padding: 16px; background: var(--sup); display: grid; gap: 8px; }
 .baixar-item.baixar-aqui { border-color: var(--azul); box-shadow: 0 0 0 3px color-mix(in srgb, var(--azul) 14%, transparent); }
 .baixar-topo { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
